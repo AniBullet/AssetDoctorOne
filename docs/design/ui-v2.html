@@ -115,8 +115,14 @@
       <button class="btn primary" id="scanBtn">扫描 ▾</button>
       <span class="chip" id="scope">/Game</span>
       <span class="grow"></span>
-      <button class="btn" id="exportBtn">导出报告</button>
+      <button class="btn" id="exportBtn">导出 ▾</button>
       <button class="btn" id="rulesBtn">⚙ 规则</button>
+      <div class="menu" id="exportMenu" hidden style="right:90px">
+        <button data-x="HTML 报告已保存到 Saved/AssetDoctorOne/，并在浏览器打开">HTML 报告（给人看）</button>
+        <button data-x="JSON 已保存到 Saved/AssetDoctorOne/">JSON 文件（给脚本 / CI）</button>
+        <button data-x="JSON 已复制，可以直接贴给 AI 助手">复制 JSON（贴给 AI 助手）</button>
+        <button data-x="诊断信息已复制：引擎和插件版本、设置概况、上次结果">复制诊断信息（反馈问题用）</button>
+      </div>
       <div class="menu" id="scanMenu" hidden style="left:10px; right:auto">
         <button data-scope="/Game">整个项目 /Game</button>
         <button data-scope="内容浏览器当前选中">内容浏览器当前选中的文件夹 / 资产</button>
@@ -190,6 +196,8 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>忽略</td><td>行悬停出现"定位 / 忽略"。忽略写入项目设置，团队共享。</td><td>第三方资产包不想改名时不用每次取消勾选。</td></tr>
     <tr><td>速度</td><td>默认只读资产注册表，不加载资产。要加载资产的检查收在"深度检查"开关里，可中途取消。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
     <tr><td>新资产提示</td><td>新建 / 导入时命名不对就提示，带链接进面板。</td><td>问题在产生的时候最便宜。</td></tr>
+    <tr><td>改设置的修复</td><td>和改名用同一种行：<code>资产 现状 → 要改成什么</code>，同一个勾选框、同一个"修复"按钮。</td><td>用户只需要学会一种操作。</td></tr>
+    <tr><td>导出</td><td>一个下拉：HTML 报告、JSON 文件、复制 JSON、复制诊断信息。</td><td>给人、给脚本、给 AI、给反馈问题，各有一条最短的路。</td></tr>
   </table>
   </div>
 
@@ -197,18 +205,24 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
   <div class="scrollx">
   <table class="cmp">
     <tr><th>类别</th><th>规则</th><th>自动修复</th><th>版本</th></tr>
-    <tr><td rowspan="3">命名</td><td>类型前缀 / 后缀（蓝图按父类细分）</td><td>改名</td><td>v0.1</td></tr>
+    <tr><td rowspan="4">命名</td><td>类型前缀 / 后缀（蓝图按父类细分）</td><td>改名</td><td>v0.1</td></tr>
     <tr><td>单词首字母大写</td><td>改名</td><td>v0.1</td></tr>
     <tr><td>分隔符统一成下划线</td><td>改名</td><td>v0.1</td></tr>
-    <tr><td rowspan="3">文件夹</td><td>非法字符（空格、中文、符号）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>非英文字符</td><td>需手动（要人起名）</td><td>v0.1</td></tr>
+    <tr><td rowspan="4">文件夹</td><td>非法字符（空格、中文、符号）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>首字母大写</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>禁用的文件夹名</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>空文件夹</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td rowspan="3">位置</td><td>路径过长（默认 140 字符）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>资产直接放在内容根目录</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>关卡不在 Maps 文件夹</td><td>需手动</td><td>v0.1</td></tr>
-    <tr><td rowspan="3">贴图</td><td>尺寸不是 2 的幂</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td rowspan="5">贴图</td><td>尺寸不是 2 的幂</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>尺寸超上限（默认 8192）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>用途后缀（列表自定，默认关）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>法线贴图的压缩设置</td><td>改设置</td><td>v0.1</td></tr>
+    <tr><td>数据贴图（ORM / 粗糙度 / 遮罩…）开了 sRGB</td><td>改设置</td><td>v0.1</td></tr>
+    <tr><td rowspan="2">其他</td><td>静态网格面数高但没有 LOD、没开 Nanite</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>没有被任何资产引用（默认关）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td rowspan="3">深度检查（会加载资产）</td><td>蓝图：编译状态、游离节点、函数节点数、公开函数描述、可编辑变量提示</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>静态网格光照 UV</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>音频采样率</td><td>需手动</td><td>v0.1</td></tr>
@@ -226,6 +240,11 @@ const RULES = {
   fchars: { title:'文件夹 · 非法字符', why:'文件夹名只用字母、数字、下划线。空格和中文会在打包、版本控制、命令行里出问题。', fix:false, sev:'error', how:'在内容浏览器里给文件夹改名，再对上级文件夹执行“修复重定向器”。' },
   toolong:{ title:'位置 · 路径过长', why:'资产路径超过 140 字符，Windows 上容易触发 260 字符限制导致打包失败。', fix:false, sev:'error', how:'缩短资产名，或移到层级更浅的文件夹。' },
   toplvl: { title:'位置 · 资产在内容根目录', why:'资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。', fix:false, sev:'warn', how:'在内容浏览器里把资产拖到合适的文件夹，选“移动到此处”。' },
+  nchars: { title:'命名 · 非英文字符', why:'资产名里有中文或符号，打包、版本控制、命令行里容易出问题。机器没法替你起英文名，所以归在手动。', fix:false, sev:'error', how:'点“定位”，在内容浏览器里按 F2，用英文字母、数字、下划线改名。' },
+  tnorm:  { title:'贴图 · 法线贴图设置', why:'名字以 _N 结尾但压缩设置不是 Normalmap，光照会算错。', fix:true, set:true, sev:'warn' },
+  tlin:   { title:'贴图 · 数据贴图开了 sRGB', why:'粗糙度、金属度、AO、遮罩是数据不是颜色，开着 sRGB 数值会被扭曲。', fix:true, set:true, sev:'warn' },
+  nolod:  { title:'静态网格 · 面数高但没有 LOD', why:'超过 50000 三角面、只有 1 级 LOD、也没开 Nanite，远处照样全量渲染。', fix:false, sev:'warn', how:'在静态网格编辑器里设 LOD 组自动生成，或启用 Nanite。' },
+  fempty: { title:'文件夹 · 空文件夹', why:'空文件夹多半是移动资产后的残留，版本控制里还经常不同步。', fix:false, sev:'info', how:'在内容浏览器里删除。删不掉说明里面还有重定向器，先对它执行“修复重定向器”。' },
   pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图除外。', fix:false, sev:'info', how:'把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图可以右键忽略。' },
   bpc:    { title:'蓝图 · 编译有问题', why:'编译报错的蓝图运行时会出问题，还可能导致打包失败。', fix:false, sev:'error', how:'打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。' },
   loose:  { title:'蓝图 · 游离节点', why:'没有任何连线的节点不会执行，是残留物，会误导后来看图的人。', fix:false, sev:'info', how:'打开蓝图，删掉没连线的节点，或把它们接上。' },
@@ -247,6 +266,12 @@ const SEED = [
   { rule:'fchars', target:'/Game/角色', msg:'含非英文字符，影响 86 个资产', type:'文件夹', folder:'/Game' },
   { rule:'toolong', target:'Assets_Character_PL_PL0000_Model_Normal_Material_Face_M_EyeWate', msg:'路径 163 字符，超出 23', type:'Material', folder:'/Game/Characters/Yakumo/Materials/Assets_Character…' },
   { rule:'toplvl', target:'TestCube', msg:'移到一个顶层文件夹里', type:'StaticMesh', folder:'/Game' },
+  { rule:'nchars', target:'T_石头_01', msg:'含非英文字符', type:'Texture2D', folder:'/Game/Env/Rocks' },
+  { rule:'tnorm', target:'T_Rock_N', msg:'压缩设置 Default', label:'改为 Normalmap', type:'Texture2D', folder:'/Game/Env/Rocks' },
+  { rule:'tlin', target:'T_Rock_ORM', msg:'sRGB 开', label:'关闭 sRGB', type:'Texture2D', folder:'/Game/Env/Rocks' },
+  { rule:'tlin', target:'T_Wall_Roughness', msg:'sRGB 开', label:'关闭 sRGB', type:'Texture2D', folder:'/Game/Env/Materials' },
+  { rule:'nolod', target:'SM_Statue', msg:'182,340 三角面，1 级 LOD', type:'StaticMesh', folder:'/Game/Env/Props' },
+  { rule:'fempty', target:'/Game/Env/Old', msg:'里面没有资产', type:'文件夹', folder:'/Game/Env' },
   { rule:'pot', target:'T_Logo', msg:'1000 × 600', type:'Texture2D', folder:'/Game/UI' },
   { rule:'pot', target:'T_Banner_01', msg:'1920 × 300', type:'Texture2D', folder:'/Game/UI' },
 ];
@@ -267,7 +292,7 @@ function reset() {
 function validate() {
   const seen = {};
   for (const it of items) {
-    if (!RULES[it.rule].fix) continue;
+    if (!RULES[it.rule].fix || RULES[it.rule].set) continue;
     const key = (it.folder + '/' + it.name).toLowerCase();
     const bad = !/^[A-Za-z0-9_]+$/.test(it.name) || (it.taken || []).includes(it.name) || seen[key];
     seen[key] = true; it.conflict = !!bad; if (bad) it.checked = false;
@@ -308,7 +333,9 @@ function render() {
     if (r && r.how) h += `<div class="howto"><b>怎么修</b>　${esc(r.how)}</div>`;
     for (const it of list) {
       const r2 = RULES[it.rule];
-      const names = r2.fix
+      const names = r2.set
+        ? `<span class="msg">${esc(it.target)}</span><span class="old">${esc(it.msg)}</span><span class="arrowto">→</span><span class="new" style="cursor:default"><mark>${esc(it.label)}</mark></span>`
+        : r2.fix
         ? `<span class="old">${esc(it.old)}</span><span class="arrowto">→</span><span class="new ${it.conflict ? 'conflict' : ''} ${it.name !== it.sug ? 'edited' : ''}" data-edit="${it.id}" title="高亮的是改动的部分。点击可修改">${diff(it.old, it.name)}</span>` +
           (it.conflict ? `<span class="tag manual">重名或非法，改一下再勾选</span>` : '')
         : `<span class="msg">${esc(it.target)}</span><span style="color:var(--dim)">${esc(it.msg)}</span>` +
@@ -321,7 +348,7 @@ function render() {
     }
   }
   if (!started) h = `<div class="empty">按项目规范给资产做一次体检。<br>命名问题一键修复，其他问题告诉你怎么改。` +
-    `<div class="go"><button class="btn primary" data-start="/Game">扫描整个项目</button><button class="btn" data-start="内容浏览器当前选中">扫描内容浏览器选中</button></div>` +
+    `<div class="go"><button class="btn primary" data-start="/Game">扫描整个项目</button><button class="btn" data-start="内容浏览器当前选中">扫描内容浏览器选中</button><button class="btn" data-start="/Game/Characters">上次：/Game/Characters</button></div>` +
     `<small>也可以在内容浏览器里右键任意文件夹 / 资产 →“用 Asset Doctor 检查”</small></div>`;
   else if (!items.length) h = `<div class="empty"><b>✓</b>${scanned.toLocaleString()} 个资产全部健康</div>`;
   else if (!vis.length) h = `<div class="empty">没有符合筛选条件的问题</div>`;
@@ -371,18 +398,19 @@ $('groupBy').onclick = e => { if (!e.target.dataset.g) return; groupBy = e.targe
 $('bulkToggle').onclick = () => { showBulk = !showBulk; render(); if (showBulk) $('find').focus(); };
 $('search').oninput = e => { query = e.target.value; render(); };
 $('applyBulk').onclick = () => { const f = $('find').value; if (!f) return toast('先填"查找"');
-  let n = 0; items.filter(i => i.checked).forEach(i => { const v = i.name.split(f).join($('repl').value); if (v !== i.name) { i.name = v; n++; } });
+  let n = 0; items.filter(i => i.checked && i.name).forEach(i => { const v = i.name.split(f).join($('repl').value); if (v !== i.name) { i.name = v; n++; } });
   validate(); render(); toast(`改了 ${n} 个建议名`); };
 $('resetNames').onclick = () => { items.forEach(i => { if (i.sug) i.name = i.sug; }); validate(); render(); };
-$('fixBtn').onclick = () => { const n = items.filter(i => i.checked).length; items = items.filter(i => !i.checked); validate();
-  $('bannerText').textContent = `已重命名 ${n} 个资产，并清理了 ${n} 个重定向器。`; $('banner').hidden = false; render(); };
+$('fixBtn').onclick = () => { const on = items.filter(i => i.checked), nSet = on.filter(i => RULES[i.rule].set).length, n = on.length - nSet; items = items.filter(i => !i.checked); validate();
+  $('bannerText').textContent = [nSet ? `已修正 ${nSet} 个资产的设置` : '', n ? `已重命名 ${n} 个资产，并清理了 ${n} 个重定向器` : ''].filter(Boolean).join('；') + '。'; $('banner').hidden = false; render(); };
 $('redirBtn').onclick = () => { $('banner').hidden = true; };
-$('scanBtn').onclick = e => { e.stopPropagation(); $('scanMenu').hidden = !$('scanMenu').hidden; };
+$('scanBtn').onclick = e => { e.stopPropagation(); $('exportMenu').hidden = true; $('scanMenu').hidden = !$('scanMenu').hidden; };
 $('scanMenu').onclick = e => { e.stopPropagation(); if (!e.target.dataset.scope) return; started = true; $('scope').textContent = e.target.dataset.scope; $('scanMenu').hidden = true; reset(); toast('扫描完成'); };
 $('deep').onchange = e => { deep = e.target.checked; if (started) { reset(); toast(deep ? '深度检查完成' : '扫描完成'); } };
 $('notifyLink').onclick = () => { started = true; deep = false; $('deep').checked = false; $('scope').textContent = '1 个新资产'; items = [{ id:0, rule:'affix', old:'rock_big', sug:'SM_Rock_Big', name:'SM_Rock_Big', type:'StaticMesh', folder:'/Game/Env/Rocks', checked:true }]; scanned = 1; collapsed.clear(); $('banner').hidden = true; render(); $('app').scrollIntoView({ behavior:'smooth' }); };
-document.addEventListener('click', () => $('scanMenu').hidden = true);
-$('exportBtn').onclick = () => toast('报告已保存到 Saved/AssetDoctorOne/，并在浏览器打开');
+document.addEventListener('click', () => { $('scanMenu').hidden = true; $('exportMenu').hidden = true; });
+$('exportBtn').onclick = e => { e.stopPropagation(); $('scanMenu').hidden = true; $('exportMenu').hidden = !$('exportMenu').hidden; };
+$('exportMenu').onclick = e => { if (e.target.dataset.x) toast(e.target.dataset.x); };
 $('rulesBtn').onclick = () => toast('打开 项目设置 > 插件 > Asset Doctor One');
 reset();
 </script>
