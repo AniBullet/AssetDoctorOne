@@ -123,7 +123,7 @@ def check_source_tree(uplugin):
         for match in re.finditer(r"\bTr\(\s*" + literal + r"\s*,\s*" + literal + r"\s*\)", text):
             if sorted(re.findall(r"\{\d\}", match.group(1))) != sorted(re.findall(r"\{\d\}", match.group(2))):
                 fail(f"Tr(): the two languages use different placeholders: {relative}:{text.count(chr(10), 0, match.start()) + 1}")
-        if "\t" not in text and path.suffix in (".h", ".cpp") and len(text.splitlines()) > 5:
+        if "\t" not in text and path.suffix in (".h", ".cpp") and re.search(r"(?m)^ {4}\S", text):
             notes.append(f"indented with spaces, the rest uses tabs: {relative}")
 
     # Release notes live in CHANGELOG.md, or (older layout) in every docs/*.md that keeps a "### vX.Y" history.
