@@ -118,6 +118,9 @@ AssetDoctorOne (Editor 模块)
 - 删除空文件夹：`DeleteDirectory` + `RemovePath` 后内容浏览器里文件夹消失，重扫不再报
 - “撤销改名”：改名并清完重定向器后，再改回原名能成功
 - 新名字的差异高亮用的富文本样式名 `RichTextBlock.BoldHighlight` 在各版本的编辑器样式里都有；点击后输入框能拿到焦点
+- 不清重定向器时“撤销改名”：旧名被重定向器占着，改回是否成功由引擎决定（失败时横幅会如实报“N/M”）
+- `TSet<FString>(TArray<FString>)` 直接构造在 5.6–5.9 的头文件里仍可用
+- “撤销改名”不会恢复同一次修复里删掉的空文件夹（设计如此，需要时重建即可）
 - 命令行基线：`-Baseline=x.json -UpdateBaseline` 写出，之后带 `-Baseline=x.json` 只报新增
 - 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`
 - Python：`unreal.AssetDoctorLibrary.scan_to_json(["/Game"], False)`
