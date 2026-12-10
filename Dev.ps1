@@ -4,6 +4,7 @@
 #   .\Dev.ps1 build -Project D:\Proj\Proj.uproject              compile the project's editor with the plugin
 #   .\Dev.ps1 test  -Project D:\Proj\Proj.uproject              run the plugin's automation tests headless
 #   .\Dev.ps1 scan  -Project D:\Proj\Proj.uproject -Folder /Game/Env [-Deep]   run the command line check, write JSON
+#   .\Dev.ps1 smoke -Project D:\Proj\Proj.uproject              end-to-end check: create wrong assets, scan, fix, verify, clean up
 #   .\Dev.ps1 open  -Project D:\Proj\Proj.uproject              start the editor with verbose plugin logging
 #   .\Dev.ps1 log   -Project D:\Proj\Proj.uproject              print the plugin's lines from the last editor log
 #   .\Dev.ps1 core                                              host tests of the pure C++ core (needs g++ or WSL)
@@ -11,7 +12,7 @@
 # -Project is remembered in .dev-project after the first use. -Engine 5.7 overrides the version in the .uproject.
 
 param(
-    [Parameter(Position = 0)][ValidateSet("link", "build", "test", "scan", "open", "log", "core")][string]$Command = "build",
+    [Parameter(Position = 0)][ValidateSet("link", "build", "test", "scan", "smoke", "open", "log", "core")][string]$Command = "build",
     [string]$Project,
     [string]$Engine,
     [string]$Folder = "/Game",
@@ -93,6 +94,15 @@ switch ($Command) {
         if ($Deep) { $Arguments += "-Deep" }
         & (Get-EditorCmd) @Arguments | Select-String -Pattern "Asset Doctor|LogAssetDoctor" | ForEach-Object { $_.Line }
         Write-Host "JSON: $Json" -ForegroundColor Cyan
+    }
+    "smoke" {
+        # Needs the project's Python Editor Script Plugin (on by default). Creates and deletes /Game/_AssetDoctorSmoke.
+        $Script = Join-Path $Root "Tools\smoke_test.py"
+        $Lines = & (Get-EditorCmd) $Project "-run=pythonscript" "-script=$Script" "-unattended" "-nopause" "-nosplash" "-nullrhi" |
+            Select-String -Pattern "\[smoke\]" | ForEach-Object { $_.Line }
+        $Lines | ForEach-Object { Write-Host $_ -ForegroundColor $(if ($_ -match "FAIL") { "Red" } else { "Gray" }) }
+        if (-not ($Lines -match "\[smoke\] PASSED")) { Stop-WithMessage "Smoke test did not pass. If there is no [smoke] output at all, run .\Dev.ps1 log." }
+        Write-Host "Smoke test passed." -ForegroundColor Green
     }
     "open" {
         $Editor = Join-Path (Get-EngineDir) "Engine\Binaries\Win64\UnrealEditor.exe"

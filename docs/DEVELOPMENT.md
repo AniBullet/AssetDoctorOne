@@ -7,6 +7,7 @@
 .\Dev.ps1 build                                  # 编译项目的编辑器（-Project 首次用过后会记住）
 .\Dev.ps1 test                                   # 无界面跑插件的自动化测试，列出失败项
 .\Dev.ps1 scan -Folder /Game/Env -Deep           # 命令行检查，输出 JSON
+.\Dev.ps1 smoke                                  # 端到端冒烟：造几个命名错误的资产 → 扫描 → 一键修复 → 校验 → 清理
 .\Dev.ps1 open                                   # 开编辑器并打开插件的详细日志
 .\Dev.ps1 log                                    # 打印上次编辑器日志里和插件有关的行
 .\Dev.ps1 core                                   # 纯 C++ 核心测试（要 bash：Git for Windows 或 WSL）
@@ -19,6 +20,16 @@
 | 准备发版 | `BuildAllEngines.ps1` → `Package.ps1`（自带预检） |
 
 `Dev.ps1` 在搭建环境里只做过语法检查，没在 Windows 上实跑过；第一次用如果报错，把输出贴出来改。
+
+## 第一次在本地跑（按顺序）
+
+1. `.\Dev.ps1 link -Project <你的 .uproject>`，再 `.\Dev.ps1 build`。有编译错误：只贴**第一条** error 和它前后几行。
+2. `.\Dev.ps1 test`：引擎内跑命名用例，和 CI 上的主机测试是同一批。
+3. `.\Dev.ps1 smoke`：主流程（扫描、建议名、改名、清重定向器、JSON）走一遍，每项一行 `ok` / `FAIL`。也可以在编辑器里 `工具 > 执行 Python 脚本` 选 `Tools/smoke_test.py`；把脚本里 `KEEP` 改成 `True` 会留下测试资产，方便在面板上手点。
+4. 开面板手点一遍，对照 `docs/PLAN.md` 里“要顺带确认的假设”。
+5. `.\BuildAllEngines.ps1`：装了的引擎版本各编一次。
+
+每一步失败都把输出原样贴回来。冒烟脚本和 `Dev.ps1` 都没在真实引擎上跑过，第一次失败也可能是脚本本身的问题。
 
 ## 调试手段
 
