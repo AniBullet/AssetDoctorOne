@@ -63,6 +63,10 @@
 | | MetaSound Source | `MSS_` | | 社区 | 新增 |
 | 媒体 | Media Player / Source / Texture | `MP_` / `MS_` / `MT_` | | Epic / Allar | |
 | | Media Output / Profile | `MO_` / `MPR_` | | Epic | 新增 |
+| 植被 / 地形 | Foliage Type | `FT_` | | Allar | |
+| | Landscape Grass Type / Layer Info | `LG_` / `LL_` | | Allar | |
+| 2D | Paper Sprite / Flipbook | `SPR_` / `PFB_` | | Allar | |
+| | Paper Tile Map / Tile Set | `TM_` / `TS_` | | Allar | |
 | 其他 | Font / Slate Brush / Slate Style | `Font_` / `Brush_` / `Style_` | | Allar | |
 | | Force Feedback / Touch Interface | `FFE_` / `TI_` | | Allar | |
 | | OCIO Profile / Level Snapshot / Remote Control Preset | `OCIO_` / `SNAP_` / `RCP_` | | Epic | 新增 |

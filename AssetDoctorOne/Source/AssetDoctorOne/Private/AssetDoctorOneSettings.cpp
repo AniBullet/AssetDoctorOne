@@ -124,6 +124,15 @@ TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
 	Add(TEXT("/Script/MediaIOCore.MediaOutput"), TEXT("MO_"));
 	Add(TEXT("/Script/MediaFrameworkUtilities.MediaProfile"), TEXT("MPR_"));
 
+	// Foliage, landscape, 2D
+	Add(TEXT("/Script/Foliage.FoliageType"), TEXT("FT_"));
+	Add(TEXT("/Script/Landscape.LandscapeGrassType"), TEXT("LG_"));
+	Add(TEXT("/Script/Landscape.LandscapeLayerInfoObject"), TEXT("LL_"));
+	Add(TEXT("/Script/Paper2D.PaperSprite"), TEXT("SPR_"));
+	Add(TEXT("/Script/Paper2D.PaperFlipbook"), TEXT("PFB_"));
+	Add(TEXT("/Script/Paper2D.PaperTileMap"), TEXT("TM_"));
+	Add(TEXT("/Script/Paper2D.PaperTileSet"), TEXT("TS_"));
+
 	// UI and misc
 	Add(TEXT("/Script/Engine.Font"), TEXT("Font_"));
 	Add(TEXT("/Script/Engine.SlateBrushAsset"), TEXT("Brush_"));
