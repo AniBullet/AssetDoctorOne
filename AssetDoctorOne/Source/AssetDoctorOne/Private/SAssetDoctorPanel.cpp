@@ -272,23 +272,25 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeScanMenu()
 	Menu.AddMenuEntry(
 		Tr(TEXT("Rescan (F5)"), TEXT("重新扫描（F5）")),
 		Tr(TEXT("Run the last scan again."), TEXT("按上次的范围再扫一遍。")),
-		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateSPLambda(this, [this] { return bHasScanned; })));
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateSP(this, &SAssetDoctorPanel::HasScanned)));
 	Menu.AddMenuSeparator();
 	Menu.AddMenuEntry(
 		Tr(TEXT("Deep Scan (loads assets)"), TEXT("深度检查（会加载资产）")),
 		Tr(TEXT("Also check what can only be seen inside an asset: Blueprint compile state, loose nodes, oversized functions, missing descriptions, lightmap UVs, sound sample rates. Slower; you can cancel it."),
 			TEXT("同时检查要打开资产才看得到的问题：蓝图编译状态、游离节点、过大的函数、缺少的描述、光照 UV、音频采样率。较慢，可以中途取消。")),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSPLambda(this, [this]
-		{
-			bDeepScan = !bDeepScan;
-			if (bHasScanned)
-			{
-				Rescan();
-			}
-		}), FCanExecuteAction(), FIsActionChecked::CreateSPLambda(this, [this] { return bDeepScan; })),
+		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ToggleDeepScan), FCanExecuteAction(), FIsActionChecked::CreateSP(this, &SAssetDoctorPanel::IsDeepScan)),
 		NAME_None, EUserInterfaceActionType::ToggleButton);
 	return Menu.MakeWidget();
+}
+
+void SAssetDoctorPanel::ToggleDeepScan()
+{
+	bDeepScan = !bDeepScan;
+	if (bHasScanned)
+	{
+		Rescan();
+	}
 }
 
 TSharedRef<SWidget> SAssetDoctorPanel::MakeExportMenu()

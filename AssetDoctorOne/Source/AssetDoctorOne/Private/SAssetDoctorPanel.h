@@ -88,6 +88,9 @@ private:
 
 	// State
 	void Rescan();
+	bool HasScanned() const { return bHasScanned; }
+	void ToggleDeepScan();
+	bool IsDeepScan() const { return bDeepScan; }
 	void RevalidateNames();
 	void RebuildTree();
 	bool PassesFilter(const FAssetDoctorItem& Item) const;

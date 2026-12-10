@@ -7,9 +7,9 @@
 	"Category": "Editor",
 	"CreatedBy": "Bullet.S",
 	"CreatedByURL": "https://x.com/aniBulletCom",
-	"DocsURL": "https://github.com/AniBullet/AssetDoctorOne",
+	"DocsURL": "https://github.com/AniBullet/asset-doctor-one",
 	"MarketplaceURL": "",
-	"SupportURL": "https://github.com/AniBullet/AssetDoctorOne/issues",
+	"SupportURL": "https://github.com/AniBullet/asset-doctor-one/issues",
 	"CanContainContent": false,
 	"Modules": [
 		{

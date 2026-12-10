@@ -13,7 +13,7 @@
 | 平台 | Win64（Editor）。Mac / Linux 没验证过就不勾 |
 | 模块 | AssetDoctorOne（Editor） |
 | 网络 / 第三方 | 不联网，不含第三方库 |
-| 文档链接 | https://github.com/AniBullet/AssetDoctorOne |
+| 文档链接 | https://github.com/AniBullet/asset-doctor-one |
 
 ## 一句话（短描述）
 
