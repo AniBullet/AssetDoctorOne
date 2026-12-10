@@ -31,5 +31,6 @@
 - `.uplugin`：必填字段、`Version` 是整数、模块有 `PlatformAllowList`、源码里不带 `EngineVersion`
 - 模块的 `.Build.cs` 存在，`Config`、`Resources/Icon128.png` 存在，没有混入 `Binaries` / `Intermediate`
 - 源文件是合法 UTF-8、首行有一致的版权声明、路径长度和命名合规
+- 不用编译器也能查出的编译错误：`Printf` / `UE_LOG` 的格式串不是 `TEXT("...")` 字面量
 - `CHANGELOG.md` 有当前版本的小节
 - zip：顶层只有插件文件夹、四项必备齐全、`EngineVersion` 和文件名一致、版本号和源码一致
