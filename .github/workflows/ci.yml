@@ -9,10 +9,16 @@ jobs:
   naming-core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # 仓库是 SHA-256 格式，checkout 按提交号拉取会失败，改成按分支拉
-          ref: ${{ github.ref }}
+      # 仓库是 SHA-256 格式，actions/checkout 还不支持（它先建 SHA-1 仓库再拉取），所以手动拉
+      - name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
       - name: Naming core tests
         run: ./Tests/run.sh
       - name: .uplugin is valid JSON
