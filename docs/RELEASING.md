@@ -6,7 +6,7 @@
 4. 在 `CHANGELOG.md` 顶部加 `### vX.Y` 小节（中英各一段）。
 5. 打包：`.\Package.ps1`（可传 `-Versions 5.7,5.8`）。产物在 `Packages/Release/`，结尾自动跑预检。
 6. 合到 main，在 GitHub Actions 手动运行 **Release**：同样打包 + 预检，并发布 GitHub Release。
-7. Fab：在商品的每个引擎版本下上传对应的 `NN_AssetDoctorOne_UE5.x.zip`。首次上架后把 Fab 链接填进 `.uplugin` 的 `MarketplaceURL`。
+7. Fab：在商品的每个引擎版本下上传对应的 `NN_AssetDoctorOne_UE5.x.zip`。首次上架后把 Fab 链接填进 `.uplugin` 的 `MarketplaceURL`。商品页文案草稿在 [FAB_LISTING.md](FAB_LISTING.md)。
 
 ## Fab 对代码插件压缩包的要求
 

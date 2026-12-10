@@ -39,7 +39,8 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 1. 把 `AssetDoctorOne` 文件夹放进项目的 `Plugins` 目录，启用后重启编辑器
 2. 内容浏览器里**右键文件夹或资产** → `用 Asset Doctor 检查`；或 `工具 > Asset Doctor` → `扫描`
 3. 问题按规则归组。核对绿色的新名字，点一下可以改，不想改的取消勾选
-4. 点 `修复`，完成后在结果条上点 `清理重定向器`
+4. 点 `修复`。改名留下的重定向器会自动清理，然后自动重扫
+5. 剩下“需手动”的问题，分组头下面写着怎么修，行上点 `打开` / `定位` 直接过去。改完按 `F5` 重扫
 
 **规则设置**：面板右上角 `规则`，或 `编辑 > 项目设置 > 插件 > Asset Doctor One`
 
@@ -81,12 +82,12 @@ A health check for your project's assets: right-click a folder, see what breaks 
 - **Deep scan (optional)**: Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates. Loads assets; tick it in the Scan menu.
 - **New asset notice**: a toast when a newly created or imported asset breaks the naming rules, one click to fix.
 - **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. See [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).
-- **After the fix**: one-click redirector fix-up, HTML report export, ignore list.
+- **After the fix**: redirectors left by renames are fixed up automatically, HTML report export, ignore list. `F5` rescans, `Ctrl+F` searches.
 - **Fast**: reads the Asset Registry only, nothing gets loaded.
 - **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. Edit them in `Project Settings > Plugins > Asset Doctor One`; they are saved with the project config.
 - **Language**: the UI follows the editor language (English / Chinese).
 
-**Usage**: Content Browser → right-click folders or assets → `Check with Asset Doctor`, or `Tools > Asset Doctor` → `Scan`. Review the new names, then `Fix`.
+**Usage**: Content Browser → right-click folders or assets → `Check with Asset Doctor`, or `Tools > Asset Doctor` → `Scan`. Review the new names (the changed characters are highlighted), then `Fix`. Issues without an automatic fix say how to fix them and open the asset from their row.
 
 ## 许可与声明
 
