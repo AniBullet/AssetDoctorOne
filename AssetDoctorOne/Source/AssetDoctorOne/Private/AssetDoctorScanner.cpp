@@ -882,7 +882,7 @@ int32 FAssetDoctorScanner::RenameAssets(const TArray<FAssetDoctorRename>& Rename
 	return NumRenamed;
 }
 
-int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues)
+int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues, int32* OutNumUnsaved)
 {
 	TArray<UPackage*> Packages;
 	FScopedSlowTask SlowTask(float(Issues.Num()), Tr(TEXT("Fixing asset settings..."), TEXT("正在修改资产设置…")));
@@ -924,9 +924,26 @@ int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Is
 	if (Packages.Num() > 0)
 	{
 		// Saved right away so the Asset Registry, and with it the next scan, sees the new settings.
+		// Under source control this checks the packages out first; one that cannot be checked out stays unsaved.
 		UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
 	}
-	return Packages.Num();
+	int32 NumSaved = 0;
+	for (const UPackage* Package : Packages)
+	{
+		if (Package->IsDirty())
+		{
+			UE_LOG(LogAssetDoctor, Warning, TEXT("Changed but not saved (not checked out?): %s"), *Package->GetName());
+		}
+		else
+		{
+			++NumSaved;
+		}
+	}
+	if (OutNumUnsaved)
+	{
+		*OutNumUnsaved = Packages.Num() - NumSaved;
+	}
+	return NumSaved;
 }
 
 int32 FAssetDoctorScanner::DeleteEmptyFolders(const TArray<FAssetDoctorIssue>& Issues)

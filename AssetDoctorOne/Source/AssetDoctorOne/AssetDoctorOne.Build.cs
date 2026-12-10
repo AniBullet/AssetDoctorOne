@@ -29,6 +29,7 @@ public class AssetDoctorOne : ModuleRules
 			"Projects",
 			"Settings",
 			"Slate",
+			"SourceControl",
 			"SlateCore",
 			"ToolMenus",
 			"UnrealEd",

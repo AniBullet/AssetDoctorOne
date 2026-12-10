@@ -50,8 +50,9 @@ public:
 	/** Renames in one batch through the editor (source control checkout, reference fix-up). Returns how many assets now carry their new name. */
 	static int32 RenameAssets(const TArray<FAssetDoctorRename>& Renames);
 
-	/** Applies the one-click setting fixes (issues with a FixLabel) and saves the changed assets. Returns how many assets were changed. */
-	static int32 ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues);
+	/** Applies the one-click setting fixes (issues with a FixLabel) and saves the changed assets, checking them out first under source control.
+	 *  Returns how many were changed and saved; OutNumUnsaved gets the ones changed in memory that could not be saved (checkout refused or failed). */
+	static int32 ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues, int32* OutNumUnsaved = nullptr);
 
 	/** Deletes the folders of the "Folder.Empty" issues, but only those with no file at all on disk. Returns how many were deleted. */
 	static int32 DeleteEmptyFolders(const TArray<FAssetDoctorIssue>& Issues);

@@ -87,6 +87,7 @@ AssetDoctorOne (Editor 模块)
 - **规则用类路径字符串匹配**：Niagara、GAS 等插件没启用时规则自然不生效，不用硬依赖它们。
 - **规则放项目设置而不是数据资产**：团队共用一份、能 diff、能入库。代价是暂时不能一键切换多套预设。
 - **重命名、重定向器交给引擎**：版本控制签出、引用修复都由 `IAssetTools` 处理，不自己造。
+- **版本控制**：所有写操作都先签出。改名、清重定向器走 `IAssetTools`；改设置类修复走 `UEditorLoadingAndSavingUtils::SavePackages`（会先签出），保存后仍是脏的包算“没保存”，横幅如实报；“忽略”写 `DefaultAssetDoctorOne.ini` 前用 `USourceControlHelpers` 签出，新文件写完后标记添加，写不进去时横幅说明只在本次会话生效。删空文件夹只删磁盘上没有任何文件的目录，Git 和 Perforce 都不跟踪空目录，不涉及签出。
 - **界面文字不用 LOCTEXT**：`Tr(英文, 中文)` 按编辑器语言取，不需要编译 .locres 就能带两种语言。代价是不走引擎本地化流程，加第三种语言要改代码。
 
 ## 验证
@@ -96,7 +97,7 @@ AssetDoctorOne (Editor 模块)
 | 命名、路径、贴图尺寸的判断逻辑 | `./Tests/run.sh`，CI 每次提交跑 | 通过 |
 | 界面交互 | `docs/design/ui-v2.html` 原型，脚本点过一遍 | 通过（仅原型） |
 | 同一批命名用例在引擎内 | Session Frontend → `AssetDoctorOne.Naming` | 待本地跑 |
-| UE 5.1–5.9 编译 | `BuildAllEngines.ps1` | **待本地跑**：搭建环境没有引擎，引擎侧代码未经编译 |
+| UE 5.1–5.9 编译 | `BuildAllEngines.ps1` | 通过（2026-12-11，Windows 本机 9 个版本） |
 | 扫描 → 修复 → 引用正常 → 清理重定向器 | 手测 | 待本地跑 |
 | 深度检查、新资产提示、命令行、Python 接口 | 手测：见下 | 待本地跑 |
 | 独立代码审查（逐文件查编译 / API 问题） | 子代理通读一遍，已按结论修 | 完成（不能代替编译） |
@@ -119,8 +120,7 @@ AssetDoctorOne (Editor 模块)
 - “撤销改名”：改名并清完重定向器后，再改回原名能成功
 - 新名字的差异高亮用的富文本样式名 `RichTextBlock.BoldHighlight` 在各版本的编辑器样式里都有；点击后输入框能拿到焦点
 - 不清重定向器时“撤销改名”：旧名被重定向器占着，改回是否成功由引擎决定（失败时横幅会如实报“N/M”）
-- `TSet<FString>(TArray<FString>)` 直接构造在 5.6–5.9 的头文件里仍可用
-- “撤销改名”不会恢复同一次修复里删掉的空文件夹（设计如此，需要时重建即可）
+- 接了 Perforce 的项目里：改设置类修复会弹签出；拒绝签出时横幅报“改了但没保存”；“忽略”能签出 / 添加 `DefaultAssetDoctorOne.ini`
 - 失效引用：`GetDependencies(包名, 数组)` 默认只返回包依赖；`GetAssetsByPackageName` 两参数可用；`DoesPackageExist` 对没挂载的插件路径返回 false；真实项目里误报多不多（软引用、编辑器专用引用）
 - 命令行基线：`-Baseline=x.json -UpdateBaseline` 写出，之后带 `-Baseline=x.json` 只报新增
 - 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`

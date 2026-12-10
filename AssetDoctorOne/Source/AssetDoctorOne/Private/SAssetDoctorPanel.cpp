@@ -24,6 +24,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "SourceControlHelpers.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -1185,7 +1186,8 @@ FReply SAssetDoctorPanel::OnFix()
 	}
 
 	// Settings first, while the assets still answer to the paths in the issues.
-	const int32 NumChanged = SettingFixes.Num() > 0 ? FAssetDoctorScanner::ApplySettingFixes(SettingFixes) : 0;
+	int32 NumUnsaved = 0;
+	const int32 NumChanged = SettingFixes.Num() > 0 ? FAssetDoctorScanner::ApplySettingFixes(SettingFixes, &NumUnsaved) : 0;
 	const int32 NumFoldersDeleted = SettingFixes.Num() > 0 ? FAssetDoctorScanner::DeleteEmptyFolders(SettingFixes) : 0;
 	const int32 NumRenamed = Renames.Num() > 0 ? FAssetDoctorScanner::RenameAssets(Renames) : 0;
 
@@ -1232,6 +1234,10 @@ FReply SAssetDoctorPanel::OnFix()
 	if (NumChanged > 0)
 	{
 		Lines.Add(FText::Format(Tr(TEXT("Changed the settings of {0} assets and saved them."), TEXT("修改并保存了 {0} 个资产的设置。")), NumChanged));
+	}
+	if (NumUnsaved > 0)
+	{
+		Lines.Add(FText::Format(Tr(TEXT("{0} assets were changed but not saved: check them out, then save."), TEXT("{0} 个资产改了但没保存：先签出，再保存。")), NumUnsaved));
 	}
 	if (NumFoldersDeleted > 0)
 	{
@@ -1431,8 +1437,8 @@ void SAssetDoctorPanel::IgnoreIssue(FItemPtr Item)
 {
 	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
 	Settings->IgnoredIssues.AddUnique(FAssetDoctorScanner::MakeIgnoreKey(Item->Issue));
-	Settings->TryUpdateDefaultConfigFile();
 	Rescan();
+	SaveSharedSettings();
 }
 
 void SAssetDoctorPanel::IgnoreItem(FItemPtr Item)
@@ -1448,8 +1454,33 @@ void SAssetDoctorPanel::IgnoreItem(FItemPtr Item)
 	{
 		Settings->IgnoredAssets.AddUnique(Item->Issue.Asset.PackageName.ToString());
 	}
-	Settings->TryUpdateDefaultConfigFile();
 	Rescan();
+	SaveSharedSettings();
+}
+
+void SAssetDoctorPanel::SaveSharedSettings()
+{
+	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
+	const FString ConfigFile = FPaths::ConvertRelativePathToFull(Settings->GetDefaultConfigFilename());
+	const bool bExisted = FPaths::FileExists(ConfigFile);
+	const bool bSourceControl = USourceControlHelpers::IsEnabled();
+
+	// A file under source control is read-only until checked out; a new one is added once it exists.
+	if (bSourceControl && bExisted)
+	{
+		USourceControlHelpers::CheckOutOrAddFile(ConfigFile, true);
+	}
+	if (!Settings->TryUpdateDefaultConfigFile())
+	{
+		// Called after the rescan, which starts with a clean banner.
+		BannerText = FText::Format(Tr(TEXT("Ignored for this session only: {0} is read-only. Check it out and ignore again to share it with the team."),
+			TEXT("只在本次会话生效：{0} 是只读的。签出后再忽略一次，才会写进项目、全队共享。")), FText::FromString(FPaths::GetCleanFilename(ConfigFile)));
+		return;
+	}
+	if (bSourceControl && !bExisted)
+	{
+		USourceControlHelpers::CheckOutOrAddFile(ConfigFile, true);
+	}
 }
 
 void SAssetDoctorPanel::SetGroupChecked(FNodePtr Node, bool bChecked)

@@ -48,7 +48,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 
 **规则设置**：面板右上角 `规则`，或 `编辑 > 项目设置 > 插件 > Asset Doctor One`
 
-批量改名前建议先提交版本控制。
+批量改名前建议先提交版本控制。接了 Perforce / Git 等版本控制时，改名、改设置、写忽略列表都会先签出；签出不了的不会悄悄失败，结果条上会说明。`撤销改名` 只改回名字，同一次修复里删掉的空文件夹不会恢复。
 
 ## 给 AI Agent / CI 用
 

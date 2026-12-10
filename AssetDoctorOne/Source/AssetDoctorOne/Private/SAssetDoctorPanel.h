@@ -88,6 +88,8 @@ private:
 
 	// State
 	void Rescan();
+	/** Writes the shared project settings to their Default*.ini, checking it out or adding it under source control. Sets the banner when it cannot. */
+	void SaveSharedSettings();
 	bool HasScanned() const { return bHasScanned; }
 	void ToggleDeepScan();
 	bool IsDeepScan() const { return bDeepScan; }

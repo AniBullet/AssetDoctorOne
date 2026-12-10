@@ -12,6 +12,7 @@
 - 新建 / 导入的资产命名不对时弹提示，点一下进面板修
 - 命令行检查 `-run=AssetDoctor`（CI 用，可带基线只拦新增问题）、Python / 蓝图接口、JSON 报告
 - 默认只读资产注册表，不加载资产；规则在项目设置里可改；界面中英双语
+- 版本控制：改名、改设置、写忽略列表都先签出；签出不了时结果条如实说明
 
 - Naming check and fix: type prefix / suffix, capitalized words, separators; every row previews `old name → new name`, with the changed characters highlighted, editable, with bulk find and replace, one-click rename and one-click undo
 - Folder and location checks: illegal characters, casing, disallowed names, long paths, assets in the content root, levels outside the maps folder
@@ -23,3 +24,4 @@
 - A notice when newly created or imported assets break the naming rules, one click to fix them in the panel
 - Command line check `-run=AssetDoctor` for CI (with an optional baseline so only new issues fail), Python / Blueprint API, JSON report
 - Reads the Asset Registry only by default, never loads assets; rules are editable in Project Settings; UI in English and Chinese
+- Source control: renames, setting fixes and the ignore list are checked out first; when a checkout fails the result bar says so
