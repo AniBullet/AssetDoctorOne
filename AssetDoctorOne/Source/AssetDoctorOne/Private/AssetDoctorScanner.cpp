@@ -253,7 +253,7 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 		Tr(TEXT("Static Mesh · Dense mesh without LODs"), TEXT("静态网格 · 高面数没有 LOD")),
 		Tr(TEXT("A dense mesh without LODs or Nanite is drawn at full detail at any distance."),
 			TEXT("高面数网格没有 LOD 也没开 Nanite，再远也按满面数渲染。")));
-	Add(AssetDoctorRules::FolderEmpty, EAssetDoctorSeverity::Info, false,
+	Add(AssetDoctorRules::FolderEmpty, EAssetDoctorSeverity::Info, true,
 		Tr(TEXT("Folder · Empty"), TEXT("文件夹 · 空文件夹")),
 		Tr(TEXT("Empty folders are clutter, and they come back from source control for everyone."),
 			TEXT("空文件夹是杂物，还会通过版本控制同步给所有人。")));
@@ -689,6 +689,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 				FAssetDoctorIssue& Issue = Report.Issues.AddDefaulted_GetRef();
 				Issue.RuleId = AssetDoctorRules::FolderEmpty;
 				Issue.FolderPath = SubFolder;
+				Issue.FixLabel = Tr(TEXT("Delete the folder"), TEXT("删除这个文件夹"));
 			}
 		}
 	}
@@ -880,6 +881,48 @@ int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Is
 		UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
 	}
 	return Packages.Num();
+}
+
+int32 FAssetDoctorScanner::DeleteEmptyFolders(const TArray<FAssetDoctorIssue>& Issues)
+{
+	IAssetRegistry& Registry = GetRegistry();
+	int32 NumDeleted = 0;
+	for (const FAssetDoctorIssue& Issue : Issues)
+	{
+		if (Issue.RuleId != AssetDoctorRules::FolderEmpty || !Issue.IsFolderIssue())
+		{
+			continue;
+		}
+		FString Directory;
+		if (!FPackageName::TryConvertLongPackageNameToFilename(Issue.FolderPath + TEXT("/"), Directory))
+		{
+			continue;
+		}
+		Directory = FPaths::ConvertRelativePathToFull(Directory);
+
+		// Checked again right before deleting, on disk and in the registry: anything in there, even a stray non-asset file, keeps the folder.
+		TArray<FString> Files;
+		IFileManager::Get().FindFilesRecursive(Files, *Directory, TEXT("*"), true, false);
+		if (Files.Num() > 0 || Registry.HasAssets(FName(*Issue.FolderPath), true))
+		{
+			UE_LOG(LogAssetDoctor, Display, TEXT("Not deleting %s: it is not empty on disk."), *Issue.FolderPath);
+			continue;
+		}
+		TArray<FString> SubFolders;
+		Registry.GetSubPaths(Issue.FolderPath, SubFolders, true);
+		if (IFileManager::Get().DeleteDirectory(*Directory, false, true))
+		{
+			// Deepest first, so the registry never holds a child of a path that is already gone.
+			SubFolders.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+			for (const FString& SubFolder : SubFolders)
+			{
+				Registry.RemovePath(SubFolder);
+			}
+			Registry.RemovePath(Issue.FolderPath);
+			++NumDeleted;
+		}
+	}
+	return NumDeleted;
 }
 
 int32 FAssetDoctorScanner::FixUpRedirectors(const TArray<FString>& Folders)

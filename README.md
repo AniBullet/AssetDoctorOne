@@ -29,7 +29,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 | 命名检查与修复 | 类型前缀 / 后缀（蓝图按父类细分）、单词首字母大写、分隔符。每行显示 `旧名 → 新名`，新名可改，可批量查找替换，一键重命名 |
 | 文件夹与位置 | 文件夹非法字符、大小写、禁用名；路径过长；资产放在根目录；关卡不在 Maps 文件夹 |
 | 贴图 | 尺寸不是 2 的幂（UI 纹理组不查）；超过上限，可一键设“最大纹理尺寸”；用途后缀（列表自定，默认关）；法线贴图 / 数据贴图的压缩和 sRGB 设置，可一键改对 |
-| 网格与清理 | 高面数网格没有 LOD / Nanite；空文件夹；残留重定向器；未被引用的资产（默认关） |
+| 网格与清理 | 高面数网格没有 LOD / Nanite；空文件夹（可一键删除）；残留重定向器；未被引用的资产（默认关） |
 | 深度检查（可选） | 蓝图编译状态、游离节点、函数过大、缺描述 / 提示；静态网格光照 UV；音频采样率。会加载资产，在扫描菜单里勾选 |
 | 新资产提示 | 新建 / 导入的资产命名不对时弹提示，点一下进面板修 |
 | 命令行 / 脚本 | `-run=AssetDoctor` 给 CI 用，Python / 蓝图接口，JSON 报告，方便 AI Agent 调用 |
@@ -82,7 +82,7 @@ A health check for your project's assets: right-click a folder, see what breaks 
 - **Folders and location**: illegal folder characters, casing, disallowed names, paths that are too long, assets in the content root, levels outside the maps folder.
 - **Textures**: size not a power of two (the UI texture group is exempt); larger than the limit, fixed in one click by setting Maximum Texture Size; usage suffix from your own list (off by default).
 - **Texture settings, with fix**: normal maps with the wrong compression or sRGB on, data textures (_ORM, _R, _Mask...) with sRGB on. One click sets them right.
-- **Meshes and cleanup**: dense meshes without LODs or Nanite, empty folders, leftover redirectors, unreferenced assets (off by default).
+- **Meshes and cleanup**: dense meshes without LODs or Nanite, empty folders (one-click delete), leftover redirectors, unreferenced assets (off by default).
 - **Deep scan (optional)**: Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates. Loads assets; tick it in the Scan menu.
 - **New asset notice**: a toast when a newly created or imported asset breaks the naming rules, one click to fix.
 - **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. See [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).

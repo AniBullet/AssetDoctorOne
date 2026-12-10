@@ -78,7 +78,8 @@ def run():
 
     # --- fix ---
     changed = unreal.AssetDoctorLibrary.fix_all([ROOT])
-    expect(changed == 3, "fix_all changed 3 assets (got %s)" % changed)
+    expect(changed == 4, "fix_all renamed 3 assets and deleted 1 empty folder (got %s)" % changed)
+    expect(not library.does_directory_exist(ROOT + "/Empty"), "the empty folder is gone after the fix")
     for name in ("M_Rock", "M_Wall_Old", "BP_Enemy"):
         expect(library.does_asset_exist(ROOT + "/Env/" + name), "%s exists after the fix" % name)
 

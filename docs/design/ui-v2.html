@@ -214,7 +214,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td rowspan="4">文件夹</td><td>非法字符（空格、中文、符号）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>首字母大写</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>禁用的文件夹名</td><td>需手动</td><td>v0.1</td></tr>
-    <tr><td>空文件夹</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>空文件夹</td><td>删除（只删磁盘上没有任何文件的）</td><td>v0.1</td></tr>
     <tr><td rowspan="3">位置</td><td>路径过长（默认 140 字符）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>资产直接放在内容根目录</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>关卡不在 Maps 文件夹</td><td>需手动</td><td>v0.1</td></tr>
@@ -247,7 +247,7 @@ const RULES = {
   tbig:   { title:'贴图 · 尺寸过大', why:'超大贴图在所有平台上都占内存和包体。', fix:true, set:true, sev:'warn' },
   tlin:   { title:'贴图 · 数据贴图开了 sRGB', why:'粗糙度、金属度、AO、遮罩是数据不是颜色，开着 sRGB 数值会被扭曲。', fix:true, set:true, sev:'warn' },
   nolod:  { title:'静态网格 · 面数高但没有 LOD', why:'超过 50000 三角面、只有 1 级 LOD、也没开 Nanite，远处照样全量渲染。', fix:false, sev:'warn', how:'在静态网格编辑器里设 LOD 组自动生成，或启用 Nanite。' },
-  fempty: { title:'文件夹 · 空文件夹', why:'空文件夹多半是移动资产后的残留，版本控制里还经常不同步。', fix:false, sev:'info', how:'在内容浏览器里删除。删不掉说明里面还有重定向器，先对它执行“修复重定向器”。' },
+  fempty: { title:'文件夹 · 空文件夹', why:'空文件夹多半是移动资产后的残留，版本控制里还经常不同步。', fix:true, set:true, sev:'info' },
   pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。纹理组是 UI 的贴图不查。', fix:false, sev:'info', how:'把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图把“纹理组”设成 UI 就不再报。' },
   bpc:    { title:'蓝图 · 编译有问题', why:'编译报错的蓝图运行时会出问题，还可能导致打包失败。', fix:false, sev:'error', how:'打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。' },
   loose:  { title:'蓝图 · 游离节点', why:'没有任何连线的节点不会执行，是残留物，会误导后来看图的人。', fix:false, sev:'info', how:'打开蓝图，删掉没连线的节点，或把它们接上。' },
@@ -275,7 +275,7 @@ const SEED = [
   { rule:'tlin', target:'T_Wall_Roughness', msg:'sRGB 开', label:'关闭 sRGB', type:'Texture2D', folder:'/Game/Env/Materials' },
   { rule:'tbig', target:'T_Terrain_Height', msg:'16384 × 16384，上限 8192', label:'把“最大纹理尺寸”设为 8192', type:'Texture2D', folder:'/Game/Env/Terrain' },
   { rule:'nolod', target:'SM_Statue', msg:'182,340 三角面，1 级 LOD', type:'StaticMesh', folder:'/Game/Env/Props' },
-  { rule:'fempty', target:'/Game/Env/Old', msg:'里面没有资产', type:'文件夹', folder:'/Game/Env' },
+  { rule:'fempty', target:'/Game/Env/Old', msg:'里面没有资产', label:'删除这个文件夹', type:'文件夹', folder:'/Game/Env' },
   { rule:'pot', target:'T_Logo', msg:'1000 × 600', type:'Texture2D', folder:'/Game/UI' },
   { rule:'pot', target:'T_Banner_01', msg:'1920 × 300', type:'Texture2D', folder:'/Game/UI' },
 ];
@@ -408,8 +408,8 @@ $('resetNames').onclick = () => { items.forEach(i => { if (i.sug) i.name = i.sug
 let undoStack = [];
 $('undoBtn').onclick = () => { const n = undoStack.length; items = items.concat(undoStack.map(i => ({ ...i, checked:true }))).sort((a, b) => a.id - b.id); undoStack = []; validate();
   $('bannerText').textContent = `已把 ${n} 个资产改回原名。`; $('undoBtn').hidden = true; render(); };
-$('fixBtn').onclick = () => { const on = items.filter(i => i.checked), nSet = on.filter(i => RULES[i.rule].set).length, n = on.length - nSet; undoStack = on.filter(i => !RULES[i.rule].set); $('undoBtn').hidden = !undoStack.length; items = items.filter(i => !i.checked); validate();
-  $('bannerText').textContent = [nSet ? `已修正 ${nSet} 个资产的设置` : '', n ? `已重命名 ${n} 个资产，并清理了 ${n} 个重定向器` : ''].filter(Boolean).join('；') + '。'; $('banner').hidden = false; render(); };
+$('fixBtn').onclick = () => { const on = items.filter(i => i.checked), nDel = on.filter(i => i.rule === 'fempty').length, nSet = on.filter(i => RULES[i.rule].set).length - nDel, n = on.length - nSet - nDel; undoStack = on.filter(i => !RULES[i.rule].set); $('undoBtn').hidden = !undoStack.length; items = items.filter(i => !i.checked); validate();
+  $('bannerText').textContent = [nSet ? `已修正 ${nSet} 个资产的设置` : '', n ? `已重命名 ${n} 个资产，并清理了 ${n} 个重定向器` : '', nDel ? `删除了 ${nDel} 个空文件夹` : ''].filter(Boolean).join('；') + '。'; $('banner').hidden = false; render(); };
 $('redirBtn').onclick = () => { $('banner').hidden = true; };
 $('scanBtn').onclick = e => { e.stopPropagation(); $('exportMenu').hidden = true; $('scanMenu').hidden = !$('scanMenu').hidden; };
 $('scanMenu').onclick = e => { e.stopPropagation(); if (!e.target.dataset.scope) return; started = true; $('scope').textContent = e.target.dataset.scope; $('scanMenu').hidden = true; reset(); toast('扫描完成'); };

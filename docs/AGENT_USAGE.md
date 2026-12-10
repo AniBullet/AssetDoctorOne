@@ -90,7 +90,7 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 }
 ```
 
-- 有 `fix` = 可以一键改设置修复（`fix_all` 会做），内容是将要做的改动
+- 有 `fix` = 可以一键修复（`fix_all` 会做）：改贴图设置，或删除空文件夹。内容是将要做的改动
 - `redirectors`（顶层）= 范围内残留的重定向器数量
 - `autoFixable`（顶层）= `fix_all` 能修掉的问题数；`byRule` = 每条规则的问题数。先看这两个再决定要不要遍历 `issues`
 - 有 `suggestedName` = 可以自动改名修复；`suggestedName` 和 `fix` 都没有 = 需要人工处理，具体情况在 `detail`，做法在 `howToFix`
@@ -118,7 +118,7 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 | `Folder.Characters` | 文件夹名有空格、中文、符号 | error | 否 |
 | `Folder.Casing` | 文件夹名小写开头 | warning | 否 |
 | `Folder.Disallowed` | 文件夹名在禁用列表 | warning | 否 |
-| `Folder.Empty` | 空文件夹 | info | 否 |
+| `Folder.Empty` | 空文件夹 | info | 是（删除） |
 | `Location.PathTooLong` | 资产路径过长 | error | 否 |
 | `Location.TopLevel` | 资产直接放在内容根目录 | warning | 否 |
 | `Location.Maps` | 关卡不在关卡文件夹 | warning | 否 |

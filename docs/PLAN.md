@@ -38,7 +38,7 @@
 | | 单词首字母大写 | 警告 | 改名 | v0.1 |
 | | 资产名含非英文字符 | 错误 | 手动 | v0.1 |
 | 文件夹 | 非法字符（空格、中文、符号） | 错误 | 手动 | v0.1 |
-| | 空文件夹 | 提示 | 手动 | v0.1 |
+| | 空文件夹 | 提示 | 删除（只删磁盘上没有任何文件的） | v0.1 |
 | | 首字母大写 | 警告 | 手动 | v0.1 |
 | | 禁用的文件夹名 | 警告 | 手动 | v0.1 |
 | 位置 | 路径过长（默认 140） | 错误 | 手动 | v0.1 |
@@ -115,6 +115,7 @@ AssetDoctorOne (Editor 模块)
 - 贴图的 `CompressionSettings`、`SRGB` 和静态网格的 `Triangles`、`LODs`、`NaniteEnabled` 注册表标签的名字与取值（`TC_Normalmap`、`True`）
 - 改设置类修复保存后，注册表标签随之更新，重扫不再报
 - 空文件夹判断（`GetSubPaths` + `HasAssets`）不把只含外部 Actor 的目录误报
+- 删除空文件夹：`DeleteDirectory` + `RemovePath` 后内容浏览器里文件夹消失，重扫不再报
 - “撤销改名”：改名并清完重定向器后，再改回原名能成功
 - 新名字的差异高亮用的富文本样式名 `RichTextBlock.BoldHighlight` 在各版本的编辑器样式里都有；点击后输入框能拿到焦点
 - 命令行基线：`-Baseline=x.json -UpdateBaseline` 写出，之后带 `-Baseline=x.json` 只报新增

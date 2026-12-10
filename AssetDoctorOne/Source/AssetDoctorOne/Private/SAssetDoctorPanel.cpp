@@ -664,10 +664,10 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 
 	if (Issue.IsSettingFix())
 	{
-		// "T_Rock_N  sRGB is on  ->  Turn off sRGB"
+		// "T_Rock_N  sRGB is on  ->  Turn off sRGB", or "/Game/Env/Old  ->  Delete the folder"
 		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
 		[
-			SNew(STextBlock).Text(FText::FromName(Issue.Asset.AssetName))
+			SNew(STextBlock).Text(FText::FromString(DisplayName(Issue)))
 		];
 		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10.f, 0.f, 0.f, 0.f)
 		[
@@ -1183,6 +1183,7 @@ FReply SAssetDoctorPanel::OnFix()
 
 	// Settings first, while the assets still answer to the paths in the issues.
 	const int32 NumChanged = SettingFixes.Num() > 0 ? FAssetDoctorScanner::ApplySettingFixes(SettingFixes) : 0;
+	const int32 NumFoldersDeleted = SettingFixes.Num() > 0 ? FAssetDoctorScanner::DeleteEmptyFolders(SettingFixes) : 0;
 	const int32 NumRenamed = Renames.Num() > 0 ? FAssetDoctorScanner::RenameAssets(Renames) : 0;
 
 	// Individually picked assets changed their paths: follow them so the rescan still covers them.
@@ -1224,9 +1225,17 @@ FReply SAssetDoctorPanel::OnFix()
 			Lines.Add(Tr(TEXT("Redirectors were left at the old names."), TEXT("旧名字的位置留有重定向器。")));
 		}
 	}
-	if (SettingFixes.Num() > 0)
+	if (NumChanged > 0)
 	{
 		Lines.Add(FText::Format(Tr(TEXT("Changed the settings of {0} assets and saved them."), TEXT("修改并保存了 {0} 个资产的设置。")), NumChanged));
+	}
+	if (NumFoldersDeleted > 0)
+	{
+		Lines.Add(FText::Format(Tr(TEXT("Deleted {0} empty folders."), TEXT("删除了 {0} 个空文件夹。")), NumFoldersDeleted));
+	}
+	if (Lines.Num() == 0)
+	{
+		Lines.Add(Tr(TEXT("Nothing was changed; see the Output Log (LogAssetDoctor) for why."), TEXT("没有改动，原因见输出日志（LogAssetDoctor）。")));
 	}
 	Rescan();
 	// After the rescan, which starts with a clean banner.

@@ -32,7 +32,8 @@ int32 UAssetDoctorLibrary::FixNaming(const TArray<FString>& Folders)
 int32 UAssetDoctorLibrary::FixAll(const TArray<FString>& Folders)
 {
 	// Settings first: renaming afterwards keeps the issues' asset paths valid while they are applied.
-	const int32 NumChanged = FAssetDoctorScanner::ApplySettingFixes(FAssetDoctorScanner::ScanFolders(Folders, false).Issues);
+	const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Folders, false);
+	const int32 NumChanged = FAssetDoctorScanner::ApplySettingFixes(Report.Issues) + FAssetDoctorScanner::DeleteEmptyFolders(Report.Issues);
 	return NumChanged + FixNaming(Folders);
 }
 

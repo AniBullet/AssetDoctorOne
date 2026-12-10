@@ -32,8 +32,9 @@ public:
 	static int32 FixNaming(const TArray<FString>& Folders);
 
 	/**
-	 * Everything that has a one-click fix: FixNaming plus the setting fixes (normal map compression, sRGB on data textures).
-	 * Assets whose settings change are saved. Returns how many assets were renamed or changed.
+	 * Everything that has a one-click fix: FixNaming plus the setting fixes (normal map compression, sRGB on data textures,
+	 * Maximum Texture Size) and deleting empty folders. Assets whose settings change are saved.
+	 * Returns how many assets were renamed or changed, plus the folders deleted.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
 	static int32 FixAll(const TArray<FString>& Folders);

@@ -51,6 +51,9 @@ public:
 	/** Applies the one-click setting fixes (issues with a FixLabel) and saves the changed assets. Returns how many assets were changed. */
 	static int32 ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues);
 
+	/** Deletes the folders of the "Folder.Empty" issues, but only those with no file at all on disk. Returns how many were deleted. */
+	static int32 DeleteEmptyFolders(const TArray<FAssetDoctorIssue>& Issues);
+
 	/** Fixes up and deletes the redirectors left in the folders (recursive). Returns how many were found. */
 	static int32 FixUpRedirectors(const TArray<FString>& Folders);
 
