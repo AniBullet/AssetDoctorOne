@@ -6,6 +6,11 @@ ADO_NAME_CASE("SM_Rock",        "SM_",  "",     true,  "SM_Rock")
 ADO_NAME_CASE("Rock",           "SM_",  "",     false, "SM_Rock")
 ADO_NAME_CASE("sm_Rock",        "SM_",  "",     false, "SM_Rock")       // wrong case
 ADO_NAME_CASE("S_Rock",         "SM_",  "",     false, "SM_Rock")       // legacy Linter prefix
+ADO_NAME_CASE("SM-Rock",        "SM_",  "",     false, "SM_Rock")       // right prefix, wrong separator
+ADO_NAME_CASE("sm Rock",        "SM_",  "",     false, "SM_Rock")
+ADO_NAME_CASE("Rock_SM",        "SM_",  "",     false, "SM_Rock")       // prefix written at the end
+ADO_NAME_CASE("Rock_sm",        "SM_",  "",     false, "SM_Rock")
+ADO_NAME_CASE("_SM",            "SM_",  "",     false, "SM__SM")        // nothing left to move: plain prepend
 ADO_NAME_CASE("T_Rock",         "SM_",  "",     false, "SM_Rock")       // another type's prefix
 ADO_NAME_CASE("SKEL_Hero",      "SK_",  "",     false, "SK_Hero")       // longest known prefix wins over the glued "SK"
 ADO_NAME_CASE("SK_Hero",        "SKEL_","",     false, "SKEL_Hero")

@@ -120,6 +120,18 @@ namespace AssetDoctor
 				{
 					return Prefix + Name.substr(N);
 				}
+				// SM-Rock, "sm rock" -> SM_Rock : the right prefix with the wrong separator
+				if (Name.size() > N + 1 && StartsWith(Name, Stem, true)
+					&& (Name[N] == C('-') || Name[N] == C(' ') || Name[N] == C('.') || Name[N] == C('+')))
+				{
+					return Prefix + Name.substr(N + 1);
+				}
+				// Rock_SM -> SM_Rock : the prefix was written at the end
+				const std::basic_string<C> Tail = std::basic_string<C>(1, C('_')) + Stem;
+				if (Name.size() > Tail.size() && EndsWith(Name, Tail, true))
+				{
+					return Prefix + Name.substr(0, Name.size() - Tail.size());
+				}
 			}
 			return Prefix + Name;
 		}
