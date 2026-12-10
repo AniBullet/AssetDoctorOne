@@ -1,0 +1,114 @@
+# 给 AI Agent / 自动化脚本用
+
+Asset Doctor 可以不开界面使用。三条路径，输出同一份 JSON。
+
+| 场景 | 用法 |
+|:---|:---|
+| 编辑器没开（CI、命令行 agent） | 命令行 `-run=AssetDoctor` |
+| 编辑器开着，能跑 Python（MCP、远程执行） | `unreal.AssetDoctorLibrary` |
+| 编辑器工具蓝图 | 节点分类 `Asset Doctor` |
+
+## 命令行
+
+```bat
+UnrealEditor-Cmd.exe "D:\Proj\Proj.uproject" -run=AssetDoctor /Game/Env /Game/Char -Json=D:\out\report.json -FailOn=warning -unattended -nopause
+```
+
+| 参数 | 含义 | 默认 |
+|:---|:---|:---|
+| `/Game/...` | 要检查的内容文件夹，可多个，含子文件夹 | `/Game` |
+| `-Json[=路径]` | 写 JSON 报告 | 不写；不给路径则 `Saved/AssetDoctorOne/Report.json` |
+| `-Html` | 写 HTML 报告到 `Saved/AssetDoctorOne/` | 不写 |
+| `-Deep` | 加跑深度规则（会加载蓝图、静态网格、音频，慢） | 关 |
+| `-FailOn=error\|warning\|info\|none` | 出现该级别及以上问题时退出码为 1 | `error` |
+
+退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去。
+
+每个问题也会打一行日志：`[warning] Naming.Affix  /Game/Env/rock  -> SM_Rock`
+
+## Python（编辑器内）
+
+```python
+import json, unreal
+
+report = json.loads(unreal.AssetDoctorLibrary.scan_to_json(["/Game/Env"], False))
+for issue in report["issues"]:
+    print(issue["severity"], issue["rule"], issue.get("asset", issue["folder"]), issue.get("suggestedName", issue.get("detail", "")))
+
+unreal.AssetDoctorLibrary.suggest_name("/Game/Env/rock")   # -> "SM_Rock"，名字没问题时返回 ""
+unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，返回改了几个
+```
+
+`fix_naming` 改名后资产是未保存状态（和内容浏览器里改名一样），会留下重定向器。之后要保存：`unreal.EditorAssetLibrary.save_directory("/Game/Env")`。
+
+## JSON 结构
+
+```json
+{
+  "tool": "AssetDoctorOne",
+  "schema": 1,
+  "scope": "/Game/Env",
+  "deep": false,
+  "assets": 120,
+  "assetsWithIssues": 7,
+  "errors": 1, "warnings": 5, "infos": 2,
+  "issues": [
+    {
+      "rule": "Naming.Affix",
+      "severity": "warning",
+      "title": "命名 · 类型前缀 / 后缀",
+      "folder": "/Game/Env",
+      "asset": "/Game/Env/rock",
+      "name": "rock",
+      "class": "/Script/Engine.StaticMesh",
+      "suggestedName": "SM_Rock"
+    },
+    {
+      "rule": "Folder.Characters",
+      "severity": "error",
+      "title": "文件夹 · 非法字符",
+      "folder": "/Game/新建文件夹",
+      "detail": "影响 12 个资产"
+    }
+  ]
+}
+```
+
+- 有 `suggestedName` = 可以自动改名修复；没有 = 需要人工处理，原因在 `detail`
+- 没有 `asset` 字段 = 问题出在文件夹本身
+- `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail` 是给人看的文字，随编辑器语言变，不要解析
+
+## 规则 id
+
+| id | 含义 | 级别 | 自动修复 |
+|:---|:---|:---|:---|
+| `Naming.Affix` | 类型前缀 / 后缀不对 | warning | 是 |
+| `Naming.Separators` | 分隔符不是单个下划线 | warning | 是 |
+| `Naming.Casing` | 单词首字母没大写 | warning | 是 |
+| `Folder.Characters` | 文件夹名有空格、中文、符号 | error | 否 |
+| `Folder.Casing` | 文件夹名小写开头 | warning | 否 |
+| `Folder.Disallowed` | 文件夹名在禁用列表 | warning | 否 |
+| `Location.PathTooLong` | 资产路径过长 | error | 否 |
+| `Location.TopLevel` | 资产直接放在内容根目录 | warning | 否 |
+| `Location.Maps` | 关卡不在关卡文件夹 | warning | 否 |
+| `Texture.PowerOfTwo` | 贴图尺寸不是 2 的幂 | info | 否 |
+| `Texture.TooBig` | 贴图超过尺寸上限 | warning | 否 |
+| `Texture.Suffix` | 贴图没有约定的用途后缀（默认关） | warning | 否 |
+| `Blueprint.Compile` | 蓝图编译有错误或警告（深度） | error | 否 |
+| `Blueprint.LooseNodes` | 蓝图里有没连线的节点（深度） | info | 否 |
+| `Blueprint.FunctionSize` | 蓝图函数节点太多（深度） | warning | 否 |
+| `Blueprint.FunctionDescription` | 公开函数没有描述（深度） | info | 否 |
+| `Blueprint.VariableTooltip` | 可编辑变量没有提示（深度） | info | 否 |
+| `StaticMesh.LightmapUVs` | 光照 UV 缺失或有问题（深度） | warning | 否 |
+| `Sound.SampleRate` | 采样率不在允许列表（深度） | warning | 否 |
+
+## 规则在哪改
+
+`Config/DefaultAssetDoctorOne.ini`（项目设置 → 插件 → Asset Doctor One 的落盘位置）。纯文本，可以直接读写；改完下次扫描生效。
+
+## 给 agent 的建议流程
+
+1. `scan_to_json` 或命令行拿报告
+2. 有 `suggestedName` 的交给 `fix_naming`，然后保存
+3. 没有 `suggestedName` 的按 `rule` 分类汇报给人，不要自己移动文件夹或资产
+4. 再扫一次确认

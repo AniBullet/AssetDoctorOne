@@ -11,6 +11,8 @@
 #include "Core/NameSolver.h"
 #include "Core/PathRules.h"
 #include "Core/TextureRules.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Engine/Blueprint.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -20,6 +22,9 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Modules/ModuleManager.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "UObject/ObjectRedirector.h"
 
 using AssetDoctor::Tr;
@@ -55,7 +60,7 @@ namespace
 
 	IAssetRegistry& GetRegistry()
 	{
-		return FAssetRegistryModule::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		return FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	}
 
 	/** Class first, then ancestors. Uses the Asset Registry so unloaded Blueprint classes resolve too. */
@@ -89,7 +94,7 @@ namespace
 				}
 			}
 		}
-		return Cache.Add(ClassPath, MakeShared<const FClassChain>(MoveTemp(Chain)));
+		return Cache.Add(ClassPath, MakeShared<FClassChain>(MoveTemp(Chain)));
 	}
 
 	bool IsInFolder(const FString& PackagePath, const FString& Folder)
@@ -142,9 +147,11 @@ namespace
 TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 {
 	TArray<FAssetDoctorRuleInfo> Rules;
-	auto Add = [&Rules](FName Id, EAssetDoctorSeverity Severity, bool bAutoFix, FText Title, FText Why)
+	bool bDeep = false;
+	auto Add = [&Rules, &bDeep](FName Id, EAssetDoctorSeverity Severity, bool bAutoFix, FText Title, FText Why)
 	{
 		FAssetDoctorRuleInfo& Rule = Rules.AddDefaulted_GetRef();
+		Rule.bDeep = bDeep;
 		Rule.Id = Id;
 		Rule.Severity = Severity;
 		Rule.bAutoFix = bAutoFix;
@@ -194,6 +201,40 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 	Add(AssetDoctorRules::TextureTooBig, EAssetDoctorSeverity::Warning, false,
 		Tr(TEXT("Texture · Too large"), TEXT("贴图 · 尺寸过大")),
 		Tr(TEXT("Oversized textures cost memory and disk space on every platform."), TEXT("超大贴图在所有平台上都占内存和包体。")));
+	Add(AssetDoctorRules::TextureSuffix, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Texture · Usage suffix"), TEXT("贴图 · 用途后缀")),
+		Tr(TEXT("Texture names end with a suffix from the project's list, so everyone can tell what a texture is for: _D, _N, _ORM..."),
+			TEXT("贴图名以项目约定的后缀结尾，一眼看出用途：_D、_N、_ORM…")));
+
+	bDeep = true;
+	Add(AssetDoctorRules::BlueprintCompile, EAssetDoctorSeverity::Error, false,
+		Tr(TEXT("Blueprint · Does not compile cleanly"), TEXT("蓝图 · 编译有问题")),
+		Tr(TEXT("Blueprints with compile errors break at runtime and can fail the cook. Warnings usually point at real mistakes."),
+			TEXT("编译报错的蓝图运行时会出问题，还可能导致打包失败。警告通常也指向真实的错误。")));
+	Add(AssetDoctorRules::BlueprintLooseNodes, EAssetDoctorSeverity::Info, false,
+		Tr(TEXT("Blueprint · Loose nodes"), TEXT("蓝图 · 游离节点")),
+		Tr(TEXT("Nodes connected to nothing do nothing. They are leftovers that confuse the next reader."),
+			TEXT("没有任何连线的节点不会执行，是残留物，会误导后来看图的人。")));
+	Add(AssetDoctorRules::BlueprintFunctionSize, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Blueprint · Function too big"), TEXT("蓝图 · 函数过大")),
+		Tr(TEXT("Big functions are hard to read and to debug. Split them into smaller ones."),
+			TEXT("函数太大难读也难调试，拆成几个小函数。")));
+	Add(AssetDoctorRules::BlueprintFunctionDescription, EAssetDoctorSeverity::Info, false,
+		Tr(TEXT("Blueprint · Public function without description"), TEXT("蓝图 · 公开函数没有描述")),
+		Tr(TEXT("Other people call public functions. A description tells them what it does without opening the graph."),
+			TEXT("公开函数是给别人调用的，有描述别人不用点进去就知道它做什么。")));
+	Add(AssetDoctorRules::BlueprintVariableTooltip, EAssetDoctorSeverity::Info, false,
+		Tr(TEXT("Blueprint · Editable variable without tooltip"), TEXT("蓝图 · 可编辑变量没有提示")),
+		Tr(TEXT("Instance-editable variables show up in the Details panel for designers. A tooltip tells them what the value does."),
+			TEXT("可编辑变量会出现在细节面板里给设计师调，有提示他们才知道这个值的作用。")));
+	Add(AssetDoctorRules::MeshLightmapUVs, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Static Mesh · Lightmap UVs"), TEXT("静态网格 · 光照 UV")),
+		Tr(TEXT("Missing, overlapping or wrapping lightmap UVs give broken baked lighting."),
+			TEXT("光照 UV 缺失、重叠或越界，烘焙出的光照会出错。")));
+	Add(AssetDoctorRules::SoundSampleRate, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Sound · Sample rate"), TEXT("音频 · 采样率")),
+		Tr(TEXT("Sound waves use one of the project's sample rates, so quality and memory stay predictable."),
+			TEXT("音频使用项目约定的采样率，音质和内存才可控。")));
 	return Rules;
 }
 
@@ -272,12 +313,18 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets)
 		}
 	}
 
+	std::vector<FCoreString> TextureSuffixes;
+	for (const FString& Suffix : Settings->AllowedTextureSuffixes)
+	{
+		AddAffix(TextureSuffixes, Suffix);
+	}
+
 	const TArray<FString> Excluded = GetExcludedFolders(*Settings);
 	const TSet<FString> Ignored(Settings->IgnoredAssets);
 
 	FAssetDoctorReport Report;
 	TMap<FTopLevelAssetPath, FChainRef> ChainCache;
-	const FChainRef NoParent = MakeShared<const FClassChain>();
+	const FChainRef NoParent = MakeShared<FClassChain>();
 	TMap<FString, int32> AssetsPerFolder; // folder path -> assets underneath, for "N assets affected"
 	TSet<FString> CheckedFolders;
 	TArray<int32> FolderIssueIndices;
@@ -374,8 +421,14 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets)
 		}
 
 		// ---- Textures ----
-		if (Asset.AssetClassPath == Texture2DClass && (Settings->bCheckTexturePowerOfTwo || Settings->MaxTextureSize > 0))
+		if (Asset.AssetClassPath == Texture2DClass)
 		{
+			if (!AssetDoctor::HasAllowedSuffix<TCHAR>(ToCore(Name), TextureSuffixes))
+			{
+				AddAssetIssue(AssetDoctorRules::TextureSuffix, FText::Format(
+					Tr(TEXT("Should end with one of: {0}"), TEXT("应以这些后缀之一结尾：{0}")), FText::FromString(FString::Join(Settings->AllowedTextureSuffixes, TEXT(" ")))));
+			}
+
 			FString Dimensions;
 			long Width = 0;
 			long Height = 0;
@@ -413,6 +466,38 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets)
 
 	Report.Seconds = FPlatformTime::Seconds() - StartTime;
 	return Report;
+}
+
+FAssetDoctorReport FAssetDoctorScanner::ScanFolders(const TArray<FString>& Folders, bool bDeep)
+{
+	TArray<FAssetData> Assets;
+	GatherAssets(Folders, Assets);
+	FAssetDoctorReport Report = Scan(Assets);
+	if (bDeep)
+	{
+		DeepScan(Assets, Report);
+	}
+	return Report;
+}
+
+TArray<FAssetDoctorRename> FAssetDoctorScanner::MakeRenames(const FAssetDoctorReport& Report)
+{
+	TArray<FAssetDoctorRename> Renames;
+	TSet<FString> Targets; // two assets must not be renamed to the same name in one folder
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		if (!Issue.CanAutoFix() || !ValidateNewName(Issue.Asset, Issue.SuggestedName).IsEmpty())
+		{
+			continue;
+		}
+		bool bTaken = false;
+		Targets.Add((Issue.FolderPath / Issue.SuggestedName).ToLower(), &bTaken);
+		if (!bTaken)
+		{
+			Renames.Add({ Issue.Asset, Issue.SuggestedName });
+		}
+	}
+	return Renames;
 }
 
 FText FAssetDoctorScanner::ValidateNewName(const FAssetData& Asset, const FString& NewName)
@@ -555,4 +640,63 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 	IFileManager::Get().MakeDirectory(*Directory, true);
 	const FString FilePath = FPaths::ConvertRelativePathToFull(Directory / FString::Printf(TEXT("Report_%s.html"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));
 	return FFileHelper::SaveStringToFile(Html, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8) ? FilePath : FString();
+}
+
+FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FString& ScopeLabel)
+{
+	TMap<FName, FAssetDoctorRuleInfo> RulesById;
+	for (const FAssetDoctorRuleInfo& Rule : GetRules())
+	{
+		RulesById.Add(Rule.Id, Rule);
+	}
+	auto SeverityName = [](EAssetDoctorSeverity Severity)
+	{
+		return Severity == EAssetDoctorSeverity::Error ? TEXT("error") : Severity == EAssetDoctorSeverity::Warning ? TEXT("warning") : TEXT("info");
+	};
+
+	int32 Counts[3] = { 0, 0, 0 };
+	TArray<TSharedPtr<FJsonValue>> Issues;
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		const FAssetDoctorRuleInfo Rule = RulesById.FindRef(Issue.RuleId);
+		++Counts[int32(Rule.Severity)];
+
+		const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+		Object->SetStringField(TEXT("rule"), Issue.RuleId.ToString());
+		Object->SetStringField(TEXT("severity"), SeverityName(Rule.Severity));
+		Object->SetStringField(TEXT("title"), Rule.Title.ToString());
+		Object->SetStringField(TEXT("folder"), Issue.FolderPath);
+		if (!Issue.IsFolderIssue())
+		{
+			Object->SetStringField(TEXT("asset"), Issue.Asset.PackageName.ToString());
+			Object->SetStringField(TEXT("name"), Issue.Asset.AssetName.ToString());
+			Object->SetStringField(TEXT("class"), Issue.Asset.AssetClassPath.ToString());
+		}
+		if (Issue.CanAutoFix())
+		{
+			Object->SetStringField(TEXT("suggestedName"), Issue.SuggestedName);
+		}
+		if (!Issue.Detail.IsEmpty())
+		{
+			Object->SetStringField(TEXT("detail"), Issue.Detail.ToString());
+		}
+		Issues.Add(MakeShared<FJsonValueObject>(Object));
+	}
+
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("tool"), TEXT("AssetDoctorOne"));
+	Root->SetNumberField(TEXT("schema"), 1);
+	Root->SetStringField(TEXT("scope"), ScopeLabel);
+	Root->SetBoolField(TEXT("deep"), Report.bDeep);
+	Root->SetNumberField(TEXT("assets"), Report.NumAssets);
+	Root->SetNumberField(TEXT("assetsWithIssues"), Report.NumAssetsWithIssues);
+	Root->SetNumberField(TEXT("errors"), Counts[0]);
+	Root->SetNumberField(TEXT("warnings"), Counts[1]);
+	Root->SetNumberField(TEXT("infos"), Counts[2]);
+	Root->SetArrayField(TEXT("issues"), Issues);
+
+	FString Json;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	FJsonSerializer::Serialize(Root, Writer);
+	return Json;
 }

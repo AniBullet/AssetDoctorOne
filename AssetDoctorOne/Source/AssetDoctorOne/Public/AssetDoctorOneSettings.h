@@ -108,7 +108,48 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "贴图最大尺寸 | Max Texture Size", ClampMin = "0"))
 	int32 MaxTextureSize = 8192;
 
+	/**
+	 * Texture names must end with one of these suffixes, e.g. _D, _N, _ORM. Empty turns the check off.
+	 * Off by default because suffix sets differ from project to project.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "允许的贴图后缀 | Allowed Texture Suffixes"))
+	TArray<FString> AllowedTextureSuffixes;
+
+	// ---------- Deep scan: these load the assets ----------
+
+	/** Blueprints must compile without errors and warnings. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "蓝图编译状态 | Blueprint Compiles"))
+	bool bCheckBlueprintCompile = true;
+
+	/** Nodes that are connected to nothing are leftovers. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "蓝图游离节点 | Blueprint Loose Nodes"))
+	bool bCheckBlueprintLooseNodes = true;
+
+	/** Most nodes a Blueprint function may have, not counting trivial ones (getters, casts, reroutes, make/break). 0 turns the check off. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "函数节点数上限 | Max Function Nodes", ClampMin = "0"))
+	int32 MaxFunctionNodes = 50;
+
+	/** Public Blueprint functions need a description. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "公开函数要有描述 | Public Functions Need Description"))
+	bool bCheckFunctionDescriptions = true;
+
+	/** Instance-editable Blueprint variables need a tooltip. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "可编辑变量要有提示 | Editable Variables Need Tooltip"))
+	bool bCheckVariableTooltips = true;
+
+	/** Static meshes need lightmap UVs without overlaps or wrapping. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "静态网格光照 UV | Static Mesh Lightmap UVs"))
+	bool bCheckLightmapUVs = true;
+
+	/** Sample rates a sound wave may have. Empty turns the check off. */
+	UPROPERTY(config, EditAnywhere, Category = "Deep Scan", meta = (DisplayName = "允许的音频采样率 | Allowed Sample Rates"))
+	TArray<int32> AllowedSampleRates;
+
 	// ---------- Scan ----------
+
+	/** Show a notice when newly created or imported assets break the naming rules, with a link to fix them. */
+	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "新资产命名提示 | Notify On New Assets"))
+	bool bNotifyOnNewAssets = true;
 
 	/** Content folders that are never checked, e.g. /Game/Developers or third-party packs. */
 	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "排除的文件夹 | Excluded Folders", ContentDir, LongPackageName))

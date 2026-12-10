@@ -104,6 +104,7 @@ private:
 	TArray<FString> ScopeFolders;
 	TArray<FAssetData> ScopeAssets;
 	bool bHasScanned = false;
+	bool bDeepScan = false;
 
 	// Result
 	FAssetDoctorReport Report;

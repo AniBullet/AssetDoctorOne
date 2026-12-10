@@ -183,6 +183,21 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeScanMenu()
 		Tr(TEXT("Rescan"), TEXT("重新扫描")),
 		Tr(TEXT("Run the last scan again."), TEXT("按上次的范围再扫一遍。")),
 		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateLambda([this] { return bHasScanned; })));
+	Menu.AddMenuSeparator();
+	Menu.AddMenuEntry(
+		Tr(TEXT("Deep Scan (loads assets)"), TEXT("深度检查（会加载资产）")),
+		Tr(TEXT("Also check what can only be seen inside an asset: Blueprint compile state, loose nodes, oversized functions, missing descriptions, lightmap UVs, sound sample rates. Slower; you can cancel it."),
+			TEXT("同时检查要打开资产才看得到的问题：蓝图编译状态、游离节点、过大的函数、缺少的描述、光照 UV、音频采样率。较慢，可以中途取消。")),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]
+		{
+			bDeepScan = !bDeepScan;
+			if (bHasScanned)
+			{
+				Rescan();
+			}
+		}), FCanExecuteAction(), FIsActionChecked::CreateLambda([this] { return bDeepScan; })),
+		NAME_None, EUserInterfaceActionType::ToggleButton);
 	return Menu.MakeWidget();
 }
 
@@ -605,6 +620,10 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 
 	Rules = FAssetDoctorScanner::GetRules();
 	Report = FAssetDoctorScanner::Scan(Assets);
+	if (bDeepScan)
+	{
+		FAssetDoctorScanner::DeepScan(Assets, Report);
+	}
 
 	Items.Reset();
 	for (const FAssetDoctorIssue& Issue : Report.Issues)
@@ -789,10 +808,15 @@ void SAssetDoctorPanel::ScanContentBrowserSelection()
 	ContentBrowser.GetSelectedPathViewFolders(Folders);
 	for (FString& Folder : Folders)
 	{
-		// The path view reports virtual paths: "/All/Game/Env" is the package path "/Game/Env".
+		// The path view reports virtual paths: "/All/Game/Env" is the package path "/Game/Env",
+		// "/All/Plugins/MyPlugin/Env" is "/MyPlugin/Env".
 		if (Folder.StartsWith(TEXT("/All/")))
 		{
 			Folder.RightChopInline(4);
+		}
+		if (Folder.StartsWith(TEXT("/Plugins/")))
+		{
+			Folder.RightChopInline(8);
 		}
 	}
 	// With assets selected, the folder shown around them is context, not the selection.
@@ -831,7 +855,7 @@ FReply SAssetDoctorPanel::OnFix()
 	const int32 NumRenamed = FAssetDoctorScanner::RenameAssets(Renames);
 
 	// Individually picked assets changed their paths: follow them so the rescan still covers them.
-	IAssetRegistry& Registry = FAssetRegistryModule::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	for (const FAssetDoctorRename& Rename : Renames)
 	{
 		const int32 Index = ScopeAssets.IndexOfByPredicate([&Rename](const FAssetData& Asset) { return Asset.PackageName == Rename.Asset.PackageName; });

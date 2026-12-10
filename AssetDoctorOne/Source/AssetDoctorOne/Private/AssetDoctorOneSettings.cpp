@@ -7,6 +7,7 @@ UAssetDoctorOneSettings::UAssetDoctorOneSettings()
 	NamingRules = MakeDefaultRules();
 	LegacyPrefixes = { TEXT("S_"), TEXT("SKM_"), TEXT("BPI_"), TEXT("TBP_"), TEXT("NS_"), TEXT("NE_"), TEXT("SW_"), TEXT("TEX_"), TEXT("MAT_") };
 	DisallowedFolderNames = { TEXT("Assets"), TEXT("Asset") };
+	AllowedSampleRates = { 22050, 44100, 48000 };
 }
 
 TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
@@ -68,6 +69,7 @@ TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
 	Add(TEXT("/Script/Blutility.EditorUtilityBlueprint"), TEXT("EUB_"));
 	Add(TEXT("/Script/Engine.UserDefinedEnum"), TEXT("E_"));
 	Add(TEXT("/Script/Engine.UserDefinedStruct"), TEXT("F_"));
+	Add(TEXT("/Script/CoreUObject.UserDefinedStruct"), TEXT("F_")); // the class moved out of Engine in newer 5.x versions
 
 	// AI
 	Add(Blueprint, TEXT("AIC_"), TEXT(""), TEXT("/Script/AIModule.AIController"));

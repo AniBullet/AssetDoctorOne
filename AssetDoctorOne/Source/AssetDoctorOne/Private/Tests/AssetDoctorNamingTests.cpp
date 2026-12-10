@@ -21,7 +21,7 @@ bool FAssetDoctorNameSolverTest::RunTest(const FString& Parameters)
 		const std::vector<AssetDoctor::TRule<TCHAR>> Rules = { { TEXT("/Script/Test.Asset"), TEXT(""), Prefix, Suffix } };
 		const AssetDoctor::TNameCheck<TCHAR> Result = AssetDoctor::CheckName<TCHAR>(Name, Rules, { 0 }, KnownPrefixes, KnownSuffixes);
 		TestTrue(*FString::Printf(TEXT("%s compliant"), Name), Result.bCompliant == bCompliant);
-		TestEqual(*FString::Printf(TEXT("%s suggested"), Name), FString(Result.Suggested.c_str()), FString(Suggested));
+		TestTrue(*FString::Printf(TEXT("%s suggested"), Name), FString(Result.Suggested.c_str()).Equals(Suggested, ESearchCase::CaseSensitive));
 	};
 
 	auto RunBodyCase = [&](const TCHAR* Name, const TCHAR* Prefix, const TCHAR* Suffix, const TCHAR* Suggested)
@@ -31,7 +31,7 @@ bool FAssetDoctorNameSolverTest::RunTest(const FString& Parameters)
 		Options.bPascalCase = true;
 		Options.bCleanSeparators = true;
 		const AssetDoctor::TNameCheck<TCHAR> Result = AssetDoctor::CheckName<TCHAR>(Name, Rules, { 0 }, KnownPrefixes, KnownSuffixes, Options);
-		TestEqual(*FString::Printf(TEXT("%s body"), Name), FString(Result.Suggested.c_str()), FString(Suggested));
+		TestTrue(*FString::Printf(TEXT("%s body"), Name), FString(Result.Suggested.c_str()).Equals(Suggested, ESearchCase::CaseSensitive));
 	};
 
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) RunCase(TEXT(Name), TEXT(Prefix), TEXT(Suffix), bCompliant, TEXT(Suggested));
@@ -58,7 +58,8 @@ bool FAssetDoctorDefaultRulesTest::RunTest(const FString& Parameters)
 		TestFalse(*FString::Printf(TEXT("Duplicate rule for %s"), *Class), bDuplicate);
 
 		// Core engine classes must resolve; a typo here would silently disable the rule. Plugin classes may be absent.
-		if (Class.StartsWith(TEXT("/Script/Engine.")) || Class.StartsWith(TEXT("/Script/CoreUObject.")))
+		// UserDefinedStruct is listed under both modules because it moved between engine versions.
+		if ((Class.StartsWith(TEXT("/Script/Engine.")) || Class.StartsWith(TEXT("/Script/CoreUObject."))) && !Class.EndsWith(TEXT(".UserDefinedStruct")))
 		{
 			TestNotNull(*FString::Printf(TEXT("Class exists: %s"), *Class), FindObject<UClass>(nullptr, *Class));
 		}

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace AssetDoctor
 {
@@ -51,5 +52,23 @@ namespace AssetDoctor
 	inline bool IsPowerOfTwo(long Value)
 	{
 		return Value > 0 && (Value & (Value - 1)) == 0;
+	}
+
+	/** True when the name ends with one of the suffixes (case-sensitive) and has something before it. An empty list allows everything. */
+	template <class C>
+	bool HasAllowedSuffix(const std::basic_string<C>& Name, const std::vector<std::basic_string<C>>& Suffixes)
+	{
+		if (Suffixes.empty())
+		{
+			return true;
+		}
+		for (const std::basic_string<C>& Suffix : Suffixes)
+		{
+			if (!Suffix.empty() && Name.size() > Suffix.size() && Name.compare(Name.size() - Suffix.size(), Suffix.size(), Suffix) == 0)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }

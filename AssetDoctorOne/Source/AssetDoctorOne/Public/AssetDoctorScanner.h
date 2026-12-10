@@ -21,6 +21,18 @@ public:
 	/** Runs every enabled rule from UAssetDoctorOneSettings over the assets. */
 	static FAssetDoctorReport Scan(const TArray<FAssetData>& Assets);
 
+	/**
+	 * Adds the findings of the deep rules to a report made by Scan. Loads every Blueprint, static mesh and sound wave
+	 * in Assets, so it is slow on big folders; the user can cancel, which keeps what was found so far.
+	 */
+	static void DeepScan(const TArray<FAssetData>& Assets, FAssetDoctorReport& Report);
+
+	/** GatherAssets + Scan (+ DeepScan) in one call, for scripts and the commandlet. */
+	static FAssetDoctorReport ScanFolders(const TArray<FString>& Folders, bool bDeep);
+
+	/** Auto-fixable issues of the report as renames, minus the ones whose new name is invalid or taken. */
+	static TArray<FAssetDoctorRename> MakeRenames(const FAssetDoctorReport& Report);
+
 	/** Empty text when NewName can be used for the asset, otherwise the reason it cannot. Does not look at other pending renames. */
 	static FText ValidateNewName(const FAssetData& Asset, const FString& NewName);
 
@@ -32,4 +44,7 @@ public:
 
 	/** Writes the report as a standalone HTML file under Saved/AssetDoctorOne and returns its path, empty on failure. */
 	static FString ExportHtml(const FAssetDoctorReport& Report, const FString& ScopeLabel);
+
+	/** The report as JSON text. Rule ids and field names are stable; see docs/AGENT_USAGE.md. */
+	static FString ToJson(const FAssetDoctorReport& Report, const FString& ScopeLabel);
 };

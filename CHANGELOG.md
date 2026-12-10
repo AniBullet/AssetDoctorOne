@@ -6,10 +6,16 @@
 - 文件夹与位置检查：非法字符、大小写、禁用名、路径过长、资产在根目录、关卡不在 Maps 文件夹
 - 贴图尺寸检查：不是 2 的幂、超过上限
 - 一键清理重定向器、导出 HTML 报告、忽略列表
-- 只读资产注册表，不加载资产；规则在项目设置里可改；界面中英双语
+- 深度检查（可选，会加载资产）：蓝图编译状态、游离节点、函数过大、缺描述 / 提示，静态网格光照 UV，音频采样率
+- 新建 / 导入的资产命名不对时弹提示，点一下进面板修
+- 命令行检查 `-run=AssetDoctor`（CI 用）、Python / 蓝图接口、JSON 报告
+- 默认只读资产注册表，不加载资产；规则在项目设置里可改；界面中英双语
 
 - Naming check and fix: type prefix / suffix, capitalized words, separators; every row previews `old name → new name`, editable, with bulk find and replace and one-click rename
 - Folder and location checks: illegal characters, casing, disallowed names, long paths, assets in the content root, levels outside the maps folder
 - Texture size checks: not a power of two, larger than the limit
 - One-click redirector fix-up, HTML report export, ignore list
-- Reads the Asset Registry only, never loads assets; rules are editable in Project Settings; UI in English and Chinese
+- Deep scan (optional, loads assets): Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates
+- A notice when newly created or imported assets break the naming rules, one click to fix them in the panel
+- Command line check `-run=AssetDoctor` for CI, Python / Blueprint API, JSON report
+- Reads the Asset Registry only by default, never loads assets; rules are editable in Project Settings; UI in English and Chinese

@@ -20,8 +20,11 @@ public class AssetDoctorOne : ModuleRules
 		{
 			"AssetRegistry",
 			"AssetTools",
+			"BlueprintGraph",
 			"ContentBrowser",
+			"ContentBrowserData",
 			"InputCore",
+			"Json",
 			"Settings",
 			"Slate",
 			"SlateCore",

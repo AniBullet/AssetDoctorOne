@@ -10,7 +10,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.1%2B-313131?logo=unrealengine)](https://www.unrealengine.com/)
 [![License](https://img.shields.io/github/license/AniBullet/AssetDoctorOne)](#许可与声明)
 
-[规划](docs/PLAN.md) | [界面设计](docs/design/ui-v2.html) | [默认规则](docs/NAMING_RULES.md) | [更新日志](CHANGELOG.md) | [English](#english)
+[规划](docs/PLAN.md) | [界面设计](docs/design/ui-v2.html) | [默认规则](docs/NAMING_RULES.md) | [给 Agent / CI 用](docs/AGENT_USAGE.md) | [更新日志](CHANGELOG.md) | [English](#english)
 
 </div>
 
@@ -24,9 +24,12 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 |:---|:---|
 | 命名检查与修复 | 类型前缀 / 后缀（蓝图按父类细分）、单词首字母大写、分隔符。每行显示 `旧名 → 新名`，新名可改，可批量查找替换，一键重命名 |
 | 文件夹与位置 | 文件夹非法字符、大小写、禁用名；路径过长；资产放在根目录；关卡不在 Maps 文件夹 |
-| 贴图尺寸 | 不是 2 的幂、超过上限 |
+| 贴图 | 尺寸不是 2 的幂、超过上限；用途后缀（列表自定，默认关） |
+| 深度检查（可选） | 蓝图编译状态、游离节点、函数过大、缺描述 / 提示；静态网格光照 UV；音频采样率。会加载资产，在扫描菜单里勾选 |
+| 新资产提示 | 新建 / 导入的资产命名不对时弹提示，点一下进面板修 |
+| 命令行 / 脚本 | `-run=AssetDoctor` 给 CI 用，Python / 蓝图接口，JSON 报告，方便 AI Agent 调用 |
 | 收尾工具 | 一键清理重定向器、导出 HTML 报告、忽略列表 |
-| 快 | 只读资产注册表，不加载资产，大项目也是秒级 |
+| 快 | 默认只读资产注册表，不加载资产 |
 | 规则可改 | 默认规则以 Epic 官方推荐为主、Allar 风格指南补充，在项目设置里增删改，随项目入库 |
 | 中英双语 | 界面跟随编辑器语言 |
 
@@ -40,6 +43,19 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 **规则设置**：面板右上角 `规则`，或 `编辑 > 项目设置 > 插件 > Asset Doctor One`
 
 批量改名前建议先提交版本控制。
+
+## 给 AI Agent / CI 用
+
+```bat
+UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -FailOn=warning
+```
+
+```python
+unreal.AssetDoctorLibrary.scan_to_json(["/Game/Env"], False)   # JSON 报告
+unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])            # 按建议改名
+```
+
+参数、JSON 结构、规则 id 见 [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md)。
 
 ## 开发
 
@@ -56,7 +72,10 @@ A health check for your project's assets: right-click a folder, see what breaks 
 
 - **Naming, with fix**: type prefix / suffix (Blueprints refined by parent class), capitalized words, separators. Every row shows `old name → new name`; edit the new name in place, find and replace in bulk, then rename everything checked.
 - **Folders and location**: illegal folder characters, casing, disallowed names, paths that are too long, assets in the content root, levels outside the maps folder.
-- **Texture size**: not a power of two, larger than the limit.
+- **Textures**: size not a power of two or larger than the limit; usage suffix from your own list (off by default).
+- **Deep scan (optional)**: Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates. Loads assets; tick it in the Scan menu.
+- **New asset notice**: a toast when a newly created or imported asset breaks the naming rules, one click to fix.
+- **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. See [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).
 - **After the fix**: one-click redirector fix-up, HTML report export, ignore list.
 - **Fast**: reads the Asset Registry only, nothing gets loaded.
 - **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. Edit them in `Project Settings > Plugins > Asset Doctor One`; they are saved with the project config.

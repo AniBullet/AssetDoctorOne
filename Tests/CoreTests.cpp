@@ -179,6 +179,10 @@ static void TextureCases()
 	Expect(!ParseDimensions<char16_t>(u"", W, H) && !ParseDimensions<char16_t>(u"1024", W, H) && !ParseDimensions<char16_t>(u"1024x", W, H), "dimensions: incomplete");
 	Expect(!ParseDimensions<char16_t>(u"0x0", W, H) && !ParseDimensions<char16_t>(u"abc", W, H) && !ParseDimensions<char16_t>(u"10 x 10", W, H) && !ParseDimensions<char16_t>(u"x10x10", W, H), "dimensions: garbage");
 	Expect(!ParseDimensions<char16_t>(u"99999999999999999999x1", W, H), "dimensions: overflow");
+	const std::vector<Str> Suffixes = { u"_D", u"_N", u"_ORM" };
+	Expect(HasAllowedSuffix<char16_t>(u"T_Rock_D", Suffixes) && HasAllowedSuffix<char16_t>(u"T_Rock_ORM", Suffixes), "texture suffix: allowed");
+	Expect(!HasAllowedSuffix<char16_t>(u"T_Rock", Suffixes) && !HasAllowedSuffix<char16_t>(u"T_Rock_d", Suffixes) && !HasAllowedSuffix<char16_t>(u"_D", Suffixes), "texture suffix: missing, wrong case, nothing before it");
+	Expect(HasAllowedSuffix<char16_t>(u"T_Rock", {}), "texture suffix: empty list allows everything");
 	Expect(IsPowerOfTwo(1) && IsPowerOfTwo(2) && IsPowerOfTwo(4096) && !IsPowerOfTwo(0) && !IsPowerOfTwo(3) && !IsPowerOfTwo(1000) && !IsPowerOfTwo(-4), "power of two");
 }
 
