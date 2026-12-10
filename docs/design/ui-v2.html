@@ -70,6 +70,17 @@
   .banner span { flex:1 1 200px; }
   .empty { padding:48px 16px; text-align:center; color:var(--dim); }
   .empty b { display:block; font-size:34px; color:var(--green); }
+  .empty .go { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:14px 0 10px; }
+  .empty small { display:block; font-size:12px; }
+  .howto { padding:2px 10px 6px 58px; background:var(--panel2); color:var(--dim); font-size:12px; border-bottom:1px solid var(--line); }
+  .howto b { color:var(--text); font-weight:600; }
+  .row .open { background:none; border:1px solid var(--line); border-radius:3px; color:var(--text); font-size:12px; padding:0 8px; margin-left:4px; }
+  .row .open:hover { border-color:var(--blue); color:#fff; }
+  .menu label { display:block; padding:6px 12px; border-top:1px solid var(--line); cursor:pointer; }
+  .menu label small { display:block; color:var(--dim); font-size:12px; padding-left:20px; }
+  .notify { display:flex; gap:10px; align-items:center; max-width:420px; background:#1b1b1b; border:1px solid var(--line); border-left:3px solid var(--orange); border-radius:4px; padding:10px 12px; margin-top:10px; }
+  .notify a { color:var(--info); cursor:pointer; white-space:nowrap; }
+  pre.code { background:#0f0f0f; border:1px solid var(--line); border-radius:6px; padding:10px 12px; overflow-x:auto; font:12px/1.5 Consolas,Menlo,monospace; color:#cfcfcf; margin:8px 0; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000; border:1px solid var(--line); border-radius:6px; padding:8px 14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
   .toast.show { opacity:1; }
   .menu { position:absolute; right:10px; margin-top:4px; background:var(--panel2); border:1px solid #555; border-radius:4px; z-index:5; min-width:220px; box-shadow:0 6px 18px rgba(0,0,0,.5); }
@@ -90,7 +101,7 @@
 <main>
   <h1>AssetDoctorOne 界面与交互设计 v2</h1>
   <p class="note">下面的面板可以直接点：勾选、改建议名、批量替换、切换分组、点"修复"。界面语言跟随编辑器语言（中 / 英），这里展示中文。</p>
-  <div class="flow"><span>体检：选范围，秒级扫描</span><i>→</i><span>诊断：按规则归组，一条规则讲一次</span><i>→</i><span>治疗：预览即所得，一键修复</span><i>→</i><span>收尾：清理重定向器</span></div>
+  <div class="flow"><span>体检：选范围，秒级扫描</span><i>→</i><span>诊断：按规则归组，一条规则讲一次</span><i>→</i><span>治疗：预览即所得，一键修复</span><i>→</i><span>收尾：重定向器自动清理</span></div>
 
   <h2>主面板（可交互）</h2>
   <div class="win" id="app">
@@ -106,6 +117,7 @@
         <button data-scope="/Game">整个项目 /Game</button>
         <button data-scope="内容浏览器当前选中">内容浏览器当前选中的文件夹 / 资产</button>
         <button data-scope="/Game/Characters">最近：/Game/Characters</button>
+        <label><input type="checkbox" id="deep"> 深度检查（会加载资产）<small>蓝图编译、游离节点、光照 UV、采样率…较慢，可取消</small></label>
       </div>
     </div>
 
@@ -135,12 +147,26 @@
       <button class="btn" id="applyBulk">应用到已勾选</button>
       <button class="btn ghost" id="resetNames">还原建议名</button>
     </div>
-    <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="redirBtn">清理重定向器</button></div>
+    <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="redirBtn">知道了</button></div>
     <div class="foot">
       <span class="info" id="footInfo"></span>
       <button class="btn primary" id="fixBtn">修复</button>
     </div>
   </div>
+
+  <h2>新资产提示</h2>
+  <p class="note">新建或导入的资产命名不对时，编辑器右下角弹一条提示，点一下带着这些资产进面板。不用记得"过一阵要扫一次"。</p>
+  <div class="notify"><span>命名建议：rock_big → SM_Rock_Big</span><a id="notifyLink">查看并修复</a></div>
+
+  <h2>给 AI Agent / CI</h2>
+  <p class="note">不开界面也能用，输出同一份 JSON：有 suggestedName 的可以自动修，没有的带 howToFix 交给人。</p>
+<pre class="code">UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -FailOn=warning
+
+unreal.AssetDoctorLibrary.scan_to_json(["/Game/Env"], False)
+unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
+
+{ "rule": "Naming.Affix", "severity": "warning", "asset": "/Game/Env/rock", "suggestedName": "SM_Rock" }
+{ "rule": "Texture.PowerOfTwo", "severity": "info", "asset": "/Game/UI/T_Logo", "detail": "1000 x 600", "howToFix": "把源图改成 2 的幂…" }</pre>
 
   <h2>设计要点</h2>
   <div class="scrollx">
@@ -152,9 +178,12 @@
     <tr><td>批量改建议名</td><td>勾选了命名问题后，底部出现"查找 / 替换"条，作用于已勾选行的建议名。</td><td>取代原来独立的批量重命名工具，且能和规则修复叠加使用。</td></tr>
     <tr><td>健康度</td><td>顶部一个百分比（无问题资产占比）加三个严重度按钮，点按钮即筛选。</td><td>一眼知道项目状态，也方便只看错误。</td></tr>
     <tr><td>文件夹问题只报一次</td><td>文件夹命名问题按文件夹出一行，写明影响多少资产。</td><td>原来按资产报，一个坏文件夹刷出几百行。</td></tr>
-    <tr><td>修复后收尾</td><td>修完自动重扫，顶部出现结果条，带"清理重定向器"按钮。</td><td>原来改完留下一堆重定向器要自己找菜单处理。</td></tr>
+    <tr><td>第一次打开</td><td>空面板中间就是两个按钮："扫描整个项目" / "扫描内容浏览器选中"，下面一行提示右键入口。</td><td>不用看文档就知道从哪开始。</td></tr>
+    <tr><td>需手动的问题</td><td>分组头下面多一行"怎么修"，每行有"打开 / 定位"按钮，双击也一样：直接打开那个资产。</td><td>只说"有问题"不说"怎么办"，等于把成本丢给用户。</td></tr>
+    <tr><td>修复后收尾</td><td>修完自动清理重定向器并重扫，结果条写明改了几个、清了几个。可在设置里关掉自动清理。</td><td>原来改完留下一堆重定向器要自己找菜单处理。</td></tr>
     <tr><td>忽略</td><td>行悬停出现"定位 / 忽略"。忽略写入项目设置，团队共享。</td><td>第三方资产包不想改名时不用每次取消勾选。</td></tr>
-    <tr><td>速度</td><td>命名、路径、贴图尺寸都只读资产注册表，不加载资产。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
+    <tr><td>速度</td><td>默认只读资产注册表，不加载资产。要加载资产的检查收在"深度检查"开关里，可中途取消。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
+    <tr><td>新资产提示</td><td>新建 / 导入时命名不对就提示，带链接进面板。</td><td>问题在产生的时候最便宜。</td></tr>
   </table>
   </div>
 
@@ -171,10 +200,13 @@
     <tr><td rowspan="3">位置</td><td>路径过长（默认 140 字符）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>资产直接放在内容根目录</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>关卡不在 Maps 文件夹</td><td>需手动</td><td>v0.1</td></tr>
-    <tr><td rowspan="2">贴图</td><td>尺寸不是 2 的幂</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td rowspan="3">贴图</td><td>尺寸不是 2 的幂</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>尺寸超上限（默认 8192）</td><td>需手动</td><td>v0.1</td></tr>
-    <tr><td>深度检查（需加载资产）</td><td>蓝图能否编译、游离节点、函数节点数、变量命名与提示；静态网格 UV；音频采样率；粒子发射器命名</td><td>—</td><td>v0.2</td></tr>
-    <tr><td>自动化</td><td>导入 / 保存时提示、命令行检查（CI）</td><td>—</td><td>v0.3</td></tr>
+    <tr><td>用途后缀（列表自定，默认关）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td rowspan="3">深度检查（会加载资产）</td><td>蓝图：编译状态、游离节点、函数节点数、公开函数描述、可编辑变量提示</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>静态网格光照 UV</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>音频采样率</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>自动化</td><td>新资产命名提示；命令行检查（CI）；Python / 蓝图接口；JSON 报告</td><td>—</td><td>v0.1</td></tr>
   </table>
   </div>
 </main>
@@ -185,10 +217,13 @@ const RULES = {
   affix:  { title:'命名 · 类型前缀 / 后缀', why:'名字以类型前缀开头，搜索和筛选才靠得住：SM_ 网格、T_ 贴图、BP_ 蓝图…', fix:true, sev:'warn' },
   casing: { title:'命名 · 单词首字母大写', why:'每个下划线分隔的单词以大写开头，全队写法一致。', fix:true, sev:'warn' },
   sep:    { title:'命名 · 分隔符', why:'只用下划线分隔，连字符、空格、连续下划线统一成一个 _。', fix:true, sev:'warn' },
-  fchars: { title:'文件夹 · 非法字符', why:'文件夹名只用字母、数字、下划线。空格和中文会在打包、版本控制、命令行里出问题。', fix:false, sev:'error' },
-  toolong:{ title:'位置 · 路径过长', why:'资产路径超过 140 字符，Windows 上容易触发 260 字符限制导致打包失败。', fix:false, sev:'error' },
-  toplvl: { title:'位置 · 资产在内容根目录', why:'资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。', fix:false, sev:'warn' },
-  pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图除外。', fix:false, sev:'info' },
+  fchars: { title:'文件夹 · 非法字符', why:'文件夹名只用字母、数字、下划线。空格和中文会在打包、版本控制、命令行里出问题。', fix:false, sev:'error', how:'在内容浏览器里给文件夹改名，再对上级文件夹执行“修复重定向器”。' },
+  toolong:{ title:'位置 · 路径过长', why:'资产路径超过 140 字符，Windows 上容易触发 260 字符限制导致打包失败。', fix:false, sev:'error', how:'缩短资产名，或移到层级更浅的文件夹。' },
+  toplvl: { title:'位置 · 资产在内容根目录', why:'资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。', fix:false, sev:'warn', how:'在内容浏览器里把资产拖到合适的文件夹，选“移动到此处”。' },
+  pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图除外。', fix:false, sev:'info', how:'把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图可以右键忽略。' },
+  bpc:    { title:'蓝图 · 编译有问题', why:'编译报错的蓝图运行时会出问题，还可能导致打包失败。', fix:false, sev:'error', how:'打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。' },
+  loose:  { title:'蓝图 · 游离节点', why:'没有任何连线的节点不会执行，是残留物，会误导后来看图的人。', fix:false, sev:'info', how:'打开蓝图，删掉没连线的节点，或把它们接上。' },
+  uv:     { title:'静态网格 · 光照 UV', why:'光照 UV 缺失、重叠或越界，烘焙出的光照会出错。', fix:false, sev:'warn', how:'在静态网格的构建设置里打开“生成光照贴图 UV”。' },
 };
 const SEED = [
   { rule:'affix', old:'Rock', sug:'SM_Rock', type:'StaticMesh', folder:'/Game/Env/Rocks' },
@@ -209,14 +244,19 @@ const SEED = [
   { rule:'pot', target:'T_Logo', msg:'1000 × 600', type:'Texture2D', folder:'/Game/UI' },
   { rule:'pot', target:'T_Banner_01', msg:'1920 × 300', type:'Texture2D', folder:'/Game/UI' },
 ];
+const DEEP = [
+  { rule:'bpc', target:'BP_Door', msg:'编译报错。打开蓝图点编译查看具体信息。', type:'Blueprint', folder:'/Game/Core/Props' },
+  { rule:'loose', target:'BP_PlayerCharacter', msg:'Print String (EventGraph), Delay (EventGraph) 等 5 个', type:'Blueprint', folder:'/Game/Core' },
+  { rule:'uv', target:'SM_Cliff_03', msg:'光照 UV 有重叠或超出 0-1 范围。', type:'StaticMesh', folder:'/Game/Env/Rocks' },
+];
 const TOTAL = 1284;
-let items = [], groupBy = 'rule', sevFilter = null, query = '', collapsed = new Set(), scanned = TOTAL;
+let items = [], groupBy = 'rule', sevFilter = null, query = '', collapsed = new Set(), scanned = TOTAL, started = false, deep = false;
 const $ = id => document.getElementById(id);
 const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function reset() {
-  items = SEED.map((s, i) => ({ id:i, ...s, name:s.sug, checked:!!RULES[s.rule].fix }));
-  collapsed.clear(); validate(); $('banner').hidden = true; render();
+  items = SEED.concat(deep ? DEEP : []).map((s, i) => ({ id:i, ...s, name:s.sug, checked:!!RULES[s.rule].fix }));
+  scanned = TOTAL; collapsed.clear(); validate(); $('banner').hidden = true; render();
 }
 function validate() {
   const seen = {};
@@ -248,12 +288,14 @@ function render() {
       `<span class="why">${r ? esc(r.why) : ''}</span>` +
       (r ? `<span class="tag ${r.fix ? 'fix' : 'manual'}">${r.fix ? '可自动修复' : '需手动'}</span>` : '') + `</div>`;
     if (collapsed.has(k)) continue;
+    if (r && r.how) h += `<div class="howto"><b>怎么修</b>　${esc(r.how)}</div>`;
     for (const it of list) {
       const r2 = RULES[it.rule];
       const names = r2.fix
         ? `<span class="old">${esc(it.old)}</span><span class="arrowto">→</span><span class="new ${it.conflict ? 'conflict' : ''} ${it.name !== it.sug ? 'edited' : ''}" data-edit="${it.id}" title="点击修改">${esc(it.name)}</span>` +
           (it.conflict ? `<span class="tag manual">重名或非法，改一下再勾选</span>` : '')
-        : `<span class="msg">${esc(it.target)}</span><span style="color:var(--dim)">${esc(it.msg)}</span>`;
+        : `<span class="msg">${esc(it.target)}</span><span style="color:var(--dim)">${esc(it.msg)}</span>` +
+          `<button class="open" title="${esc(r2.how || '')}" data-act="${it.type === '文件夹' ? '在内容浏览器里定位到这个文件夹' : '打开这个资产的编辑器'}">${it.type === '文件夹' ? '定位' : '打开'}</button>`;
       h += `<div class="row"><input type="checkbox" data-id="${it.id}" ${it.checked ? 'checked' : ''} ${r2.fix && !it.conflict ? '' : 'disabled'}>` +
         `<div class="names">${names}</div>` +
         (groupBy !== 'rule' ? `<span class="tag ${r2.fix ? 'fix' : 'manual'}">${esc(r2.title.split(' · ')[1])}</span>` : '') +
@@ -261,10 +303,14 @@ function render() {
         `<span class="acts"><button data-act="定位到内容浏览器">定位</button><button data-ignore="${it.id}">忽略</button></span></div>`;
     }
   }
-  if (!items.length) h = `<div class="empty"><b>✓</b>${scanned.toLocaleString()} 个资产全部健康</div>`;
+  if (!started) h = `<div class="empty">按项目规范给资产做一次体检。<br>命名问题一键修复，其他问题告诉你怎么改。` +
+    `<div class="go"><button class="btn primary" data-start="/Game">扫描整个项目</button><button class="btn" data-start="内容浏览器当前选中">扫描内容浏览器选中</button></div>` +
+    `<small>也可以在内容浏览器里右键任意文件夹 / 资产 →“用 Asset Doctor 检查”</small></div>`;
+  else if (!items.length) h = `<div class="empty"><b>✓</b>${scanned.toLocaleString()} 个资产全部健康</div>`;
   else if (!vis.length) h = `<div class="empty">没有符合筛选条件的问题</div>`;
   $('list').innerHTML = h;
 
+  $('scope').hidden = !started; document.querySelector('.health').hidden = !started; $('search').closest('.bar').hidden = !started; document.querySelector('.foot').hidden = !started;
   const count = s => items.filter(i => RULES[i.rule].sev === s).length;
   $('nError').textContent = count('error'); $('nWarn').textContent = count('warn'); $('nInfo').textContent = count('info');
   document.querySelectorAll('.pill').forEach(p => p.classList.toggle('on', p.dataset.sev === sevFilter));
@@ -272,17 +318,18 @@ function render() {
   const color = pct >= 99 ? 'var(--green)' : pct >= 90 ? 'var(--orange)' : 'var(--red)';
   $('ring').style.background = `conic-gradient(${color} ${pct}%, #3a3a3a 0)`; $('score').textContent = pct + '%';
   $('sumTitle').textContent = items.length ? `${items.length} 个问题` : '没有问题';
-  $('sumSub').textContent = `已检查 ${scanned.toLocaleString()} 个资产 · 用时 0.4 秒`;
+  $('sumSub').textContent = `已检查 ${scanned.toLocaleString()} 个资产 · 用时 ${deep ? '38' : '0.4'} 秒` + (deep ? ' · 含深度检查' : '');
   const n = items.filter(i => i.checked).length, fixable = items.filter(i => RULES[i.rule].fix).length;
   $('fixBtn').textContent = `修复 ${n} 项`; $('fixBtn').disabled = !n;
   $('footInfo').textContent = fixable ? `${fixable} 项可自动修复，已选 ${n} 项。其余需手动处理。` : (items.length ? '剩下的问题需要手动处理。' : '');
-  $('bulk').hidden = !n;
+  $('bulk').hidden = !n || !started;
 }
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1800); }
 
 $('list').addEventListener('click', e => {
   const t = e.target;
-  if (t.dataset.toggle !== undefined) { collapsed.has(t.dataset.toggle) ? collapsed.delete(t.dataset.toggle) : collapsed.add(t.dataset.toggle); render(); }
+  if (t.dataset.start) { started = true; $('scope').textContent = t.dataset.start; reset(); toast('扫描完成'); }
+  else if (t.dataset.toggle !== undefined) { collapsed.has(t.dataset.toggle) ? collapsed.delete(t.dataset.toggle) : collapsed.add(t.dataset.toggle); render(); }
   else if (t.dataset.act) toast(t.dataset.act);
   else if (t.dataset.ignore !== undefined) { items = items.filter(i => i.id != t.dataset.ignore); toast('已忽略，可在 规则 > 忽略列表 里恢复'); validate(); render(); }
   else if (t.dataset.edit !== undefined) {
@@ -309,10 +356,12 @@ $('applyBulk').onclick = () => { const f = $('find').value; if (!f) return toast
   validate(); render(); toast(`改了 ${n} 个建议名`); };
 $('resetNames').onclick = () => { items.forEach(i => { if (i.sug) i.name = i.sug; }); validate(); render(); };
 $('fixBtn').onclick = () => { const n = items.filter(i => i.checked).length; items = items.filter(i => !i.checked); validate();
-  $('bannerText').textContent = `已重命名 ${n} 个资产，引用已更新。原位置留有 ${n} 个重定向器。`; $('banner').hidden = false; $('redirBtn').hidden = false; render(); };
-$('redirBtn').onclick = () => { $('bannerText').textContent = '重定向器已清理。'; $('redirBtn').hidden = true; };
+  $('bannerText').textContent = `已重命名 ${n} 个资产，并清理了 ${n} 个重定向器。`; $('banner').hidden = false; render(); };
+$('redirBtn').onclick = () => { $('banner').hidden = true; };
 $('scanBtn').onclick = e => { e.stopPropagation(); $('scanMenu').hidden = !$('scanMenu').hidden; };
-$('scanMenu').onclick = e => { if (!e.target.dataset.scope) return; $('scope').textContent = e.target.dataset.scope; $('scanMenu').hidden = true; reset(); toast('扫描完成'); };
+$('scanMenu').onclick = e => { e.stopPropagation(); if (!e.target.dataset.scope) return; started = true; $('scope').textContent = e.target.dataset.scope; $('scanMenu').hidden = true; reset(); toast('扫描完成'); };
+$('deep').onchange = e => { deep = e.target.checked; if (started) { reset(); toast(deep ? '深度检查完成' : '扫描完成'); } };
+$('notifyLink').onclick = () => { started = true; deep = false; $('deep').checked = false; $('scope').textContent = '1 个新资产'; items = [{ id:0, rule:'affix', old:'rock_big', sug:'SM_Rock_Big', name:'SM_Rock_Big', type:'StaticMesh', folder:'/Game/Env/Rocks', checked:true }]; scanned = 1; collapsed.clear(); $('banner').hidden = true; render(); $('app').scrollIntoView({ behavior:'smooth' }); };
 document.addEventListener('click', () => $('scanMenu').hidden = true);
 $('exportBtn').onclick = () => toast('报告已保存到 Saved/AssetDoctorOne/，并在浏览器打开');
 $('rulesBtn').onclick = () => toast('打开 项目设置 > 插件 > Asset Doctor One');

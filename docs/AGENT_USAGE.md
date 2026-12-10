@@ -39,7 +39,7 @@ unreal.AssetDoctorLibrary.suggest_name("/Game/Env/rock")   # -> "SM_Rock"，名�
 unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，返回改了几个
 ```
 
-`fix_naming` 改名后资产是未保存状态（和内容浏览器里改名一样），会留下重定向器。之后要保存：`unreal.EditorAssetLibrary.save_directory("/Game/Env")`。
+`fix_naming` 改名后会顺手清理重定向器（设置里 `bFixRedirectorsAfterRename` 可关）。稳妥起见之后再存一次：`unreal.EditorAssetLibrary.save_directory("/Game/Env")`。
 
 ## JSON 结构
 
@@ -68,15 +68,16 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，�
       "severity": "error",
       "title": "文件夹 · 非法字符",
       "folder": "/Game/新建文件夹",
-      "detail": "影响 12 个资产"
+      "detail": "影响 12 个资产",
+      "howToFix": "在内容浏览器里给文件夹改名，再对上级文件夹执行“修复重定向器”。"
     }
   ]
 }
 ```
 
-- 有 `suggestedName` = 可以自动改名修复；没有 = 需要人工处理，原因在 `detail`
+- 有 `suggestedName` = 可以自动改名修复；没有 = 需要人工处理，具体情况在 `detail`，做法在 `howToFix`
 - 没有 `asset` 字段 = 问题出在文件夹本身
-- `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail` 是给人看的文字，随编辑器语言变，不要解析
+- `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail`、`howToFix` 是给人看的文字，随编辑器语言变，不要解析
 
 ## 规则 id
 
@@ -110,5 +111,5 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，�
 
 1. `scan_to_json` 或命令行拿报告
 2. 有 `suggestedName` 的交给 `fix_naming`，然后保存
-3. 没有 `suggestedName` 的按 `rule` 分类汇报给人，不要自己移动文件夹或资产
+3. 没有 `suggestedName` 的按 `rule` 分类、连同 `howToFix` 汇报给人，不要自己移动文件夹或资产
 4. 再扫一次确认

@@ -14,6 +14,7 @@
 #include "ISettingsModule.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -98,30 +99,61 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 				{
 					if (Node.IsValid() && Node->Item.IsValid())
 					{
-						Locate(*Node->Item);
+						OpenOrLocate(*Node->Item);
 					}
 				})
 				.OnContextMenuOpening(this, &SAssetDoctorPanel::MakeContextMenu)
 			]
 			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[
-				SNew(STextBlock)
-				.Visibility_Lambda([this] { return RootNodes.Num() == 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				.Justification(ETextJustify::Center)
-				.Text_Lambda([this]
-				{
-					if (!bHasScanned)
+				SNew(SVerticalBox)
+				.Visibility_Lambda([this] { return RootNodes.Num() == 0 ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Justification(ETextJustify::Center)
+					.Text_Lambda([this]
 					{
-						return Tr(TEXT("Click Scan, or right-click folders or assets in the Content Browser and choose Check with Asset Doctor."),
-							TEXT("点“扫描”，或在内容浏览器里右键文件夹 / 资产，选“用 Asset Doctor 检查”。"));
-					}
-					if (Items.Num() == 0)
-					{
-						return FText::Format(Tr(TEXT("All {0} assets are healthy."), TEXT("{0} 个资产全部健康。")), Report.NumAssets);
-					}
-					return Tr(TEXT("No issue matches the current filter."), TEXT("没有符合筛选条件的问题。"));
-				})
+						if (!bHasScanned)
+						{
+							return Tr(TEXT("Check your assets against the project's conventions.\nNaming problems are fixed with one click; everything else comes with a how-to."),
+								TEXT("按项目规范给资产做一次体检。\n命名问题一键修复，其他问题告诉你怎么改。"));
+						}
+						if (Items.Num() == 0)
+						{
+							return FText::Format(Tr(TEXT("All {0} assets are healthy."), TEXT("{0} 个资产全部健康。")), Report.NumAssets);
+						}
+						return Tr(TEXT("No issue matches the current filter."), TEXT("没有符合筛选条件的问题。"));
+					})
+				]
+				// First run: the two ways to start, as plain buttons.
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 14.f, 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					.Visibility_Lambda([this] { return bHasScanned ? EVisibility::Collapsed : EVisibility::Visible; })
+					+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)
+					[
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+						.Text(Tr(TEXT("Scan Whole Project"), TEXT("扫描整个项目")))
+						.OnClicked_Lambda([this] { ScanProject(); return FReply::Handled(); })
+					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)
+					[
+						SNew(SButton)
+						.Text(Tr(TEXT("Scan Content Browser Selection"), TEXT("扫描内容浏览器选中")))
+						.OnClicked_Lambda([this] { ScanContentBrowserSelection(); return FReply::Handled(); })
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 10.f, 0.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Visibility_Lambda([this] { return bHasScanned ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Text(Tr(TEXT("Tip: right-click any folder or asset in the Content Browser > Check with Asset Doctor."),
+						TEXT("也可以在内容浏览器里右键任意文件夹 / 资产 →“用 Asset Doctor 检查”。")))
+				]
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBulkBar() ]
@@ -480,7 +512,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeGroupRow(FNodePtr Node)
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			.Text(Node->Why)
-			.ToolTipText(Node->Why)
+			.ToolTipText(Node->HowToFix.IsEmpty() ? Node->Why : FText::Format(INVTEXT("{0}\n\n{1}"), Node->Why, Node->HowToFix))
 		];
 
 	if (Node->AutoFix.IsSet())
@@ -491,9 +523,23 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeGroupRow(FNodePtr Node)
 			SNew(STextBlock)
 			.ColorAndOpacity(bAutoFix ? ColorGood : ColorWarning)
 			.Text(bAutoFix ? Tr(TEXT("Auto fix"), TEXT("可自动修复")) : Tr(TEXT("Manual"), TEXT("需手动")))
+			.ToolTipText(bAutoFix ? Tr(TEXT("Check the rows and click Fix."), TEXT("勾选后点“修复”即可。")) : Node->HowToFix)
 		];
 	}
-	return Box;
+	if (Node->HowToFix.IsEmpty())
+	{
+		return Box;
+	}
+	// Rules without auto fix say what to do right under the title, so nobody has to look it up.
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Box ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(24.f, 2.f, 8.f, 2.f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.AutoWrapText(true)
+			.Text(FText::Format(Tr(TEXT("How to fix: {0}"), TEXT("怎么修：{0}")), Node->HowToFix))
+		];
 }
 
 TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
@@ -557,6 +603,16 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 		[
 			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(Issue.Detail)
 		];
+		const FAssetDoctorRuleInfo* Rule = FindRule(Issue.RuleId);
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ContentPadding(FMargin(6.f, 1.f))
+			.ToolTipText(Rule ? Rule->HowToFix : FText::GetEmpty())
+			.Text(Issue.IsFolderIssue() ? Tr(TEXT("Show"), TEXT("定位")) : Tr(TEXT("Open"), TEXT("打开")))
+			.OnClicked_Lambda([this, Item] { OpenOrLocate(*Item); return FReply::Handled(); })
+		];
 	}
 
 	// Right side: what the row is and where it lives. The rule is named only when rows are not grouped by rule.
@@ -592,6 +648,22 @@ TSharedPtr<SWidget> SAssetDoctorPanel::MakeContextMenu()
 		Tr(TEXT("Find in Content Browser"), TEXT("在内容浏览器中定位")),
 		FText::GetEmpty(), FSlateIcon(),
 		FUIAction(FExecuteAction::CreateLambda([this, Item] { Locate(*Item); })));
+	if (!Item->Issue.IsFolderIssue())
+	{
+		Menu.AddMenuEntry(
+			Tr(TEXT("Open Asset"), TEXT("打开资产")),
+			FText::GetEmpty(), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Item]
+			{
+				if (UAssetEditorSubsystem* Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr)
+				{
+					if (UObject* Object = Item->Issue.Asset.GetAsset())
+					{
+						Editors->OpenEditorForAsset(Object);
+					}
+				}
+			})));
+	}
 	Menu.AddMenuEntry(
 		Item->Issue.IsFolderIssue() ? Tr(TEXT("Exclude This Folder from Checks"), TEXT("不再检查这个文件夹")) : Tr(TEXT("Ignore This Asset"), TEXT("忽略这个资产")),
 		Tr(TEXT("Saved to the project settings, so the whole team shares it. Undo it in Rules > Scan."), TEXT("写入项目设置，全队共享。可在 规则 > Scan 里恢复。")),
@@ -708,6 +780,7 @@ void SAssetDoctorPanel::RebuildTree()
 		{
 			FNodePtr Group = FindOrAddGroup(Rule.Id.ToString(), Rule.Title);
 			Group->Why = Rule.Why;
+			Group->HowToFix = Rule.HowToFix;
 			Group->AutoFix = Rule.bAutoFix;
 		}
 	}
@@ -870,7 +943,16 @@ FReply SAssetDoctorPanel::OnFix()
 		}
 	}
 
-	if (NumRenamed == Renames.Num())
+	const bool bAutoRedirectors = NumRenamed > 0 && GetDefault<UAssetDoctorOneSettings>()->bFixRedirectorsAfterRename;
+	if (bAutoRedirectors)
+	{
+		const int32 NumRedirectors = FAssetDoctorScanner::FixUpRedirectors(Folders);
+		BannerText = NumRenamed == Renames.Num()
+			? FText::Format(Tr(TEXT("Renamed {0} assets and fixed up {1} redirectors."), TEXT("已重命名 {0} 个资产，并清理了 {1} 个重定向器。")), NumRenamed, NumRedirectors)
+			: FText::Format(Tr(TEXT("Renamed {0} of {1} assets and fixed up {2} redirectors. See the Message Log for the ones that failed."),
+				TEXT("已重命名 {0} / {1} 个资产，并清理了 {2} 个重定向器。失败的见消息日志。")), NumRenamed, Renames.Num(), NumRedirectors);
+	}
+	else if (NumRenamed == Renames.Num())
 	{
 		BannerText = FText::Format(Tr(TEXT("Renamed {0} assets. Redirectors were left at the old names."),
 			TEXT("已重命名 {0} 个资产。旧名字的位置留有重定向器。")), NumRenamed);
@@ -880,7 +962,7 @@ FReply SAssetDoctorPanel::OnFix()
 		BannerText = FText::Format(Tr(TEXT("Renamed {0} of {1} assets. See the Message Log for the ones that failed. Redirectors were left at the old names."),
 			TEXT("已重命名 {0} / {1} 个资产，失败的见消息日志。旧名字的位置留有重定向器。")), NumRenamed, Renames.Num());
 	}
-	RedirectorFolders = NumRenamed > 0 ? Folders : TArray<FString>();
+	RedirectorFolders = NumRenamed > 0 && !bAutoRedirectors ? Folders : TArray<FString>();
 
 	Rescan();
 	return FReply::Handled();
@@ -958,6 +1040,20 @@ void SAssetDoctorPanel::Locate(const FAssetDoctorItem& Item) const
 	{
 		TArray<FAssetData> Assets = { Item.Issue.Asset };
 		GEditor->SyncBrowserToObjects(Assets);
+	}
+}
+
+void SAssetDoctorPanel::OpenOrLocate(const FAssetDoctorItem& Item) const
+{
+	UAssetEditorSubsystem* Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	UObject* Object = Editors && !Item.Issue.IsFolderIssue() && !Item.Issue.CanAutoFix() ? Item.Issue.Asset.GetAsset() : nullptr;
+	if (Object)
+	{
+		Editors->OpenEditorForAsset(Object);
+	}
+	else
+	{
+		Locate(Item);
 	}
 }
 

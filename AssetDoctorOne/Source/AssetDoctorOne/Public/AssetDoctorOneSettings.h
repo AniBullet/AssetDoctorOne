@@ -72,6 +72,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "统一分隔符 | Clean Separators"))
 	bool bCleanSeparators = true;
 
+	/** After renaming, fix up the redirectors left at the old names right away, so nothing is left to clean by hand. */
+	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "改名后自动清理重定向器 | Fix Redirectors After Rename"))
+	bool bFixRedirectorsAfterRename = true;
+
 	// ---------- Folders and location ----------
 
 	/** Folder names may only use A-Z, a-z, 0-9 and "_". Spaces and non-English characters cause trouble in packaging and source control. */

@@ -91,6 +91,8 @@ AssetDoctorOne (Editor 模块)
 | 同一批命名用例在引擎内 | Session Frontend → `AssetDoctorOne.Naming` | 待本地跑 |
 | UE 5.1–5.9 编译 | `BuildAllEngines.ps1` | **待本地跑**：搭建环境没有引擎，引擎侧代码未经编译 |
 | 扫描 → 修复 → 引用正常 → 清理重定向器 | 手测 | 待本地跑 |
+| 深度检查、新资产提示、命令行、Python 接口 | 手测：见下 | 待本地跑 |
+| 独立代码审查（逐文件查编译 / API 问题） | 子代理通读一遍，已按结论修 | 完成（不能代替编译） |
 
 本地首次验证时要顺带确认的假设：
 
@@ -98,3 +100,10 @@ AssetDoctorOne (Editor 模块)
 - 内容浏览器路径视图返回的虚拟路径以 `/All/` 开头
 - 只改大小写的重命名（`sm_Rock` → `SM_Rock`）在 Windows 上能成功
 - 插件类型的类路径（Niagara、Control Rig、媒体等）
+- `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）
+- 新建资产时 `OnInMemoryAssetCreated` 拿到的已经是最终名字（影响新资产提示准不准）
+- 改名后自动 `FixupReferencers` 不弹多余对话框；`-run=AssetDoctor` 在无界面下能跑完
+- 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`
+- Python：`unreal.AssetDoctorLibrary.scan_to_json(["/Game"], False)`
+
+引擎版本：目标 5.1–5.9（含 5.9 预览版），以新版本为先。5.0 和 UE4 没有 `FTopLevelAssetPath` 等接口，要另加兼容层，等 5.x 全部编过再评估。

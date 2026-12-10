@@ -26,7 +26,7 @@ public:
 
 	/**
 	 * Renames every asset under the folders whose name breaks the naming rules to its suggested name.
-	 * Assets are left unsaved, like after a rename in the Content Browser. Returns how many were renamed.
+	 * Redirectors are fixed up afterwards unless that is turned off in the settings. Returns how many were renamed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
 	static int32 FixNaming(const TArray<FString>& Folders);

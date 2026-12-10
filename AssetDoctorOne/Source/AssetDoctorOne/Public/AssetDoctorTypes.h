@@ -44,6 +44,8 @@ struct ASSETDOCTORONE_API FAssetDoctorRuleInfo
 	FName Id;
 	FText Title;
 	FText Why;
+	/** Rules without auto fix: what the user should do, in one sentence. */
+	FText HowToFix;
 	EAssetDoctorSeverity Severity = EAssetDoctorSeverity::Warning;
 	/** Issues of this rule carry a suggested name and can be fixed by renaming. */
 	bool bAutoFix = false;

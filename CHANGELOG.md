@@ -7,6 +7,7 @@
 - 贴图尺寸检查：不是 2 的幂、超过上限
 - 一键清理重定向器、导出 HTML 报告、忽略列表
 - 深度检查（可选，会加载资产）：蓝图编译状态、游离节点、函数过大、缺描述 / 提示，静态网格光照 UV，音频采样率
+- 需手动处理的问题都写明“怎么修”，行上可直接打开资产；改名后自动清理重定向器
 - 新建 / 导入的资产命名不对时弹提示，点一下进面板修
 - 命令行检查 `-run=AssetDoctor`（CI 用）、Python / 蓝图接口、JSON 报告
 - 默认只读资产注册表，不加载资产；规则在项目设置里可改；界面中英双语
@@ -16,6 +17,7 @@
 - Texture size checks: not a power of two, larger than the limit
 - One-click redirector fix-up, HTML report export, ignore list
 - Deep scan (optional, loads assets): Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates
+- Every issue without auto fix says how to fix it and opens the asset from its row; redirectors are fixed up automatically after renaming
 - A notice when newly created or imported assets break the naming rules, one click to fix them in the panel
 - Command line check `-run=AssetDoctor` for CI, Python / Blueprint API, JSON report
 - Reads the Asset Registry only by default, never loads assets; rules are editable in Project Settings; UI in English and Chinese

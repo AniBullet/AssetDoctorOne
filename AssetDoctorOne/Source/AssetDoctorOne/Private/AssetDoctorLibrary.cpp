@@ -2,6 +2,7 @@
 
 #include "AssetDoctorLibrary.h"
 
+#include "AssetDoctorOneSettings.h"
 #include "AssetDoctorScanner.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -16,7 +17,16 @@ FString UAssetDoctorLibrary::ScanToJson(const TArray<FString>& Folders, bool bDe
 int32 UAssetDoctorLibrary::FixNaming(const TArray<FString>& Folders)
 {
 	const TArray<FAssetDoctorRename> Renames = FAssetDoctorScanner::MakeRenames(FAssetDoctorScanner::ScanFolders(Folders, false));
-	return Renames.Num() > 0 ? FAssetDoctorScanner::RenameAssets(Renames) : 0;
+	if (Renames.Num() == 0)
+	{
+		return 0;
+	}
+	const int32 NumRenamed = FAssetDoctorScanner::RenameAssets(Renames);
+	if (GetDefault<UAssetDoctorOneSettings>()->bFixRedirectorsAfterRename)
+	{
+		FAssetDoctorScanner::FixUpRedirectors(Folders);
+	}
+	return NumRenamed;
 }
 
 FString UAssetDoctorLibrary::SuggestName(const FString& AssetPath)

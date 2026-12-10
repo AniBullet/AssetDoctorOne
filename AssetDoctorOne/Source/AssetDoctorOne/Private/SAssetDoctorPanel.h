@@ -29,6 +29,7 @@ struct FAssetDoctorNode
 	FString GroupKey;
 	FText Title;
 	FText Why;
+	FText HowToFix;
 	TOptional<bool> AutoFix; // set when the group is a rule
 	TArray<TSharedPtr<FAssetDoctorNode>> Children;
 	TSharedPtr<FAssetDoctorItem> Item; // null for group headers
@@ -96,6 +97,8 @@ private:
 	FReply OnExport();
 	FReply OnOpenSettings();
 	void Locate(const FAssetDoctorItem& Item) const;
+	/** What a double-click does: issues to fix by hand open the asset, everything else is shown in the Content Browser. */
+	void OpenOrLocate(const FAssetDoctorItem& Item) const;
 	void IgnoreItem(FItemPtr Item);
 	void SetGroupChecked(FNodePtr Node, bool bChecked);
 	ECheckBoxState GetGroupCheckState(FNodePtr Node) const;

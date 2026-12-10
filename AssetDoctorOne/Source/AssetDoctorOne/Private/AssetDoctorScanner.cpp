@@ -235,6 +235,35 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 		Tr(TEXT("Sound · Sample rate"), TEXT("音频 · 采样率")),
 		Tr(TEXT("Sound waves use one of the project's sample rates, so quality and memory stay predictable."),
 			TEXT("音频使用项目约定的采样率，音质和内存才可控。")));
+
+	auto SetFix = [&Rules](FName Id, FText HowToFix)
+	{
+		if (FAssetDoctorRuleInfo* Rule = Rules.FindByPredicate([Id](const FAssetDoctorRuleInfo& Candidate) { return Candidate.Id == Id; }))
+		{
+			Rule->HowToFix = MoveTemp(HowToFix);
+		}
+	};
+	const FText RenameFolder = Tr(TEXT("Rename the folder in the Content Browser, then fix up redirectors on its parent folder."),
+		TEXT("在内容浏览器里给文件夹改名，再对上级文件夹执行“修复重定向器”。"));
+	const FText MoveAsset = Tr(TEXT("Drag the asset to the right folder in the Content Browser and choose Move Here."),
+		TEXT("在内容浏览器里把资产拖到合适的文件夹，选“移动到此处”。"));
+	SetFix(AssetDoctorRules::FolderCharacters, RenameFolder);
+	SetFix(AssetDoctorRules::FolderCasing, RenameFolder);
+	SetFix(AssetDoctorRules::FolderDisallowed, Tr(TEXT("Move the content into folders named after what it is, then delete this one."), TEXT("把里面的内容按用途移到别的文件夹，再删掉这个文件夹。")));
+	SetFix(AssetDoctorRules::PathTooLong, Tr(TEXT("Shorten the asset name or move it to a shallower folder."), TEXT("缩短资产名，或移到层级更浅的文件夹。")));
+	SetFix(AssetDoctorRules::TopLevelAsset, MoveAsset);
+	SetFix(AssetDoctorRules::MapOutsideMaps, MoveAsset);
+	SetFix(AssetDoctorRules::TextureNotPowerOfTwo, Tr(TEXT("Resize the source image to a power of two (256, 512, 1024...) and reimport. For UI textures, ignore the asset instead."),
+		TEXT("把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图可以右键忽略。")));
+	SetFix(AssetDoctorRules::TextureTooBig, Tr(TEXT("Shrink the source image, or set Maximum Texture Size in the texture editor."), TEXT("缩小源图，或在贴图编辑器里设置“最大纹理尺寸”。")));
+	SetFix(AssetDoctorRules::TextureSuffix, Tr(TEXT("Rename the texture so it ends with the suffix for its usage."), TEXT("给贴图改名，以对应用途的后缀结尾。")));
+	SetFix(AssetDoctorRules::BlueprintCompile, Tr(TEXT("Open the Blueprint, click Compile and resolve the messages in the Compiler Results."), TEXT("打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。")));
+	SetFix(AssetDoctorRules::BlueprintLooseNodes, Tr(TEXT("Open the Blueprint and delete the unconnected nodes, or wire them up."), TEXT("打开蓝图，删掉没连线的节点，或把它们接上。")));
+	SetFix(AssetDoctorRules::BlueprintFunctionSize, Tr(TEXT("Select part of the function's nodes, right-click and choose Collapse to Function."), TEXT("选中函数里的一部分节点，右键“折叠到函数”。")));
+	SetFix(AssetDoctorRules::BlueprintFunctionDescription, Tr(TEXT("Select the function in My Blueprint and fill in Description in the Details panel."), TEXT("在“我的蓝图”里选中函数，在细节面板填“描述”。")));
+	SetFix(AssetDoctorRules::BlueprintVariableTooltip, Tr(TEXT("Select the variable and fill in Tooltip in the Details panel, or turn off Instance Editable."), TEXT("选中变量，在细节面板填“提示文本”，或关掉“可编辑实例”。")));
+	SetFix(AssetDoctorRules::MeshLightmapUVs, Tr(TEXT("Turn on Generate Lightmap UVs in the static mesh's build settings, or author a second UV channel without overlaps."), TEXT("在静态网格的构建设置里打开“生成光照贴图 UV”，或自己做一套不重叠的第二 UV。")));
+	SetFix(AssetDoctorRules::SoundSampleRate, Tr(TEXT("Resample the source file and reimport."), TEXT("把源文件重采样后重新导入。")));
 	return Rules;
 }
 
@@ -618,8 +647,8 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 		{
 			continue;
 		}
-		Html += FString::Printf(TEXT("<h2>%s (%d)</h2><p>%s</p><table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"),
-			*EscapeHtml(Rule.Title.ToString()), Issues.Num(), *EscapeHtml(Rule.Why.ToString()),
+		Html += FString::Printf(TEXT("<h2>%s (%d)</h2><p>%s %s</p><table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"),
+			*EscapeHtml(Rule.Title.ToString()), Issues.Num(), *EscapeHtml(Rule.Why.ToString()), *EscapeHtml(Rule.HowToFix.ToString()),
 			*Tr(TEXT("Name"), TEXT("名字")).ToString(), *Tr(TEXT("Suggestion / detail"), TEXT("建议 / 详情")).ToString(),
 			*Tr(TEXT("Type"), TEXT("类型")).ToString(), *Tr(TEXT("Folder"), TEXT("文件夹")).ToString());
 		for (const FAssetDoctorIssue& Issue : Issues)
@@ -679,6 +708,10 @@ FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FStr
 		if (!Issue.Detail.IsEmpty())
 		{
 			Object->SetStringField(TEXT("detail"), Issue.Detail.ToString());
+		}
+		if (!Issue.CanAutoFix() && !Rule.HowToFix.IsEmpty())
+		{
+			Object->SetStringField(TEXT("howToFix"), Rule.HowToFix.ToString());
 		}
 		Issues.Add(MakeShared<FJsonValueObject>(Object));
 	}
