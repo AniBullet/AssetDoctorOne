@@ -125,7 +125,7 @@ public:
 
 	/**
 	 * Textures whose name ends with one of these are normal maps: they must use the Normalmap compression setting and have sRGB off.
-	 * Matched in any letter case. Empty turns the check off.
+	 * Matched in any letter case; a variant number after the suffix (_N_01, _N_4K) still counts. Empty turns the check off.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "法线贴图后缀 | Normal Map Suffixes"))
 	TArray<FString> NormalMapSuffixes;

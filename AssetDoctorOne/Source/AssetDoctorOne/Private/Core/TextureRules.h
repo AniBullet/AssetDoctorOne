@@ -54,28 +54,64 @@ namespace AssetDoctor
 		return Value > 0 && (Value & (Value - 1)) == 0;
 	}
 
-	/** True when the name ends with one of the suffixes, in any letter case: "T_Rock_n" ends with "_N". */
+	/**
+	 * The name without a trailing variant token: "T_Rock_N_01" -> "T_Rock_N", "T_Rock_N_4K" -> "T_Rock_N".
+	 * A variant is "_" followed by digits, optionally with a k / K behind them. Names without one come back unchanged.
+	 */
+	template <class C>
+	std::basic_string<C> StripVariant(const std::basic_string<C>& Name)
+	{
+		std::size_t End = Name.size();
+		if (End > 0 && (Name[End - 1] == C('k') || Name[End - 1] == C('K')))
+		{
+			--End;
+		}
+		std::size_t Digits = End;
+		while (Digits > 0 && Name[Digits - 1] >= C('0') && Name[Digits - 1] <= C('9'))
+		{
+			--Digits;
+		}
+		if (Digits == End || Digits < 2 || Name[Digits - 1] != C('_'))
+		{
+			return Name;
+		}
+		return Name.substr(0, Digits - 1);
+	}
+
+	/**
+	 * True when the name ends with one of the suffixes, in any letter case: "T_Rock_n" ends with "_N".
+	 * A variant number after the suffix does not hide it: "T_Rock_N_01" and "T_Rock_N_4K" also end with "_N".
+	 */
 	template <class C>
 	bool EndsWithAny(const std::basic_string<C>& Name, const std::vector<std::basic_string<C>>& Suffixes)
 	{
 		auto Lower = [](C Ch) { return Ch >= C('A') && Ch <= C('Z') ? C(Ch - C('A') + C('a')) : Ch; };
-		for (const std::basic_string<C>& Suffix : Suffixes)
+		auto Ends = [&Lower, &Suffixes](const std::basic_string<C>& Text)
 		{
-			if (Suffix.empty() || Name.size() <= Suffix.size())
+			for (const std::basic_string<C>& Suffix : Suffixes)
 			{
-				continue;
+				if (Suffix.empty() || Text.size() <= Suffix.size())
+				{
+					continue;
+				}
+				bool bMatch = true;
+				for (std::size_t Index = 0; Index < Suffix.size() && bMatch; ++Index)
+				{
+					bMatch = Lower(Text[Text.size() - Suffix.size() + Index]) == Lower(Suffix[Index]);
+				}
+				if (bMatch)
+				{
+					return true;
+				}
 			}
-			bool bMatch = true;
-			for (std::size_t Index = 0; Index < Suffix.size() && bMatch; ++Index)
-			{
-				bMatch = Lower(Name[Name.size() - Suffix.size() + Index]) == Lower(Suffix[Index]);
-			}
-			if (bMatch)
-			{
-				return true;
-			}
+			return false;
+		};
+		if (Ends(Name))
+		{
+			return true;
 		}
-		return false;
+		const std::basic_string<C> Base = StripVariant(Name);
+		return Base.size() != Name.size() && Ends(Base);
 	}
 
 	/** True when the name ends with one of the suffixes (case-sensitive) and has something before it. An empty list allows everything. */

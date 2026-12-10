@@ -186,6 +186,9 @@ static void TextureCases()
 	Expect(HasAllowedSuffix<char16_t>(u"T_Rock", {}), "texture suffix: empty list allows everything");
 	Expect(EndsWithAny<char16_t>(u"T_Rock_N", { u"_N", u"_Normal" }) && EndsWithAny<char16_t>(u"T_Rock_normal", { u"_N", u"_Normal" }), "ends with any: match in any case");
 	Expect(!EndsWithAny<char16_t>(u"T_Rock_D", { u"_N" }) && !EndsWithAny<char16_t>(u"_N", { u"_N" }) && !EndsWithAny<char16_t>(u"T_Rock", {}) && !EndsWithAny<char16_t>(u"T_Rock", { u"" }), "ends with any: no match");
+	Expect(EndsWithAny<char16_t>(u"T_Rock_N_01", { u"_N" }) && EndsWithAny<char16_t>(u"T_Rock_n_4K", { u"_N" }) && EndsWithAny<char16_t>(u"T_Rock_ORM_2", { u"_ORM" }), "ends with any: a variant number after the suffix");
+	Expect(!EndsWithAny<char16_t>(u"T_Rock_01", { u"_N" }) && !EndsWithAny<char16_t>(u"T_Rock_N_A", { u"_N" }) && !EndsWithAny<char16_t>(u"T_Rock_N01", { u"_N" }) && !EndsWithAny<char16_t>(u"_N_01", { u"_N" }), "ends with any: variants that do not count");
+	Expect(StripVariant<char16_t>(u"T_A_01") == u"T_A" && StripVariant<char16_t>(u"T_A_4K") == u"T_A" && StripVariant<char16_t>(u"T_A") == u"T_A" && StripVariant<char16_t>(u"_1") == u"_1" && StripVariant<char16_t>(u"T_A_K") == u"T_A_K" && StripVariant<char16_t>(u"") == u"", "strip variant");
 	Expect(IsPowerOfTwo(1) && IsPowerOfTwo(2) && IsPowerOfTwo(4096) && !IsPowerOfTwo(0) && !IsPowerOfTwo(3) && !IsPowerOfTwo(1000) && !IsPowerOfTwo(-4), "power of two");
 }
 
