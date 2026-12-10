@@ -252,7 +252,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeHealthBar()
 					.Text_Lambda([this] { return FText::Format(INVTEXT("{0}%"), FMath::FloorToInt(Report.GetHealth() * 100.f)); })
 					.ColorAndOpacity_Lambda([this]
 					{
-						const float Health = Report.GetHealth();
+						// Errors break packaging: never show green while there is one, however small its share.
+						const float Health = CountSeverity(EAssetDoctorSeverity::Error) > 0 ? 0.f : Report.GetHealth();
 						return FSlateColor(Health >= 0.99f ? ColorGood : Health >= 0.9f ? ColorWarning : ColorError);
 					})
 				]
@@ -274,8 +275,13 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeHealthBar()
 					.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
 					.Text_Lambda([this]
 					{
-						return Items.Num() == 0
-							? Tr(TEXT("No issues"), TEXT("没有问题"))
+						if (Items.Num() == 0)
+						{
+							return Tr(TEXT("No issues"), TEXT("没有问题"));
+						}
+						const int32 NumFixable = Items.FilterByPredicate([](const FItemPtr& Item) { return Item->Issue.CanAutoFix(); }).Num();
+						return NumFixable > 0
+							? FText::Format(Tr(TEXT("{0} issues, {1} of them fixable with one click"), TEXT("{0} 个问题，其中 {1} 个可一键修复")), Items.Num(), NumFixable)
 							: FText::Format(Tr(TEXT("{0} issues"), TEXT("{0} 个问题")), Items.Num());
 					})
 				]
@@ -357,7 +363,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeBulkBar()
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		.Padding(FMargin(10.f, 6.f))
-		.Visibility_Lambda([this] { return NumToFix() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+		.Visibility_Lambda([this] { return bShowBulk && NumToFix() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
@@ -452,6 +458,15 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeFooter()
 				return FText::Format(Tr(TEXT("{0} can be fixed automatically, {1} selected. Click a green name to change it."),
 					TEXT("{0} 项可自动修复，已选 {1} 项。点绿色的新名字可以修改。")), NumFixable, NumToFix());
 			})
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.Visibility_Lambda([this] { return NumToFix() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Text(Tr(TEXT("Find and Replace..."), TEXT("批量替换…")))
+			.ToolTipText(Tr(TEXT("Find and replace inside the new names of the checked rows."), TEXT("对已勾选行的新名字做查找替换。")))
+			.OnClicked_Lambda([this] { bShowBulk = !bShowBulk; return FReply::Handled(); })
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8.f)
 		[
@@ -551,6 +566,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
 		[
 			SNew(SCheckBox)
+			// Nothing to tick on issues that are fixed by hand; hidden keeps the names aligned.
+			.Visibility(Issue.CanAutoFix() ? EVisibility::Visible : EVisibility::Hidden)
 			.IsEnabled_Lambda([Item] { return Item->CanFix(); })
 			.IsChecked_Lambda([Item] { return Item->WillFix() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			.OnCheckStateChanged_Lambda([Item](ECheckBoxState State) { Item->bChecked = State == ECheckBoxState::Checked; })

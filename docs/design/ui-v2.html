@@ -50,7 +50,11 @@
   .row { display:flex; gap:8px; align-items:center; padding:5px 10px 5px 34px; border-top:1px solid #2a2a2a; min-height:34px; }
   .row:hover { background:#262626; }
   .row .names { flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
-  .row .old { color:var(--dim); text-decoration:line-through; text-decoration-color:#666; }
+  .row .old { color:var(--dim); }
+  .row .new mark { background:rgba(95,217,122,.22); color:#b9f5c6; border-radius:2px; padding:0 1px; font-weight:600; }
+  .row .new.conflict mark { background:rgba(255,154,77,.22); color:#ffd0a8; }
+  .row .nocheck { width:13px; flex:none; margin:0 4px 0 3px; }
+  .foot .link { background:none; border:0; color:var(--info); font-size:13px; padding:0 6px; }
   .row .arrowto { color:var(--dim); }
   .row .new { color:var(--green); border-bottom:1px dashed transparent; cursor:text; }
   .row .new:hover { border-bottom-color:var(--green); }
@@ -150,6 +154,7 @@
     <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="redirBtn">知道了</button></div>
     <div class="foot">
       <span class="info" id="footInfo"></span>
+      <button class="link" id="bulkToggle">批量替换…</button>
       <button class="btn primary" id="fixBtn">修复</button>
     </div>
   </div>
@@ -175,8 +180,9 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>入口</td><td>内容浏览器右键文件夹 / 资产 → 直接出结果。面板里的"扫描"按钮可扫整个项目或当前选中。</td><td>原来要先走向导选规则集，多两步。</td></tr>
     <tr><td>按规则归组</td><td>每条规则一个可折叠分组，标题旁写一句"为什么"，带"可自动修复 / 需手动"标记。可切换按文件夹、按类型分组。</td><td>原来每个资产一张大卡片，同一句规则说明重复上百遍，一屏只能看 5 个。</td></tr>
     <tr><td>预览即所得</td><td>每行直接显示 <code>旧名 → 新名</code>。点新名可改，实时查重名。勾选框决定改不改，分组头的勾选框管整组。</td><td>原来要点 Rename All 才弹出确认窗看结果，且不能逐个调整。</td></tr>
-    <tr><td>批量改建议名</td><td>勾选了命名问题后，底部出现"查找 / 替换"条，作用于已勾选行的建议名。</td><td>取代原来独立的批量重命名工具，且能和规则修复叠加使用。</td></tr>
-    <tr><td>健康度</td><td>顶部一个百分比（无问题资产占比）加三个严重度按钮，点按钮即筛选。</td><td>一眼知道项目状态，也方便只看错误。</td></tr>
+    <tr><td>改了哪里</td><td>新名字里高亮改动的部分（加的前缀、改的大小写），旧名只变暗不加删除线。</td><td>删除线难读；整串绿色看不出到底动了什么。</td></tr>
+    <tr><td>健康度</td><td>只要有"错误"级问题，圆环就是红的；标题直接写"N 个问题，其中 M 个可一键修复"。</td><td>1284 个资产里 3 个打包错误算下来是 99%，一片绿会误导。</td></tr>
+    <tr><td>批量改建议名</td><td>底栏"批量替换…"点开才出现查找 / 替换条，作用于已勾选行的建议名。平时不占地方。</td><td>取代原来独立的批量重命名工具，且能和规则修复叠加使用。</td></tr>
     <tr><td>文件夹问题只报一次</td><td>文件夹命名问题按文件夹出一行，写明影响多少资产。</td><td>原来按资产报，一个坏文件夹刷出几百行。</td></tr>
     <tr><td>第一次打开</td><td>空面板中间就是两个按钮："扫描整个项目" / "扫描内容浏览器选中"，下面一行提示右键入口。</td><td>不用看文档就知道从哪开始。</td></tr>
     <tr><td>需手动的问题</td><td>分组头下面多一行"怎么修"，每行有"打开 / 定位"按钮，双击也一样：直接打开那个资产。</td><td>只说"有问题"不说"怎么办"，等于把成本丢给用户。</td></tr>
@@ -250,7 +256,7 @@ const DEEP = [
   { rule:'uv', target:'SM_Cliff_03', msg:'光照 UV 有重叠或超出 0-1 范围。', type:'StaticMesh', folder:'/Game/Env/Rocks' },
 ];
 const TOTAL = 1284;
-let items = [], groupBy = 'rule', sevFilter = null, query = '', collapsed = new Set(), scanned = TOTAL, started = false, deep = false;
+let items = [], groupBy = 'rule', sevFilter = null, query = '', collapsed = new Set(), scanned = TOTAL, started = false, deep = false, showBulk = false;
 const $ = id => document.getElementById(id);
 const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -272,6 +278,17 @@ function visible() {
   return items.filter(it => (!sevFilter || RULES[it.rule].sev === sevFilter) &&
     (!q || [it.old, it.name, it.target, it.type, it.folder].some(v => v && v.toLowerCase().includes(q))));
 }
+function diff(a, b) { // highlights the characters of b that are not in a (longest common subsequence)
+  const n = a.length, m = b.length, L = Array.from({ length:n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  let out = '', run = '', i = 0;
+  const flush = () => { if (run) { out += `<mark>${esc(run)}</mark>`; run = ''; } };
+  for (let j = 0; j < m; j++) {
+    while (i < n && a[i] !== b[j] && L[i + 1][j] >= L[i][j + 1]) i++;
+    if (i < n && a[i] === b[j]) { flush(); out += esc(b[j]); i++; } else run += b[j];
+  }
+  flush(); return out;
+}
 function keyOf(it) { return groupBy === 'rule' ? it.rule : groupBy === 'folder' ? it.folder : it.type; }
 function render() {
   const vis = visible(), groups = new Map();
@@ -292,11 +309,11 @@ function render() {
     for (const it of list) {
       const r2 = RULES[it.rule];
       const names = r2.fix
-        ? `<span class="old">${esc(it.old)}</span><span class="arrowto">→</span><span class="new ${it.conflict ? 'conflict' : ''} ${it.name !== it.sug ? 'edited' : ''}" data-edit="${it.id}" title="点击修改">${esc(it.name)}</span>` +
+        ? `<span class="old">${esc(it.old)}</span><span class="arrowto">→</span><span class="new ${it.conflict ? 'conflict' : ''} ${it.name !== it.sug ? 'edited' : ''}" data-edit="${it.id}" title="高亮的是改动的部分。点击可修改">${diff(it.old, it.name)}</span>` +
           (it.conflict ? `<span class="tag manual">重名或非法，改一下再勾选</span>` : '')
         : `<span class="msg">${esc(it.target)}</span><span style="color:var(--dim)">${esc(it.msg)}</span>` +
           `<button class="open" title="${esc(r2.how || '')}" data-act="${it.type === '文件夹' ? '在内容浏览器里定位到这个文件夹' : '打开这个资产的编辑器'}">${it.type === '文件夹' ? '定位' : '打开'}</button>`;
-      h += `<div class="row"><input type="checkbox" data-id="${it.id}" ${it.checked ? 'checked' : ''} ${r2.fix && !it.conflict ? '' : 'disabled'}>` +
+      h += `<div class="row">` + (r2.fix ? `<input type="checkbox" data-id="${it.id}" ${it.checked ? 'checked' : ''} ${it.conflict ? 'disabled' : ''}>` : `<span class="nocheck"></span>`) +
         `<div class="names">${names}</div>` +
         (groupBy !== 'rule' ? `<span class="tag ${r2.fix ? 'fix' : 'manual'}">${esc(r2.title.split(' · ')[1])}</span>` : '') +
         `<span class="meta">${esc(it.type)} · ${esc(it.folder)}</span>` +
@@ -315,14 +332,15 @@ function render() {
   $('nError').textContent = count('error'); $('nWarn').textContent = count('warn'); $('nInfo').textContent = count('info');
   document.querySelectorAll('.pill').forEach(p => p.classList.toggle('on', p.dataset.sev === sevFilter));
   const pct = Math.round((scanned - items.length) / scanned * 100);
-  const color = pct >= 99 ? 'var(--green)' : pct >= 90 ? 'var(--orange)' : 'var(--red)';
+  const color = count('error') ? 'var(--red)' : pct >= 99 ? 'var(--green)' : pct >= 90 ? 'var(--orange)' : 'var(--red)';
   $('ring').style.background = `conic-gradient(${color} ${pct}%, #3a3a3a 0)`; $('score').textContent = pct + '%';
-  $('sumTitle').textContent = items.length ? `${items.length} 个问题` : '没有问题';
+  const nFix = items.filter(i => RULES[i.rule].fix).length;
+  $('sumTitle').textContent = items.length ? `${items.length} 个问题` + (nFix ? `，其中 ${nFix} 个可一键修复` : '') : '没有问题';
   $('sumSub').textContent = `已检查 ${scanned.toLocaleString()} 个资产 · 用时 ${deep ? '38' : '0.4'} 秒` + (deep ? ' · 含深度检查' : '');
   const n = items.filter(i => i.checked).length, fixable = items.filter(i => RULES[i.rule].fix).length;
   $('fixBtn').textContent = `修复 ${n} 项`; $('fixBtn').disabled = !n;
   $('footInfo').textContent = fixable ? `${fixable} 项可自动修复，已选 ${n} 项。其余需手动处理。` : (items.length ? '剩下的问题需要手动处理。' : '');
-  $('bulk').hidden = !n || !started;
+  $('bulk').hidden = !n || !started || !showBulk; $('bulkToggle').hidden = !n;
 }
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1800); }
 
@@ -332,10 +350,10 @@ $('list').addEventListener('click', e => {
   else if (t.dataset.toggle !== undefined) { collapsed.has(t.dataset.toggle) ? collapsed.delete(t.dataset.toggle) : collapsed.add(t.dataset.toggle); render(); }
   else if (t.dataset.act) toast(t.dataset.act);
   else if (t.dataset.ignore !== undefined) { items = items.filter(i => i.id != t.dataset.ignore); toast('已忽略，可在 规则 > 忽略列表 里恢复'); validate(); render(); }
-  else if (t.dataset.edit !== undefined) {
-    const it = items.find(i => i.id == t.dataset.edit), inp = document.createElement('input');
+  else if (t.closest('[data-edit]')) { const t2 = t.closest('[data-edit]');
+    const it = items.find(i => i.id == t2.dataset.edit), inp = document.createElement('input');
     inp.type = 'text'; inp.value = it.name; inp.style.width = Math.max(140, it.name.length * 9) + 'px';
-    t.replaceWith(inp); inp.focus(); inp.select();
+    t2.replaceWith(inp); inp.focus(); inp.select();
     const done = ok => { if (ok && inp.value.trim()) { it.name = inp.value.trim(); it.checked = true; } validate(); render(); };
     inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
     inp.addEventListener('blur', () => done(true));
@@ -350,6 +368,7 @@ $('list').addEventListener('change', e => {
 document.querySelectorAll('.pill').forEach(p => p.onclick = () => { sevFilter = sevFilter === p.dataset.sev ? null : p.dataset.sev; render(); });
 $('groupBy').onclick = e => { if (!e.target.dataset.g) return; groupBy = e.target.dataset.g; collapsed.clear();
   document.querySelectorAll('#groupBy button').forEach(b => b.classList.toggle('on', b === e.target)); render(); };
+$('bulkToggle').onclick = () => { showBulk = !showBulk; render(); if (showBulk) $('find').focus(); };
 $('search').oninput = e => { query = e.target.value; render(); };
 $('applyBulk').onclick = () => { const f = $('find').value; if (!f) return toast('先填"查找"');
   let n = 0; items.filter(i => i.checked).forEach(i => { const v = i.name.split(f).join($('repl').value); if (v !== i.name) { i.name = v; n++; } });

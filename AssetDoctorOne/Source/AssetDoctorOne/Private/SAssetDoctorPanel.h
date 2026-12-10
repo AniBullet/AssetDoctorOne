@@ -108,6 +108,7 @@ private:
 	TArray<FAssetData> ScopeAssets;
 	bool bHasScanned = false;
 	bool bDeepScan = false;
+	bool bShowBulk = false;
 
 	// Result
 	FAssetDoctorReport Report;
