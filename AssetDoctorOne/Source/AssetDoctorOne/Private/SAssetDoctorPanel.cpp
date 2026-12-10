@@ -13,6 +13,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "InputCoreTypes.h"
 #include "IContentBrowserSingleton.h"
 #include "ISettingsModule.h"
 #include "Interfaces/IPluginManager.h"
@@ -270,7 +271,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeScanMenu()
 		Tr(TEXT("Check the folders and assets currently selected in the Content Browser."), TEXT("检查内容浏览器里当前选中的文件夹和资产。")),
 		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ScanContentBrowserSelection)));
 	Menu.AddMenuEntry(
-		Tr(TEXT("Rescan"), TEXT("重新扫描")),
+		Tr(TEXT("Rescan (F5)"), TEXT("重新扫描（F5）")),
 		Tr(TEXT("Run the last scan again."), TEXT("按上次的范围再扫一遍。")),
 		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateSPLambda(this, [this] { return bHasScanned; })));
 	Menu.AddMenuSeparator();
@@ -414,8 +415,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeFilterBar()
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(8.f, 8.f, 6.f, 8.f)
 		[
-			SNew(SSearchBox)
-			.HintText(Tr(TEXT("Search name, type or folder"), TEXT("搜索名字、类型或文件夹")))
+			SAssignNew(SearchBox, SSearchBox)
+			.HintText(Tr(TEXT("Search name, type or folder (Ctrl+F)"), TEXT("搜索名字、类型或文件夹（Ctrl+F）")))
 			.OnTextChanged_Lambda([this](const FText& Text) { SearchText = Text.ToString(); RebuildTree(); })
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
@@ -920,6 +921,20 @@ void SAssetDoctorPanel::LoadLastScope()
 	{
 		GConfig->GetArray(TEXT("AssetDoctorOne"), TEXT("LastFolders"), LastFolders, GEditorPerProjectIni);
 	}
+}
+
+FReply SAssetDoctorPanel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::F5 && bHasScanned)
+	{
+		Rescan();
+		return FReply::Handled();
+	}
+	if (InKeyEvent.GetKey() == EKeys::F && InKeyEvent.IsControlDown() && bHasScanned && SearchBox.IsValid())
+	{
+		return FReply::Handled().SetUserFocus(SearchBox.ToSharedRef(), EFocusCause::SetDirectly);
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 void SAssetDoctorPanel::Rescan()

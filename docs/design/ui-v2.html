@@ -141,7 +141,7 @@
     </div>
 
     <div class="bar">
-      <input type="text" id="search" class="grow" placeholder="搜索名字、类型或文件夹">
+      <input type="text" id="search" class="grow" placeholder="搜索名字、类型或文件夹（Ctrl+F）">
       <span style="color:var(--dim);font-size:12px">分组</span>
       <span class="seg" id="groupBy">
         <button data-g="rule" class="on">规则</button><button data-g="folder">文件夹</button><button data-g="type">类型</button>
@@ -197,6 +197,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>速度</td><td>默认只读资产注册表，不加载资产。要加载资产的检查收在"深度检查"开关里，可中途取消。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
     <tr><td>新资产提示</td><td>新建 / 导入时命名不对就提示，带链接进面板。</td><td>问题在产生的时候最便宜。</td></tr>
     <tr><td>改设置的修复</td><td>和改名用同一种行：<code>资产 现状 → 要改成什么</code>，同一个勾选框、同一个"修复"按钮。</td><td>用户只需要学会一种操作。</td></tr>
+    <tr><td>快捷键</td><td>F5 重新扫描，Ctrl+F 跳到搜索框。</td><td>改完一批手动问题后按一下就知道还剩多少。</td></tr>
     <tr><td>导出</td><td>一个下拉：HTML 报告、JSON 文件、复制 JSON、复制诊断信息。</td><td>给人、给脚本、给 AI、给反馈问题，各有一条最短的路。</td></tr>
   </table>
   </div>
@@ -412,6 +413,9 @@ document.addEventListener('click', () => { $('scanMenu').hidden = true; $('expor
 $('exportBtn').onclick = e => { e.stopPropagation(); $('scanMenu').hidden = true; $('exportMenu').hidden = !$('exportMenu').hidden; };
 $('exportMenu').onclick = e => { if (e.target.dataset.x) toast(e.target.dataset.x); };
 $('rulesBtn').onclick = () => toast('打开 项目设置 > 插件 > Asset Doctor One');
+document.addEventListener('keydown', e => { if (!started) return;
+  if (e.key === 'F5') { e.preventDefault(); reset(); toast('已重新扫描'); }
+  else if (e.key === 'f' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('search').focus(); } });
 reset();
 </script>
 </body>

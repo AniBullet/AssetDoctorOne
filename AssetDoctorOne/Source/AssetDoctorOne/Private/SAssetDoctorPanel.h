@@ -64,6 +64,10 @@ public:
 	/** Scans folders (recursive) plus individually picked assets, and remembers the scope for rescans. */
 	void Scan(const TArray<FString>& InFolders, const TArray<FAssetData>& InAssets);
 
+	// F5 rescans, Ctrl+F jumps to the search box.
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 private:
 	using FNodePtr = TSharedPtr<FAssetDoctorNode>;
 	using FItemPtr = TSharedPtr<FAssetDoctorItem>;
@@ -117,6 +121,7 @@ private:
 	TArray<FString> ScopeFolders;
 	TArray<FAssetData> ScopeAssets;
 	bool bHasScanned = false;
+	TSharedPtr<class SSearchBox> SearchBox;
 	/** True while Scan runs, so progress dialogs pumping Slate cannot start a second one. */
 	bool bScanning = false;
 	bool bDeepScan = false;
