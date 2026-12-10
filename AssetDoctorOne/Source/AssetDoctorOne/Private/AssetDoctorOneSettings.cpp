@@ -51,7 +51,8 @@ TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
 	Add(TEXT("/Script/Engine.AimOffsetBlendSpace"), TEXT("AO_"));
 	Add(TEXT("/Script/Engine.AimOffsetBlendSpace1D"), TEXT("AO_"));
 	Add(TEXT("/Script/Engine.AnimBlueprint"), TEXT("ABP_"));
-	Add(TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint"), TEXT("CR_"));
+	Add(TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint"), TEXT("Rig_"));
+	Add(TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint"), TEXT("CR_")); // widely used, accepted as an alternative
 	Add(TEXT("/Script/IKRig.IKRigDefinition"), TEXT("IK_"));
 	Add(TEXT("/Script/IKRig.IKRetargeter"), TEXT("RTG_"));
 	Add(TEXT("/Script/LevelSequence.LevelSequence"), TEXT("LS_"));
@@ -94,6 +95,7 @@ TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
 	// Effects
 	Add(TEXT("/Script/Niagara.NiagaraSystem"), TEXT("FXS_"));
 	Add(TEXT("/Script/Niagara.NiagaraEmitter"), TEXT("FXE_"));
+	Add(TEXT("/Script/Niagara.NiagaraScript"), TEXT("FXF_"));
 	Add(TEXT("/Script/Engine.ParticleSystem"), TEXT("PS_"));
 
 	// Audio
@@ -110,6 +112,8 @@ TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
 	Add(TEXT("/Script/MediaAssets.MediaPlayer"), TEXT("MP_"));
 	Add(TEXT("/Script/MediaAssets.MediaSource"), TEXT("MS_"));
 	Add(TEXT("/Script/MediaAssets.MediaTexture"), TEXT("MT_"));
+	Add(TEXT("/Script/MediaIOCore.MediaOutput"), TEXT("MO_"));
+	Add(TEXT("/Script/MediaFrameworkUtilities.MediaProfile"), TEXT("MPR_"));
 
 	// UI and misc
 	Add(TEXT("/Script/Engine.Font"), TEXT("Font_"));
@@ -117,6 +121,9 @@ TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()
 	Add(TEXT("/Script/SlateCore.SlateWidgetStyleAsset"), TEXT("Style_"));
 	Add(TEXT("/Script/Engine.ForceFeedbackEffect"), TEXT("FFE_"));
 	Add(TEXT("/Script/Engine.TouchInterface"), TEXT("TI_"));
+	Add(TEXT("/Script/OpenColorIO.OpenColorIOConfiguration"), TEXT("OCIO_"));
+	Add(TEXT("/Script/LevelSnapshots.LevelSnapshot"), TEXT("SNAP_"));
+	Add(TEXT("/Script/RemoteControl.RemoteControlPreset"), TEXT("RCP_"));
 
 	return R;
 }

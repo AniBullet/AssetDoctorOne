@@ -27,10 +27,19 @@ namespace AssetDoctor
 		bool bCleanSeparators = false; // "-", "+", spaces and doubled "_" become one "_": SM_Rock--01 -> SM_Rock_01
 	};
 
+	/** What a suggested name changes, as bit flags. Lets the UI say why a name is flagged. */
+	enum ENameChange : unsigned
+	{
+		NameChange_Affix = 1,      // prefix or suffix added, replaced or re-cased
+		NameChange_Casing = 2,     // a word did not start with a capital
+		NameChange_Separators = 4, // "-", "+", spaces or doubled "_"
+	};
+
 	template <class C>
 	struct TNameCheck
 	{
 		bool bCompliant = true;
+		unsigned Changes = 0;
 		std::basic_string<C> Suggested;
 	};
 
@@ -271,13 +280,22 @@ namespace AssetDoctor
 			}
 		}
 
+		unsigned Changes = Fixed != Name ? unsigned(NameChange_Affix) : 0u;
+
 		if ((BodyOptions.bPascalCase || BodyOptions.bCleanSeparators) && Fixed.size() > Prefix.size() + Suffix.size())
 		{
 			const std::basic_string<C> Body = Fixed.substr(Prefix.size(), Fixed.size() - Prefix.size() - Suffix.size());
-			Fixed = Prefix + Detail::CleanBody(Body, BodyOptions) + Suffix;
+			FBodyOptions SeparatorsOnly;
+			SeparatorsOnly.bCleanSeparators = BodyOptions.bCleanSeparators;
+			const std::basic_string<C> Separated = Detail::CleanBody(Body, SeparatorsOnly);
+			const std::basic_string<C> Cleaned = Detail::CleanBody(Body, BodyOptions);
+			Changes |= Separated != Body ? unsigned(NameChange_Separators) : 0u;
+			Changes |= Cleaned != Separated ? unsigned(NameChange_Casing) : 0u;
+			Fixed = Prefix + Cleaned + Suffix;
 		}
 
 		TNameCheck<C> Result;
+		Result.Changes = Changes;
 		Result.bCompliant = Fixed == Name;
 		Result.Suggested = Fixed;
 		return Result;

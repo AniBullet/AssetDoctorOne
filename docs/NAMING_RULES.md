@@ -4,8 +4,8 @@
 
 取值顺序：**Epic 官方推荐** → 官方没写的用 **Gamemakin (Allar) 风格指南**（原 Linter 的规则）→ 两边都没有的新类型用**社区通行写法**。
 
-> Epic 一栏的核实情况：蓝图一组（`BP_` `AC_` `BI_` `ABP_` `WBP_` `DT_` `CT_` `E_` `F_`）已对照官方页面确认。
-> 其余行（`FXS_` `FXE_` `AS_` `AM_` `LS_` `PPM_` 等）凭记忆整理，搜索结果没给出原表，还需对照：
+> Epic 一栏已逐行对照官方页面（UE 5.9 文档，2026-12 查阅）。官方只给前缀表，没有贴图后缀表。
+> 插件类型（Niagara、Control Rig、媒体等）的类路径凭记忆填写，写错的后果是该条规则不生效，需在引擎里核对：
 > https://dev.epicgames.com/documentation/en-us/unreal-engine/recommended-asset-naming-conventions-in-unreal-engine-projects
 
 | 分类 | 资产类型 | 前缀 | 后缀 | 来源 | 与原 Linter 的差异 |
@@ -32,7 +32,7 @@
 | | Blend Space | `BS_` | | Epic | |
 | | Aim Offset | `AO_` | | Allar | |
 | | Animation Blueprint | `ABP_` | | Epic | |
-| | Control Rig | `CR_` | | Epic | 新增 |
+| | Control Rig | `Rig_`（也接受 `CR_`） | | Epic / 社区 | 新增 |
 | | IK Rig / IK Retargeter | `IK_` / `RTG_` | | 社区 | 新增 |
 | | Level Sequence | `LS_` | | Epic | 新增 |
 | 蓝图 | Blueprint | `BP_` | | Epic | |
@@ -54,7 +54,7 @@
 | | Primary Data Asset | `DA_` | | 社区 | 新增 |
 | | String Table | `ST_` | | 社区 | 新增 |
 | 输入 | Input Action / Mapping Context | `IA_` / `IMC_` | | 社区（Lyra） | 新增 |
-| 特效 | Niagara System / Emitter | `FXS_` / `FXE_` | | Epic | 新增 |
+| 特效 | Niagara System / Emitter / Function | `FXS_` / `FXE_` / `FXF_` | | Epic | 新增 |
 | | Cascade Particle System | `PS_` | | Epic | |
 | 音频 | Sound Wave | `A_` | | Allar | |
 | | Sound Cue | `A_` | `_Cue` | Allar | |
@@ -62,8 +62,10 @@
 | | Dialogue Voice / Wave | `DV_` / `DW_` | | Allar | |
 | | MetaSound Source | `MSS_` | | 社区 | 新增 |
 | 媒体 | Media Player / Source / Texture | `MP_` / `MS_` / `MT_` | | Epic / Allar | |
+| | Media Output / Profile | `MO_` / `MPR_` | | Epic | 新增 |
 | 其他 | Font / Slate Brush / Slate Style | `Font_` / `Brush_` / `Style_` | | Allar | |
 | | Force Feedback / Touch Interface | `FFE_` / `TI_` | | Allar | |
+| | OCIO Profile / Level Snapshot / Remote Control Preset | `OCIO_` / `SNAP_` / `RCP_` | | Epic | 新增 |
 
 ## 规则怎么匹配
 

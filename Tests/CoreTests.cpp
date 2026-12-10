@@ -1,5 +1,7 @@
-// Host tests for the naming core. Build and run: ./Tests/run.sh
-#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/NameSolver.h"
+// Host tests for the pure C++ core (naming, path and texture rules). Build and run: ./Tests/run.sh
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
 
 #include <cstdio>
 #include <string>
@@ -103,6 +105,83 @@ static void MatchCases()
 	Expect(None.bCompliant && None.Suggested == u"Shot", "no rule -> compliant");
 }
 
+static void ChangeCases()
+{
+	using namespace AssetDoctor;
+	const std::vector<Rule> Rules = { { u"/Script/Test.Asset", u"", u"SM_", u"" } };
+	FBodyOptions Options;
+	Options.bPascalCase = true;
+	Options.bCleanSeparators = true;
+	auto Changes = [&](const Str& Name) { return CheckName<char16_t>(Name, Rules, { 0 }, { u"S_" }, {}, Options).Changes; };
+
+	Expect(Changes(u"SM_Rock") == 0u, "changes: none");
+	Expect(Changes(u"Rock") == unsigned(NameChange_Affix), "changes: affix");
+	Expect(Changes(u"SM_rock") == unsigned(NameChange_Casing), "changes: casing");
+	Expect(Changes(u"SM_Rock-01") == unsigned(NameChange_Separators), "changes: separators");
+	Expect(Changes(u"S_rock-big") == unsigned(NameChange_Affix | NameChange_Casing | NameChange_Separators), "changes: all three");
+}
+
+static void PathCases()
+{
+	using namespace AssetDoctor;
+	using FolderIssues = std::vector<EFolderIssue>;
+	using LocationIssues = std::vector<ELocationIssue>;
+	const FPathOptions Options;
+	const std::vector<Str> Disallowed = { u"Assets", u"Asset" };
+
+	const auto Folders = SplitFolders<char16_t>(u"/Game/Env/Rocks");
+	Expect(Folders.size() == 2 && Folders[0].Name == u"Env" && Folders[0].Path == u"/Game/Env" && Folders[1].Name == u"Rocks" && Folders[1].Path == u"/Game/Env/Rocks", "split folders");
+	Expect(SplitFolders<char16_t>(u"/Game").empty() && SplitFolders<char16_t>(u"/Game/").empty() && SplitFolders<char16_t>(u"").empty(), "split: root only");
+	Expect(SplitFolders<char16_t>(u"/MyPlugin/Art").size() == 1, "split: plugin root is skipped too");
+
+	auto Folder = [&](const Str& Name) { return CheckFolderName<char16_t>(Name, Options, Disallowed); };
+	Expect(Folder(u"Rocks").empty() && Folder(u"Rocks_01").empty() && Folder(u"3rdParty").empty() && Folder(u"UI").empty(), "folder: fine");
+	Expect(Folder(u"My Rocks") == FolderIssues{ EFolderIssue::IllegalCharacters }, "folder: space");
+	Expect(Folder(u"Rocks-Old") == FolderIssues{ EFolderIssue::IllegalCharacters }, "folder: hyphen");
+	Expect(Folder(u"\u77f3\u5934") == FolderIssues{ EFolderIssue::IllegalCharacters }, "folder: non-ASCII");
+	Expect(Folder(u"rocks") == FolderIssues{ EFolderIssue::NotPascalCase }, "folder: lowercase start");
+	Expect(Folder(u"my rocks") == (FolderIssues{ EFolderIssue::IllegalCharacters, EFolderIssue::NotPascalCase }), "folder: two issues");
+	Expect(Folder(u"assets") == (FolderIssues{ EFolderIssue::NotPascalCase, EFolderIssue::DisallowedName }), "folder: disallowed, any case");
+	Expect(Folder(u"AssetStore").empty(), "folder: disallowed names match whole names only");
+
+	FPathOptions Off;
+	Off.bFolderCharacters = false;
+	Off.bFolderPascalCase = false;
+	Expect(CheckFolderName<char16_t>(u"my rocks", Off, {}).empty(), "folder: options off");
+
+	auto Location = [&](const Str& Path, const Str& Name, bool bIsMap, const FPathOptions& Opt = FPathOptions()) { return CheckLocation<char16_t>(Path, Name, bIsMap, Opt, u"Maps"); };
+	Expect(Location(u"/Game/Env/Rocks", u"SM_Rock", false).empty(), "location: fine");
+	Expect(Location(u"/Game", u"SM_Rock", false) == LocationIssues{ ELocationIssue::TopLevelAsset }, "location: top level");
+	Expect(Location(u"/Game/Maps", u"Arena", true).empty() && Location(u"/Game/Levels/maps/Night", u"Arena", true).empty(), "location: map in maps folder");
+	Expect(Location(u"/Game/Levels", u"Arena", true) == LocationIssues{ ELocationIssue::MapOutsideMaps }, "location: map elsewhere");
+	Expect(Location(u"/Game", u"Arena", true) == LocationIssues{ ELocationIssue::MapOutsideMaps }, "location: top-level map reported once");
+	Expect(Location(u"/Game/MapsOld", u"Arena", true) == LocationIssues{ ELocationIssue::MapOutsideMaps }, "location: folder name must match whole");
+
+	FPathOptions Short;
+	Short.MaxPathLength = 20;
+	Expect(Location(u"/Game/Env", u"SM_Rock_01", false, Short).empty(), "location: exactly at the limit (20)");
+	Expect(Location(u"/Game/Env", u"SM_Rock_012", false, Short) == LocationIssues{ ELocationIssue::PathTooLong }, "location: one over the limit");
+	Short.MaxPathLength = 0;
+	Expect(Location(u"/Game/Env", u"SM_Rock_012", false, Short).empty(), "location: limit off");
+
+	FPathOptions NoMaps;
+	NoMaps.bMapsInMapsFolder = false;
+	Expect(Location(u"/Game", u"Arena", true, NoMaps) == LocationIssues{ ELocationIssue::TopLevelAsset }, "location: maps rule off, top-level rule applies to maps");
+}
+
+static void TextureCases()
+{
+	using namespace AssetDoctor;
+	long W = 0, H = 0;
+	Expect(ParseDimensions<char16_t>(u"1024x512", W, H) && W == 1024 && H == 512, "dimensions: WxH");
+	Expect(ParseDimensions<char16_t>(u"256x256x6", W, H) && W == 256 && H == 256, "dimensions: WxHxD");
+	Expect(ParseDimensions<char16_t>(u"64X32", W, H) && W == 64 && H == 32, "dimensions: capital X");
+	Expect(!ParseDimensions<char16_t>(u"", W, H) && !ParseDimensions<char16_t>(u"1024", W, H) && !ParseDimensions<char16_t>(u"1024x", W, H), "dimensions: incomplete");
+	Expect(!ParseDimensions<char16_t>(u"0x0", W, H) && !ParseDimensions<char16_t>(u"abc", W, H) && !ParseDimensions<char16_t>(u"10 x 10", W, H) && !ParseDimensions<char16_t>(u"x10x10", W, H), "dimensions: garbage");
+	Expect(!ParseDimensions<char16_t>(u"99999999999999999999x1", W, H), "dimensions: overflow");
+	Expect(IsPowerOfTwo(1) && IsPowerOfTwo(2) && IsPowerOfTwo(4096) && !IsPowerOfTwo(0) && !IsPowerOfTwo(3) && !IsPowerOfTwo(1000) && !IsPowerOfTwo(-4), "power of two");
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -112,7 +191,10 @@ int main()
 #undef ADO_BODY_CASE
 	MatchCases();
 	OptionCases();
+	ChangeCases();
+	PathCases();
+	TextureCases();
 
-	std::printf(Failures == 0 ? "All naming core tests passed\n" : "%d failure(s)\n", Failures);
+	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }
