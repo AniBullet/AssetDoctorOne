@@ -1,4 +1,5 @@
 // Host tests for the pure C++ core (naming, path and texture rules). Build and run: ./Tests/run.sh
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameDiff.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
@@ -188,6 +189,30 @@ static void TextureCases()
 	Expect(IsPowerOfTwo(1) && IsPowerOfTwo(2) && IsPowerOfTwo(4096) && !IsPowerOfTwo(0) && !IsPowerOfTwo(3) && !IsPowerOfTwo(1000) && !IsPowerOfTwo(-4), "power of two");
 }
 
+static void DiffCase(const Str& Before, const Str& After, const std::string& Expected)
+{
+	// Expected marks the new characters of After with '^' and the kept ones with '.'
+	const std::vector<bool> Mask = AssetDoctor::AddedMask(Before, After);
+	std::string Got;
+	for (const bool bAdded : Mask)
+	{
+		Got += bAdded ? '^' : '.';
+	}
+	Expect(Got == Expected, "diff " + Narrow(Before) + " -> " + Narrow(After) + ": got " + Got + ", expected " + Expected);
+}
+
+static void DiffTests()
+{
+	DiffCase(u"Rock", u"SM_Rock", "^^^....");
+	DiffCase(u"T_wing_mask", u"T_Wing_Mask", "..^....^...");
+	DiffCase(u"SM_Rock-big", u"SM_Rock_Big", ".......^^..");
+	DiffCase(u"S_Cliff", u"SM_Cliff", ".^......");
+	DiffCase(u"Same", u"Same", "....");
+	DiffCase(u"", u"New", "^^^");
+	DiffCase(u"Old", u"", "");
+	DiffCase(Str(600, u'a'), u"b", ".");
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -200,6 +225,7 @@ int main()
 	ChangeCases();
 	PathCases();
 	TextureCases();
+	DiffTests();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;

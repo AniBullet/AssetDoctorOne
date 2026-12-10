@@ -18,6 +18,11 @@ struct FAssetDoctorItem
 	bool bChecked = false;
 	/** Why NewName cannot be used. Empty = fine. */
 	FText Problem;
+	/** True while the name is being typed; otherwise the row shows the name with its changes highlighted. */
+	bool bEditing = false;
+	/** Rich text for NewName with the changed characters marked, and the name it was built for. */
+	FString DiffSource;
+	FText DiffMarkup;
 
 	bool CanFix() const { return Issue.CanAutoFix() && Problem.IsEmpty(); }
 	bool WillFix() const { return bChecked && CanFix(); }

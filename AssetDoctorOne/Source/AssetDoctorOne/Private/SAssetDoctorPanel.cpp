@@ -6,8 +6,10 @@
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Core/NameDiff.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
@@ -34,9 +36,11 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -57,6 +61,41 @@ namespace
 	FString TypeName(const FAssetDoctorIssue& Issue)
 	{
 		return Issue.IsFolderIssue() ? Tr(TEXT("Folder"), TEXT("文件夹")).ToString() : Issue.Asset.AssetClassPath.GetAssetName().ToString();
+	}
+
+	/** NewName as rich text: characters that differ from the current name are wrapped in a highlight style. */
+	FText DiffMarkup(FAssetDoctorItem& Item)
+	{
+		if (Item.DiffSource != Item.NewName || Item.DiffMarkup.IsEmpty())
+		{
+			using FCoreString = std::basic_string<TCHAR>;
+			const FString OldName = Item.Issue.Asset.AssetName.ToString();
+			const std::vector<bool> Added = AssetDoctor::AddedMask(FCoreString(*OldName), FCoreString(*Item.NewName));
+			FString Markup;
+			bool bOpen = false;
+			for (int32 Index = 0; Index < Item.NewName.Len(); ++Index)
+			{
+				const bool bAdded = Added[Index];
+				if (bAdded != bOpen)
+				{
+					Markup += bAdded ? TEXT("<RichTextBlock.BoldHighlight>") : TEXT("</>");
+					bOpen = bAdded;
+				}
+				// Names cannot normally hold these, but a half-typed one can.
+				const TCHAR Ch = Item.NewName[Index];
+				if (Ch == TEXT('<')) { Markup += TEXT("&lt;"); }
+				else if (Ch == TEXT('>')) { Markup += TEXT("&gt;"); }
+				else if (Ch == TEXT('&')) { Markup += TEXT("&amp;"); }
+				else { Markup.AppendChar(Ch); }
+			}
+			if (bOpen)
+			{
+				Markup += TEXT("</>");
+			}
+			Item.DiffSource = Item.NewName;
+			Item.DiffMarkup = FText::FromString(Markup);
+		}
+		return Item.DiffMarkup;
 	}
 
 	FString DisplayName(const FAssetDoctorIssue& Issue)
@@ -643,16 +682,19 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 		[
 			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(INVTEXT("→"))
 		];
-		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[
-			SNew(SEditableText)
+		// Shown as rich text with the changed characters highlighted; a click swaps in the editable field.
+		const FText NameTip = Tr(TEXT("The new name, with what changes highlighted. Click to edit it."), TEXT("新名字，高亮的是改动的部分。点击可修改。"));
+		TSharedPtr<SEditableText> NameEdit;
+		const TSharedRef<SWidget> NameEditWidget =
+			SAssignNew(NameEdit, SEditableText)
 			.MinDesiredWidth(60.f)
 			.SelectAllTextWhenFocused(true)
 			.Text_Lambda([Item] { return FText::FromString(Item->NewName); })
 			.ColorAndOpacity_Lambda([Item] { return FSlateColor(Item->Problem.IsEmpty() ? ColorGood : ColorWarning); })
-			.ToolTipText_Lambda([Item] { return Item->Problem.IsEmpty() ? Tr(TEXT("The new name. Click to change it."), TEXT("新名字，点击可修改。")) : Item->Problem; })
+			.ToolTipText_Lambda([Item, NameTip] { return Item->Problem.IsEmpty() ? NameTip : Item->Problem; })
 			.OnTextCommitted_Lambda([this, Item](const FText& Text, ETextCommit::Type)
 			{
+				Item->bEditing = false;
 				const FString Trimmed = Text.ToString().TrimStartAndEnd();
 				if (!Trimmed.IsEmpty() && Trimmed != Item->NewName)
 				{
@@ -660,7 +702,44 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 					Item->bChecked = true;
 					RevalidateNames();
 				}
-			})
+			});
+		const TWeakPtr<SEditableText> WeakNameEdit = NameEdit;
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([Item] { return Item->bEditing ? 1 : 0; })
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "NoBorder")
+				.ContentPadding(FMargin(0.f))
+				.Cursor(EMouseCursor::TextEditBeam)
+				.ToolTipText_Lambda([Item, NameTip] { return Item->Problem.IsEmpty() ? NameTip : Item->Problem; })
+				.ForegroundColor_Lambda([Item] { return FSlateColor(Item->Problem.IsEmpty() ? ColorGood : ColorWarning); })
+				.OnClicked_Lambda([this, Item, WeakNameEdit]
+				{
+					Item->bEditing = true;
+					// The field becomes visible on the next layout pass, so focus it one tick later.
+					RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([WeakNameEdit](double, float)
+					{
+						if (const TSharedPtr<SEditableText> Edit = WeakNameEdit.Pin())
+						{
+							FSlateApplication::Get().SetKeyboardFocus(Edit, EFocusCause::SetDirectly);
+						}
+						return EActiveTimerReturnType::Stop;
+					}));
+					return FReply::Handled();
+				})
+				[
+					SNew(SRichTextBlock)
+					.DecoratorStyleSet(&FAppStyle::Get())
+					.Text_Lambda([Item] { return DiffMarkup(*Item); })
+				]
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				NameEditWidget
+			]
 		];
 		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
 		[

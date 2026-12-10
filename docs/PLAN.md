@@ -113,6 +113,7 @@ AssetDoctorOne (Editor 模块)
 - 贴图的 `CompressionSettings`、`SRGB` 和静态网格的 `Triangles`、`LODs`、`NaniteEnabled` 注册表标签的名字与取值（`TC_Normalmap`、`True`）
 - 改设置类修复保存后，注册表标签随之更新，重扫不再报
 - 空文件夹判断（`GetSubPaths` + `HasAssets`）不把只含外部 Actor 的目录误报
+- 新名字的差异高亮用的富文本样式名 `RichTextBlock.BoldHighlight` 在各版本的编辑器样式里都有；点击后输入框能拿到焦点
 - 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`
 - Python：`unreal.AssetDoctorLibrary.scan_to_json(["/Game"], False)`
 
