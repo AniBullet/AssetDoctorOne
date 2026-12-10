@@ -1,0 +1,32 @@
+// Copyright Bullet.S. MIT License.
+
+using UnrealBuildTool;
+
+public class AssetDoctorOne : ModuleRules
+{
+	public AssetDoctorOne(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"DeveloperSettings",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"AssetRegistry",
+			"AssetTools",
+			"ContentBrowser",
+			"InputCore",
+			"Slate",
+			"SlateCore",
+			"ToolMenus",
+			"UnrealEd",
+			"WorkspaceMenuStructure",
+		});
+	}
+}

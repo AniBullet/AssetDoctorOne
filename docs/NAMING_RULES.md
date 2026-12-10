@@ -1,0 +1,86 @@
+# 默认命名规则
+
+命名格式：`前缀_资产名_描述_变体`，例如 `SM_Rock_Mossy_01`。v0.1 只检查前缀和后缀。
+
+取值顺序：**Epic 官方推荐** → 官方没写的用 **Gamemakin (Allar) 风格指南**（原 Linter 的规则）→ 两边都没有的新类型用**社区通行写法**。
+
+> Epic 一栏凭记忆整理，本次环境访问不了官方文档站，需要对照核实：
+> https://dev.epicgames.com/documentation/en-us/unreal-engine/recommended-asset-naming-conventions-in-unreal-engine-projects
+
+| 分类 | 资产类型 | 前缀 | 后缀 | 来源 | 与原 Linter 的差异 |
+|:---|:---|:---|:---|:---|:---|
+| 模型 | Static Mesh | `SM_` | | Epic | 原为 `S_` |
+| | Skeletal Mesh | `SK_` | | Epic | |
+| | Skeleton | `SKEL_` | | Epic | |
+| | Physics Asset | `PHYS_` | | Epic | |
+| | Physical Material | `PM_` | | Epic | |
+| 材质 | Material | `M_`（后期材质可用 `PPM_`） | | Epic | 原后期为 `PP_` |
+| | Material Instance | `MI_` | | Epic | |
+| | Material Function | `MF_` | | Allar | |
+| | Material Function Instance | `MFI_` | | 社区 | 新增 |
+| | Material Parameter Collection | `MPC_` | | Allar | |
+| | Subsurface Profile | `SP_` | | Allar | |
+| 贴图 | Texture 2D | `T_` | | Epic | |
+| | Texture Cube | `TC_` 或 `HDR_` | | Allar / Epic | |
+| | Render Target | `RT_` | | Allar | |
+| | Cube Render Target | `RTC_` | | Allar | |
+| | Light Profile | `TLP_` | | Allar | |
+| 动画 | Animation Sequence | `AS_` | | Epic | 原为 `A_` |
+| | Animation Montage | `AM_` | | Epic | |
+| | Animation Composite | `AC_` | | Allar | |
+| | Blend Space | `BS_` | | Epic | |
+| | Aim Offset | `AO_` | | Allar | |
+| | Animation Blueprint | `ABP_` | | Epic | |
+| | Control Rig | `CR_` | | Epic | 新增 |
+| | IK Rig / IK Retargeter | `IK_` / `RTG_` | | 社区 | 新增 |
+| | Level Sequence | `LS_` | | Epic | 新增 |
+| 蓝图 | Blueprint | `BP_` | | Epic | |
+| | Actor Component 蓝图 | `AC_` | | Epic | 原为 `BP_` |
+| | Blueprint Interface | `BI_` | | Epic | 原为 `BPI_` |
+| | Function Library | `BPFL_` | | Allar | |
+| | Widget Blueprint | `WBP_` | | Epic | |
+| | Editor Utility Widget / Blueprint | `EUW_` / `EUB_` | | 社区 | 新增 |
+| | Enum | `E_` | | Epic | 原为 `E` |
+| | Struct | `F_` | | Epic | 原为 `F` |
+| AI | AI Controller | `AIC_` | | Allar | |
+| | Behavior Tree / Blackboard | `BT_` / `BB_` | | Allar | |
+| | BT Task / Decorator / Service | `BTTask_` / `BTDecorator_` / `BTService_` | | Allar | |
+| | Environment Query | `EQS_` | | 社区 | 新增 |
+| GAS | Gameplay Ability / Effect / Cue | `GA_` / `GE_` / `GC_` | | 社区（Lyra） | 新增 |
+| 数据 | Data Table | `DT_` | | Epic | |
+| | Curve Table | `CT_` | | Epic | 原为 `Curve_` |
+| | Curve (Float / Vector / Color) | `Curve_` | | Allar | |
+| | Primary Data Asset | `DA_` | | 社区 | 新增 |
+| | String Table | `ST_` | | 社区 | 新增 |
+| 输入 | Input Action / Mapping Context | `IA_` / `IMC_` | | 社区（Lyra） | 新增 |
+| 特效 | Niagara System / Emitter | `FXS_` / `FXE_` | | Epic | 新增 |
+| | Cascade Particle System | `PS_` | | Epic | |
+| 音频 | Sound Wave | `A_` | | Allar | |
+| | Sound Cue | `A_` | `_Cue` | Allar | |
+| | Sound Attenuation / Mix / Reverb | `ATT_` / `Mix_` / `Reverb_` | | Allar | |
+| | Dialogue Voice / Wave | `DV_` / `DW_` | | Allar | |
+| | MetaSound Source | `MSS_` | | 社区 | 新增 |
+| 媒体 | Media Player / Source / Texture | `MP_` / `MS_` / `MT_` | | Epic / Allar | |
+| 其他 | Font / Slate Brush / Slate Style | `Font_` / `Brush_` / `Style_` | | Allar | |
+| | Force Feedback / Touch Interface | `FFE_` / `TI_` | | Allar | |
+
+## 规则怎么匹配
+
+- 子类沿用父类规则，自己有规则时用自己的（`Blend Space 1D` 沿用 `BS_`，`Aim Offset` 用自己的 `AO_`）
+- 蓝图按父类细分：父类是 `ActorComponent` 的蓝图要 `AC_`，其余 `BP_`
+- 同一类型写多条规则 = 任一条通过即可，建议名按第一条生成
+- 前后缀都留空的规则 = 该类型免检
+- 没有规则的类型不检查（比如关卡 `World`）
+
+## 建议名怎么生成
+
+| 现名 | 类型 | 建议名 | 说明 |
+|:---|:---|:---|:---|
+| `Rock` | Static Mesh | `SM_Rock` | 补前缀 |
+| `sm_Rock` | Static Mesh | `SM_Rock` | 修大小写 |
+| `S_Rock` / `T_Rock` | Static Mesh | `SM_Rock` | 换掉别的规范的前缀 |
+| `SMRock` | Static Mesh | `SM_Rock` | 前缀漏了下划线 |
+| `Rock_01` | Static Mesh | `SM_Rock_01` | 不认识的开头保留不动 |
+| `Shot` | Sound Cue | `A_Shot_Cue` | 前后缀一起补 |
+
+原 Linter 会把开头 3 个字符内的 `_` 之前部分直接砍掉（`My_Mesh` → `SM_Mesh`），这里只换已知前缀，不丢名字内容。

@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "AssetDoctorOne",
+	"Description": "资产命名规范检查与一键修复 (Asset naming convention checker with one-click batch fix.)",
+	"Category": "Editor",
+	"CreatedBy": "Bullet.S",
+	"CreatedByURL": "https://x.com/aniBulletCom",
+	"DocsURL": "https://github.com/AniBullet/AssetDoctorOne",
+	"MarketplaceURL": "",
+	"SupportURL": "https://github.com/AniBullet/AssetDoctorOne/issues",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "AssetDoctorOne",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac",
+				"Linux"
+			]
+		}
+	]
+}

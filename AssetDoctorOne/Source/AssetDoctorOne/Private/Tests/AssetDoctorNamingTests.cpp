@@ -1,0 +1,62 @@
+// Copyright Bullet.S. MIT License.
+// Editor: Tools > Session Frontend > Automation > AssetDoctorOne.
+
+#include "CoreMinimal.h"
+#include "AssetDoctorOneSettings.h"
+#include "Misc/AutomationTest.h"
+#include "NameSolver.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetDoctorNameSolverTest, "AssetDoctorOne.Naming.NameSolver", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetDoctorNameSolverTest::RunTest(const FString& Parameters)
+{
+	using FCoreString = std::basic_string<TCHAR>;
+	const std::vector<FCoreString> KnownPrefixes = { TEXT("S_"), TEXT("T_"), TEXT("SM_"), TEXT("SK_"), TEXT("SKEL_"), TEXT("M_"), TEXT("MI_"), TEXT("BP_"), TEXT("A_"), TEXT("E_") };
+	const std::vector<FCoreString> KnownSuffixes = { TEXT("_Cue"), TEXT("_Inst") };
+
+	auto RunCase = [&](const TCHAR* Name, const TCHAR* Prefix, const TCHAR* Suffix, bool bCompliant, const TCHAR* Suggested)
+	{
+		const std::vector<AssetDoctor::TRule<TCHAR>> Rules = { { TEXT("/Script/Test.Asset"), TEXT(""), Prefix, Suffix } };
+		const AssetDoctor::TNameCheck<TCHAR> Result = AssetDoctor::CheckName<TCHAR>(Name, Rules, { 0 }, KnownPrefixes, KnownSuffixes);
+		TestTrue(*FString::Printf(TEXT("%s compliant"), Name), Result.bCompliant == bCompliant);
+		TestEqual(*FString::Printf(TEXT("%s suggested"), Name), FString(Result.Suggested.c_str()), FString(Suggested));
+	};
+
+#define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) RunCase(TEXT(Name), TEXT(Prefix), TEXT(Suffix), bCompliant, TEXT(Suggested));
+#include "NameSolverCases.inl"
+#undef ADO_NAME_CASE
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetDoctorDefaultRulesTest, "AssetDoctorOne.Naming.DefaultRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetDoctorDefaultRulesTest::RunTest(const FString& Parameters)
+{
+	TSet<FString> Seen;
+	for (const FAssetDoctorNamingRule& Rule : UAssetDoctorOneSettings::MakeDefaultRules())
+	{
+		const FString Class = Rule.AssetClass.ToString();
+		TestTrue(TEXT("Rule has an asset class"), !Class.IsEmpty());
+
+		bool bDuplicate = false;
+		Seen.Add(Class + TEXT("|") + Rule.ParentClass.ToString() + TEXT("|") + Rule.Prefix + TEXT("|") + Rule.Suffix, &bDuplicate);
+		TestFalse(*FString::Printf(TEXT("Duplicate rule for %s"), *Class), bDuplicate);
+
+		// Core engine classes must resolve; a typo here would silently disable the rule. Plugin classes may be absent.
+		if (Class.StartsWith(TEXT("/Script/Engine.")) || Class.StartsWith(TEXT("/Script/CoreUObject.")))
+		{
+			TestNotNull(*FString::Printf(TEXT("Class exists: %s"), *Class), FindObject<UClass>(nullptr, *Class));
+		}
+		const FString Parent = Rule.ParentClass.ToString();
+		if (Parent.StartsWith(TEXT("/Script/Engine.")) || Parent.StartsWith(TEXT("/Script/CoreUObject.")))
+		{
+			TestNotNull(*FString::Printf(TEXT("Parent class exists: %s"), *Parent), FindObject<UClass>(nullptr, *Parent));
+		}
+	}
+	return true;
+}
+
+#endif

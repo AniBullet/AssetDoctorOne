@@ -1,0 +1,16 @@
+name: CI
+
+# 命名核心是纯 C++，不依赖引擎，每次提交都跑。引擎侧编译在本地用 BuildAllEngines.ps1 验证。
+on:
+  push:
+  pull_request:
+
+jobs:
+  naming-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Naming core tests
+        run: ./Tests/run.sh
+      - name: .uplugin is valid JSON
+        run: python3 -c "import json; json.load(open('AssetDoctorOne/AssetDoctorOne.uplugin', encoding='utf-8-sig'))"
