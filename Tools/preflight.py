@@ -118,6 +118,11 @@ def check_source_tree(uplugin):
         # format: "Printf(bChinese ? TEXT(...) : TEXT(...), ...)" does not compile.
         for match in re.finditer(r"\bPrintf\((?!\s*TEXT\()|\bUE_LOG\([^,()]+,[^,()]+,(?!\s*TEXT\()", text):
             fail(f"Printf / UE_LOG need a TEXT(\"...\") literal as their format: {relative}:{text.count(chr(10), 0, match.start()) + 1}")
+        # Tr(English, Chinese): both languages must use the same {0} {1} placeholders, or one of them shows a hole.
+        literal = r'TEXT\("((?:[^"\\]|\\.)*)"\)'
+        for match in re.finditer(r"\bTr\(\s*" + literal + r"\s*,\s*" + literal + r"\s*\)", text):
+            if sorted(re.findall(r"\{\d\}", match.group(1))) != sorted(re.findall(r"\{\d\}", match.group(2))):
+                fail(f"Tr(): the two languages use different placeholders: {relative}:{text.count(chr(10), 0, match.start()) + 1}")
         if "\t" not in text and path.suffix in (".h", ".cpp") and len(text.splitlines()) > 5:
             notes.append(f"indented with spaces, the rest uses tabs: {relative}")
 
