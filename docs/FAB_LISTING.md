@@ -25,14 +25,14 @@ Check your project's assets against naming and setup conventions, and fix what c
 
 AssetDoctorOne is a health check for your Content folder. Right-click any folder, and within a second you see every asset that breaks your conventions, grouped by rule, with a one-line reason for each rule.
 
-**See the fix before you apply it.** Every naming issue is shown as `old name → new name` with the changed characters highlighted. Edit a suggestion in place, find and replace across many, untick what you want to keep, then press Fix. Redirectors left behind are cleaned up for you.
+**See the fix before you apply it.** Every naming issue is shown as `old name → new name` with the changed characters highlighted. Edit a suggestion in place, find and replace across many, untick what you want to keep, then press Fix. Redirectors left behind are cleaned up for you, and Undo Renames puts the old names back if you change your mind.
 
 **What it checks**
 
 - Naming: type prefix / suffix (Blueprints refined by parent class), capitalized words, separators, non-English characters
-- Folders: illegal characters, casing, disallowed names, empty folders
+- Folders: illegal characters, casing, disallowed names, empty folders (one-click delete)
 - Location: paths that are too long, assets in the content root, levels outside the maps folder
-- Textures: size not a power of two or too large, normal map compression, sRGB on data textures (one-click fix)
+- Textures: size not a power of two, too large, normal map compression, sRGB on data textures (the last three with a one-click fix)
 - Meshes: dense meshes without LODs or Nanite
 - Optional deep scan: Blueprint compile state, loose nodes, oversized functions, missing descriptions; lightmap UVs; sound sample rates
 
@@ -40,6 +40,7 @@ AssetDoctorOne is a health check for your Content folder. Right-click any folder
 
 - Reads the Asset Registry only, so a default scan does not load assets
 - Issues without an automatic fix tell you how to fix them and open the asset from their row
+- Ignore a single finding, a whole asset or a folder; the list is shared with the team
 - A notice when a newly created or imported asset breaks the naming rules
 - Rules live in Project Settings and are saved with the project, so the team shares one set
 - Defaults follow Epic's recommended naming conventions, filled in with the Gamemakin (Allar) style guide
@@ -55,7 +56,7 @@ UI in English and Chinese, following the editor language. This plugin is AI-assi
 
 AssetDoctorOne 给项目的 Content 目录做体检。右键任意文件夹，一秒内看到所有不合规范的资产，按规则归组，每条规则旁边写着为什么。
 
-**先看结果再修。** 命名问题每行显示 `旧名 → 新名`，高亮改动的字符。新名可以直接改、可以批量查找替换，不想改的取消勾选，然后点修复。改名留下的重定向器自动清理。
+**先看结果再修。** 命名问题每行显示 `旧名 → 新名`，高亮改动的字符。新名可以直接改、可以批量查找替换，不想改的取消勾选，然后点修复。改名留下的重定向器自动清理，改错了可以一键撤销改名。
 
 检查范围：命名（类型前后缀、大小写、分隔符、非英文字符）、文件夹、路径位置、贴图尺寸与设置、高面数网格 LOD；可选的深度检查覆盖蓝图、光照 UV、音频采样率。
 
