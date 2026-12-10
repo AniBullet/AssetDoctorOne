@@ -121,6 +121,7 @@ AssetDoctorOne (Editor 模块)
 - 不清重定向器时“撤销改名”：旧名被重定向器占着，改回是否成功由引擎决定（失败时横幅会如实报“N/M”）
 - `TSet<FString>(TArray<FString>)` 直接构造在 5.6–5.9 的头文件里仍可用
 - “撤销改名”不会恢复同一次修复里删掉的空文件夹（设计如此，需要时重建即可）
+- 失效引用：`GetDependencies(包名, 数组)` 默认只返回包依赖；`GetAssetsByPackageName` 两参数可用；`DoesPackageExist` 对没挂载的插件路径返回 false；真实项目里误报多不多（软引用、编辑器专用引用）
 - 命令行基线：`-Baseline=x.json -UpdateBaseline` 写出，之后带 `-Baseline=x.json` 只报新增
 - 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`
 - Python：`unreal.AssetDoctorLibrary.scan_to_json(["/Game"], False)`

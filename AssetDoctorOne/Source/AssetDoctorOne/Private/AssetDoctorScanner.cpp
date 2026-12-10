@@ -261,6 +261,10 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 		Tr(TEXT("Usage · Not referenced by any asset"), TEXT("使用 · 没有被任何资产引用")),
 		Tr(TEXT("Possibly unused. Assets loaded from C++, config files or by path are not referenced by other assets either, so review before deleting."),
 			TEXT("可能没在用。但由 C++、配置文件或路径加载的资产同样查不到引用，删除前要确认。")));
+	Add(AssetDoctorRules::BrokenReference, EAssetDoctorSeverity::Error, false,
+		Tr(TEXT("Usage · References something that no longer exists"), TEXT("使用 · 引用了已经不存在的资产")),
+		Tr(TEXT("The referenced asset was deleted, moved without fixing redirectors, or belongs to a plugin that is not enabled. The slot is empty at runtime and cooking logs errors."),
+			TEXT("被引用的资产已删除、移动后没修重定向器，或属于没启用的插件。运行时这个位置是空的，打包时会报错。")));
 
 	bDeep = true;
 	Add(AssetDoctorRules::BlueprintCompile, EAssetDoctorSeverity::Error, false,
@@ -317,6 +321,8 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 	SetFix(AssetDoctorRules::MeshNoLODs, Tr(TEXT("Open the static mesh and enable Nanite, or pick a LOD Group in LOD Settings."), TEXT("打开静态网格，启用 Nanite，或在“LOD 设置”里选一个 LOD 组。")));
 	SetFix(AssetDoctorRules::FolderEmpty, Tr(TEXT("Delete the folder in the Content Browser."), TEXT("在内容浏览器里删掉这个文件夹。")));
 	SetFix(AssetDoctorRules::Unreferenced, Tr(TEXT("Right-click the asset > Reference Viewer to double-check, then delete it or ignore it here."), TEXT("右键资产 →“引用查看器”再确认一次，然后删除，或在这里忽略。")));
+	SetFix(AssetDoctorRules::BrokenReference, Tr(TEXT("Open the asset, assign the missing reference again or clear it, then save. If the content comes from a plugin, enable that plugin."),
+		TEXT("打开资产，把丢失的引用重新指定或清空，然后保存。如果内容来自某个插件，启用该插件。")));
 	SetFix(AssetDoctorRules::BlueprintCompile, Tr(TEXT("Open the Blueprint, click Compile and resolve the messages in the Compiler Results."), TEXT("打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。")));
 	SetFix(AssetDoctorRules::BlueprintLooseNodes, Tr(TEXT("Open the Blueprint and delete the unconnected nodes, or wire them up."), TEXT("打开蓝图，删掉没连线的节点，或把它们接上。")));
 	SetFix(AssetDoctorRules::BlueprintFunctionSize, Tr(TEXT("Select part of the function's nodes, right-click and choose Collapse to Function."), TEXT("选中函数里的一部分节点，右键“折叠到函数”。")));
@@ -440,6 +446,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 	TMap<FString, int32> AssetsPerFolder; // folder path -> assets underneath, for "N assets affected"
 	TSet<FString> CheckedFolders;
 	TArray<int32> FolderIssueIndices;
+	TMap<FName, bool> PackageExists; // referenced package -> still there, asked once per package
 
 	for (const FAssetData& Asset : Assets)
 	{
@@ -645,6 +652,40 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			if (Referencers.Num() == 0)
 			{
 				AddAssetIssue(AssetDoctorRules::Unreferenced);
+			}
+		}
+
+		if (Settings->bCheckBrokenReferences)
+		{
+			TArray<FName> Dependencies;
+			Registry.GetDependencies(Asset.PackageName, Dependencies);
+			FString MissingNames;
+			int32 NumMissing = 0;
+			for (const FName Dependency : Dependencies)
+			{
+				bool* bExists = PackageExists.Find(Dependency);
+				if (!bExists)
+				{
+					// Native code (/Script) and in-memory packages have no file. Everything else is on disk or it is gone.
+					const FString DependencyName = Dependency.ToString();
+					TArray<FAssetData> InPackage;
+					bExists = &PackageExists.Add(Dependency, DependencyName.StartsWith(TEXT("/Script/")) || DependencyName.StartsWith(TEXT("/Temp/"))
+						|| DependencyName.StartsWith(TEXT("/Memory/")) || DependencyName.StartsWith(TEXT("/Engine/Transient"))
+						|| (Registry.GetAssetsByPackageName(Dependency, InPackage) && InPackage.Num() > 0)
+						|| FPackageName::DoesPackageExist(DependencyName));
+				}
+				if (!*bExists && ++NumMissing <= 3)
+				{
+					MissingNames += (NumMissing > 1 ? TEXT(", ") : TEXT("")) + Dependency.ToString();
+				}
+			}
+			if (NumMissing > 3)
+			{
+				AddAssetIssue(AssetDoctorRules::BrokenReference, FText::Format(Tr(TEXT("{0} and {1} more"), TEXT("{0}，另有 {1} 个")), FText::FromString(MissingNames), NumMissing - 3));
+			}
+			else if (NumMissing > 0)
+			{
+				AddAssetIssue(AssetDoctorRules::BrokenReference, FText::FromString(MissingNames));
 			}
 		}
 

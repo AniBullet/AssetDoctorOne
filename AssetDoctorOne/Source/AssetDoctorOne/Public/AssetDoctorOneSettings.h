@@ -154,6 +154,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "检查未被引用的资产 | Check Unreferenced Assets"))
 	bool bCheckUnreferenced = false;
 
+	/** Report assets that reference a package which no longer exists: a deleted or moved asset, or content from a plugin that is not enabled. */
+	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "检查失效的引用 | Check Broken References"))
+	bool bCheckBrokenReferences = true;
+
 	// ---------- Deep scan: these load the assets ----------
 
 	/** Blueprints must compile without errors and warnings. */

@@ -33,6 +33,7 @@ namespace AssetDoctorRules
 	inline const FName MeshNoLODs("StaticMesh.NoLODs");
 	inline const FName FolderEmpty("Folder.Empty");
 	inline const FName Unreferenced("Usage.Unreferenced");
+	inline const FName BrokenReference("Usage.BrokenReference");
 
 	// Deep rules: they need the asset loaded, so they only run in a deep scan.
 	inline const FName BlueprintCompile("Blueprint.Compile");

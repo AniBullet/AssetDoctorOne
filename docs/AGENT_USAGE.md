@@ -129,6 +129,7 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 | `Texture.Linear` | 数据贴图（_ORM、_R、_Mask…）开着 sRGB | warning | 是（改设置） |
 | `StaticMesh.NoLODs` | 高面数网格没有 LOD 也没开 Nanite | warning | 否 |
 | `Usage.Unreferenced` | 没有被任何资产引用（默认关） | info | 否 |
+| `Usage.BrokenReference` | 引用了已经不存在的资产（已删、移走或插件没启用） | error | 否 |
 | `Blueprint.Compile` | 蓝图编译有错误或警告（深度） | error | 否 |
 | `Blueprint.LooseNodes` | 蓝图里有没连线的节点（深度） | info | 否 |
 | `Blueprint.FunctionSize` | 蓝图函数节点太多（深度） | warning | 否 |
