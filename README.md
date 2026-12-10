@@ -4,42 +4,47 @@
 
 # AssetDoctorOne
 
-**虚幻引擎资产命名规范检查与一键修复**<br>
-Unreal Engine Asset Naming Checker & Batch Fixer
+**虚幻引擎资产规范体检与一键修复**<br>
+Unreal Engine Asset Convention Checker & Batch Fixer
 
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.1%2B-313131?logo=unrealengine)](https://www.unrealengine.com/)
 [![License](https://img.shields.io/github/license/AniBullet/AssetDoctorOne)](#许可与声明)
 
-[规划](docs/PLAN.md) | [默认规则](docs/NAMING_RULES.md) | [更新日志](CHANGELOG.md) | [English](#english)
+[规划](docs/PLAN.md) | [界面设计](docs/design/ui-v2.html) | [默认规则](docs/NAMING_RULES.md) | [更新日志](CHANGELOG.md) | [English](#english)
 
 </div>
 
 > 开发中：v0.1 的代码已就位，还没在各引擎版本上编译验证，暂未上架 Fab。
 
-右键文件夹，查出命名不合规范的资产，勾选后一键改名。
+给项目资产做体检：右键文件夹，查出不合规范的命名、文件夹、路径和贴图尺寸，命名问题勾选后一键修复。
 
 ## 功能
 
 | 功能 | 说明 |
 |:---|:---|
-| 命名检查 | 按资产类型检查前缀 / 后缀，蓝图按父类细分。只读资产注册表，不加载资产，大项目也快 |
-| 一键修复 | 给出建议名，批量重命名，引用由编辑器自动更新。重名冲突会标出并跳过 |
-| 规则可改 | 默认规则以 Epic 官方推荐为主、Allar 风格指南补充，可在项目设置里增删改，随项目入库 |
+| 命名检查与修复 | 类型前缀 / 后缀（蓝图按父类细分）、单词首字母大写、分隔符。每行显示 `旧名 → 新名`，新名可改，可批量查找替换，一键重命名 |
+| 文件夹与位置 | 文件夹非法字符、大小写、禁用名；路径过长；资产放在根目录；关卡不在 Maps 文件夹 |
+| 贴图尺寸 | 不是 2 的幂、超过上限 |
+| 收尾工具 | 一键清理重定向器、导出 HTML 报告、忽略列表 |
+| 快 | 只读资产注册表，不加载资产，大项目也是秒级 |
+| 规则可改 | 默认规则以 Epic 官方推荐为主、Allar 风格指南补充，在项目设置里增删改，随项目入库 |
+| 中英双语 | 界面跟随编辑器语言 |
 
 ## 使用
 
 1. 把 `AssetDoctorOne` 文件夹放进项目的 `Plugins` 目录，启用后重启编辑器
-2. 内容浏览器里**右键文件夹或资产** → `Check Naming (Asset Doctor)`；或 `工具 > Asset Doctor` → `Scan Project`
-3. 核对 `现名 → 建议名`，取消不想改的，点 `Fix Checked`
+2. 内容浏览器里**右键文件夹或资产** → `用 Asset Doctor 检查`；或 `工具 > Asset Doctor` → `扫描`
+3. 问题按规则归组。核对绿色的新名字，点一下可以改，不想改的取消勾选
+4. 点 `修复`，完成后在结果条上点 `清理重定向器`
 
-**规则设置**：`编辑 > 项目设置 > 插件 > Asset Doctor One`
+**规则设置**：面板右上角 `规则`，或 `编辑 > 项目设置 > 插件 > Asset Doctor One`
 
-改名后原位置会留下重定向器，可在内容浏览器右键文件夹 → `修复重定向器` 清理。批量改名前建议先提交版本控制。
+批量改名前建议先提交版本控制。
 
 ## 开发
 
 ```bash
-./Tests/run.sh          # 命名核心测试，不需要引擎
+./Tests/run.sh          # 核心逻辑测试，不需要引擎
 .\BuildAllEngines.ps1   # Windows：用本机装的 UE 5.1-5.9 逐个编译
 ```
 
@@ -47,13 +52,17 @@ Unreal Engine Asset Naming Checker & Batch Fixer
 
 ## English
 
-Right-click a folder, find the assets that break your naming convention, tick them and rename in one go.
+A health check for your project's assets: right-click a folder, see what breaks your conventions, and fix naming in one go.
 
-- **Check**: prefix / suffix per asset type, Blueprints refined by parent class. Reads the Asset Registry only, so nothing gets loaded.
-- **Fix**: suggested names, batch rename, references updated by the editor. Name clashes are flagged and skipped.
+- **Naming, with fix**: type prefix / suffix (Blueprints refined by parent class), capitalized words, separators. Every row shows `old name → new name`; edit the new name in place, find and replace in bulk, then rename everything checked.
+- **Folders and location**: illegal folder characters, casing, disallowed names, paths that are too long, assets in the content root, levels outside the maps folder.
+- **Texture size**: not a power of two, larger than the limit.
+- **After the fix**: one-click redirector fix-up, HTML report export, ignore list.
+- **Fast**: reads the Asset Registry only, nothing gets loaded.
 - **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. Edit them in `Project Settings > Plugins > Asset Doctor One`; they are saved with the project config.
+- **Language**: the UI follows the editor language (English / Chinese).
 
-**Usage**: Content Browser → right-click folders or assets → `Check Naming (Asset Doctor)`, or `Tools > Asset Doctor` → `Scan Project`. Review, then `Fix Checked`.
+**Usage**: Content Browser → right-click folders or assets → `Check with Asset Doctor`, or `Tools > Asset Doctor` → `Scan`. Review the new names, then `Fix`.
 
 ## 许可与声明
 

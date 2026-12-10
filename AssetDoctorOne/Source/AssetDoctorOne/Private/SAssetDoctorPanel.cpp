@@ -2,313 +2,977 @@
 
 #include "SAssetDoctorPanel.h"
 
+#include "AssetDoctorOneSettings.h"
+#include "AssetDoctorScanner.h"
+#include "AssetDoctorText.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformProcess.h"
+#include "IContentBrowserSingleton.h"
+#include "ISettingsModule.h"
+#include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableText.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STableRow.h"
 
-#define LOCTEXT_NAMESPACE "AssetDoctorPanel"
+using AssetDoctor::Tr;
 
-namespace AssetDoctorColumns
+namespace
 {
-	static const FName Check("Check");
-	static const FName Current("Current");
-	static const FName Suggested("Suggested");
-	static const FName Type("Type");
-	static const FName Folder("Folder");
+	const FLinearColor ColorGood(0.37f, 0.85f, 0.48f);
+	const FLinearColor ColorWarning(1.f, 0.6f, 0.3f);
+	const FLinearColor ColorError(1.f, 0.37f, 0.37f);
+	const FLinearColor ColorInfo(0.44f, 0.7f, 1.f);
+
+	FLinearColor SeverityColor(EAssetDoctorSeverity Severity)
+	{
+		return Severity == EAssetDoctorSeverity::Error ? ColorError : Severity == EAssetDoctorSeverity::Warning ? ColorWarning : ColorInfo;
+	}
+
+	FString TypeName(const FAssetDoctorIssue& Issue)
+	{
+		return Issue.IsFolderIssue() ? Tr(TEXT("Folder"), TEXT("文件夹")).ToString() : Issue.Asset.AssetClassPath.GetAssetName().ToString();
+	}
+
+	FString DisplayName(const FAssetDoctorIssue& Issue)
+	{
+		return Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.AssetName.ToString();
+	}
+
+	/** "Naming · Separators" -> "Separators", for rows shown outside their rule group. */
+	FText ShortRuleTitle(const FText& Title)
+	{
+		FString Left;
+		FString Right;
+		return Title.ToString().Split(TEXT(" · "), &Left, &Right) ? FText::FromString(Right) : Title;
+	}
 }
-
-class SAssetDoctorIssueRow : public SMultiColumnTableRow<TSharedPtr<FAssetDoctorIssueItem>>
-{
-public:
-	SLATE_BEGIN_ARGS(SAssetDoctorIssueRow) {}
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& Owner, TSharedPtr<FAssetDoctorIssueItem> InItem)
-	{
-		Item = InItem;
-		SMultiColumnTableRow::Construct(FSuperRowType::FArguments(), Owner);
-	}
-
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override
-	{
-		const FAssetDoctorNameIssue& Issue = Item->Issue;
-		const FMargin Padding(6.f, 3.f);
-
-		if (Column == AssetDoctorColumns::Check)
-		{
-			TSharedPtr<FAssetDoctorIssueItem> ItemRef = Item;
-			return SNew(SCheckBox)
-				.IsEnabled(!Issue.bConflict)
-				.IsChecked_Lambda([ItemRef] { return ItemRef->bChecked && !ItemRef->Issue.bConflict ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				.OnCheckStateChanged_Lambda([ItemRef](ECheckBoxState State) { ItemRef->bChecked = State == ECheckBoxState::Checked; });
-		}
-		if (Column == AssetDoctorColumns::Current)
-		{
-			return SNew(STextBlock).Margin(Padding).Text(FText::FromName(Issue.Asset.AssetName));
-		}
-		if (Column == AssetDoctorColumns::Suggested)
-		{
-			return SNew(STextBlock)
-				.Margin(Padding)
-				.Text(Issue.bConflict
-					? FText::Format(LOCTEXT("ConflictFmt", "{0}  (name already taken)"), FText::FromString(Issue.SuggestedName))
-					: FText::FromString(Issue.SuggestedName))
-				.ColorAndOpacity(Issue.bConflict ? FLinearColor(1.f, 0.45f, 0.2f) : FLinearColor(0.35f, 0.85f, 0.45f))
-				.ToolTipText(Issue.bConflict
-					? LOCTEXT("ConflictTip", "Another asset in this folder already uses the suggested name, or another fix in this list wants it too. Rename this one by hand.")
-					: FText::GetEmpty());
-		}
-		if (Column == AssetDoctorColumns::Type)
-		{
-			return SNew(STextBlock).Margin(Padding).Text(FText::FromName(Issue.Asset.AssetClassPath.GetAssetName()));
-		}
-		return SNew(STextBlock).Margin(Padding).Text(FText::FromName(Issue.Asset.PackagePath)).ColorAndOpacity(FSlateColor::UseSubduedForeground());
-	}
-
-private:
-	TSharedPtr<FAssetDoctorIssueItem> Item;
-};
 
 void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 {
+	Rules = FAssetDoctorScanner::GetRules();
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ MakeTopBar() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeHealthBar() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeFilterBar() ]
+		+ SVerticalBox::Slot().FillHeight(1.f).Padding(8.f, 0.f)
+		[
+			SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SAssignNew(TreeView, STreeView<FNodePtr>)
+				.TreeItemsSource(&RootNodes)
+				.SelectionMode(ESelectionMode::Single)
+				.OnGenerateRow(this, &SAssetDoctorPanel::MakeRow)
+				.OnGetChildren_Lambda([](FNodePtr Node, TArray<FNodePtr>& OutChildren) { OutChildren = Node->Children; })
+				.OnExpansionChanged_Lambda([this](FNodePtr Node, bool bExpanded)
+				{
+					if (bExpanded)
+					{
+						CollapsedGroups.Remove(Node->GroupKey);
+					}
+					else
+					{
+						CollapsedGroups.Add(Node->GroupKey);
+					}
+				})
+				.OnMouseButtonDoubleClick_Lambda([this](FNodePtr Node)
+				{
+					if (Node.IsValid() && Node->Item.IsValid())
+					{
+						Locate(*Node->Item);
+					}
+				})
+				.OnContextMenuOpening(this, &SAssetDoctorPanel::MakeContextMenu)
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Visibility_Lambda([this] { return RootNodes.Num() == 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Justification(ETextJustify::Center)
+				.Text_Lambda([this]
+				{
+					if (!bHasScanned)
+					{
+						return Tr(TEXT("Click Scan, or right-click folders or assets in the Content Browser and choose Check with Asset Doctor."),
+							TEXT("点“扫描”，或在内容浏览器里右键文件夹 / 资产，选“用 Asset Doctor 检查”。"));
+					}
+					if (Items.Num() == 0)
+					{
+						return FText::Format(Tr(TEXT("All {0} assets are healthy."), TEXT("{0} 个资产全部健康。")), Report.NumAssets);
+					}
+					return Tr(TEXT("No issue matches the current filter."), TEXT("没有符合筛选条件的问题。"));
+				})
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeBulkBar() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeBanner() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeFooter() ]
+	];
+}
 
-		+ SVerticalBox::Slot().AutoHeight().Padding(8.f)
+// ---------------------------------------------------------------- building
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeTopBar()
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 8.f, 6.f, 8.f)
+		[
+			SNew(SComboButton)
+			.OnGetMenuContent(this, &SAssetDoctorPanel::MakeScanMenu)
+			.ButtonContent()
+			[
+				SNew(STextBlock).Text(Tr(TEXT("Scan"), TEXT("扫描")))
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			.Text_Lambda([this] { return FText::FromString(GetScopeLabel()); })
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 8.f, 6.f, 8.f)
+		[
+			SNew(SButton)
+			.Text(Tr(TEXT("Export Report"), TEXT("导出报告")))
+			.ToolTipText(Tr(TEXT("Save the result as an HTML file under Saved/AssetDoctorOne and open it."), TEXT("把结果存成 HTML 文件（Saved/AssetDoctorOne）并打开。")))
+			.IsEnabled_Lambda([this] { return bHasScanned; })
+			.OnClicked(this, &SAssetDoctorPanel::OnExport)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 8.f, 8.f, 8.f)
+		[
+			SNew(SButton)
+			.Text(Tr(TEXT("Rules"), TEXT("规则")))
+			.ToolTipText(Tr(TEXT("Open Project Settings > Plugins > Asset Doctor One."), TEXT("打开 项目设置 > 插件 > Asset Doctor One。")))
+			.OnClicked(this, &SAssetDoctorPanel::OnOpenSettings)
+		];
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeScanMenu()
+{
+	FMenuBuilder Menu(true, nullptr);
+	Menu.AddMenuEntry(
+		Tr(TEXT("Whole Project (/Game)"), TEXT("整个项目 (/Game)")),
+		Tr(TEXT("Check every asset in the project's content folder."), TEXT("检查项目内容目录下的所有资产。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ScanProject)));
+	Menu.AddMenuEntry(
+		Tr(TEXT("Content Browser Selection"), TEXT("内容浏览器当前选中")),
+		Tr(TEXT("Check the folders and assets currently selected in the Content Browser."), TEXT("检查内容浏览器里当前选中的文件夹和资产。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ScanContentBrowserSelection)));
+	Menu.AddMenuEntry(
+		Tr(TEXT("Rescan"), TEXT("重新扫描")),
+		Tr(TEXT("Run the last scan again."), TEXT("按上次的范围再扫一遍。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateLambda([this] { return bHasScanned; })));
+	return Menu.MakeWidget();
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeHealthBar()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(10.f, 8.f))
+		.Visibility_Lambda([this] { return bHasScanned ? EVisibility::Visible : EVisibility::Collapsed; })
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
 			[
-				SNew(SButton)
-				.Text(LOCTEXT("ScanProject", "Scan Project"))
-				.ToolTipText(LOCTEXT("ScanProjectTip", "Check every asset under /Game. To check less, right-click folders or assets in the Content Browser."))
-				.OnClicked(this, &SAssetDoctorPanel::OnScanProject)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+					.ToolTipText(Tr(TEXT("Share of checked assets without any issue."), TEXT("没有任何问题的资产占比。")))
+					.Text_Lambda([this] { return FText::Format(INVTEXT("{0}%"), FMath::FloorToInt(Report.GetHealth() * 100.f)); })
+					.ColorAndOpacity_Lambda([this]
+					{
+						const float Health = Report.GetHealth();
+						return FSlateColor(Health >= 0.99f ? ColorGood : Health >= 0.9f ? ColorWarning : ColorError);
+					})
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SBox).WidthOverride(64.f).HeightOverride(4.f)
+					[
+						SNew(SProgressBar)
+						.Percent_Lambda([this] { return TOptional<float>(Report.GetHealth()); })
+					]
+				]
 			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[
-				SNew(SButton)
-				.Text(LOCTEXT("Rescan", "Rescan"))
-				.ToolTipText(LOCTEXT("RescanTip", "Run the last scan again."))
-				.IsEnabled_Lambda([this] { return bHasScanned; })
-				.OnClicked(this, &SAssetDoctorPanel::OnRescan)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(STextBlock)
+					.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+					.Text_Lambda([this]
+					{
+						return Items.Num() == 0
+							? Tr(TEXT("No issues"), TEXT("没有问题"))
+							: FText::Format(Tr(TEXT("{0} issues"), TEXT("{0} 个问题")), Items.Num());
+					})
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Text_Lambda([this]
+					{
+						return FText::Format(Tr(TEXT("{0} assets checked in {1} s"), TEXT("已检查 {0} 个资产 · 用时 {1} 秒")),
+							Report.NumAssets, FText::AsNumber(FMath::RoundToFloat(float(Report.Seconds) * 100.f) / 100.f));
+					})
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f)
+			[ MakeSeverityToggle(EAssetDoctorSeverity::Error, Tr(TEXT("Errors"), TEXT("错误")), ColorError) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f)
+			[ MakeSeverityToggle(EAssetDoctorSeverity::Warning, Tr(TEXT("Warnings"), TEXT("警告")), ColorWarning) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f)
+			[ MakeSeverityToggle(EAssetDoctorSeverity::Info, Tr(TEXT("Info"), TEXT("提示")), ColorInfo) ]
+		];
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeSeverityToggle(EAssetDoctorSeverity Severity, const FText& Label, const FLinearColor& Color)
+{
+	return SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+		.ToolTipText(Tr(TEXT("Show only this severity. Click again to show everything."), TEXT("只看这一类。再点一次显示全部。")))
+		.IsChecked_Lambda([this, Severity] { return SeverityFilter.IsSet() && SeverityFilter.GetValue() == Severity ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this, Severity](ECheckBoxState State)
+		{
+			SeverityFilter = State == ECheckBoxState::Checked ? TOptional<EAssetDoctorSeverity>(Severity) : TOptional<EAssetDoctorSeverity>();
+			RebuildTree();
+		})
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 2.f, 4.f, 2.f)
+			[
+				SNew(STextBlock).Text(INVTEXT("●")).ColorAndOpacity(Color)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 2.f, 6.f, 2.f)
+			[
+				SNew(STextBlock).Text_Lambda([this, Severity, Label] { return FText::Format(INVTEXT("{0} {1}"), Label, CountSeverity(Severity)); })
+			]
+		];
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeFilterBar()
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(8.f, 8.f, 6.f, 8.f)
+		[
+			SNew(SSearchBox)
+			.HintText(Tr(TEXT("Search name, type or folder"), TEXT("搜索名字、类型或文件夹")))
+			.OnTextChanged_Lambda([this](const FText& Text) { SearchText = Text.ToString(); RebuildTree(); })
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(Tr(TEXT("Group by"), TEXT("分组")))
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+		[
+			SNew(SSegmentedControl<EAssetDoctorGroupBy>)
+			.Value_Lambda([this] { return GroupBy; })
+			.OnValueChanged_Lambda([this](EAssetDoctorGroupBy Value)
+			{
+				GroupBy = Value;
+				CollapsedGroups.Reset();
+				RebuildTree();
+			})
+			+ SSegmentedControl<EAssetDoctorGroupBy>::Slot(EAssetDoctorGroupBy::Rule).Text(Tr(TEXT("Rule"), TEXT("规则")))
+			+ SSegmentedControl<EAssetDoctorGroupBy>::Slot(EAssetDoctorGroupBy::Folder).Text(Tr(TEXT("Folder"), TEXT("文件夹")))
+			+ SSegmentedControl<EAssetDoctorGroupBy>::Slot(EAssetDoctorGroupBy::Type).Text(Tr(TEXT("Type"), TEXT("类型")))
+		];
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeBulkBar()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(10.f, 6.f))
+		.Visibility_Lambda([this] { return NumToFix() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(Tr(TEXT("Edit new names in bulk"), TEXT("批量改新名字")))
+				.ToolTipText(Tr(TEXT("Find and replace inside the new names of the checked rows. Nothing is renamed until you click Fix."),
+					TEXT("在已勾选行的新名字里查找替换。点“修复”之前不会真的改名。")))
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)
 			[
-				SNew(SSearchBox)
-				.HintText(LOCTEXT("FilterHint", "Filter by name, type or folder"))
-				.OnTextChanged_Lambda([this](const FText& Text) { FilterText = Text.ToString(); RefreshVisibleItems(); })
+				SNew(SEditableTextBox)
+				.HintText(Tr(TEXT("Find"), TEXT("查找")))
+				.OnTextChanged_Lambda([this](const FText& Text) { FindText = Text.ToString(); })
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(SEditableTextBox)
+				.HintText(Tr(TEXT("Replace with"), TEXT("替换为")))
+				.OnTextChanged_Lambda([this](const FText& Text) { ReplaceText = Text.ToString(); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(SButton)
+				.Text(Tr(TEXT("Apply to Checked"), TEXT("应用到已勾选")))
+				.IsEnabled_Lambda([this] { return !FindText.IsEmpty(); })
+				.OnClicked(this, &SAssetDoctorPanel::OnApplyBulk)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-				.Text_Lambda([this] { return FText::Format(LOCTEXT("FixChecked", "Fix Checked ({0})"), NumChecked()); })
-				.ToolTipText(LOCTEXT("FixCheckedTip", "Rename the checked assets to their suggested names. References are updated by the editor."))
-				.IsEnabled_Lambda([this] { return NumChecked() > 0; })
-				.OnClicked(this, &SAssetDoctorPanel::OnFixChecked)
+				.Text(Tr(TEXT("Reset Names"), TEXT("还原新名字")))
+				.ToolTipText(Tr(TEXT("Put every new name back to the suggestion."), TEXT("把所有新名字还原成建议名。")))
+				.OnClicked(this, &SAssetDoctorPanel::OnResetNames)
 			]
-		]
-
-		+ SVerticalBox::Slot().FillHeight(1.f).Padding(8.f, 0.f)
-		[
-			SAssignNew(ListView, SListView<FItemPtr>)
-			.ListItemsSource(&VisibleItems)
-			.SelectionMode(ESelectionMode::Single)
-			.OnGenerateRow(this, &SAssetDoctorPanel::MakeRow)
-			.OnMouseButtonDoubleClick(this, &SAssetDoctorPanel::OnRowDoubleClicked)
-			.HeaderRow
-			(
-				SNew(SHeaderRow)
-				+ SHeaderRow::Column(AssetDoctorColumns::Check).FixedWidth(28.f).DefaultLabel(FText::GetEmpty())
-				.HeaderContent()
-				[
-					SNew(SCheckBox)
-					.ToolTipText(LOCTEXT("CheckAllTip", "Check or uncheck everything in the list."))
-					.IsChecked_Lambda([this]
-					{
-						const int32 Checked = NumChecked();
-						return Checked == 0 ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
-					})
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState State) { SetAllChecked(State == ECheckBoxState::Checked); })
-				]
-				+ SHeaderRow::Column(AssetDoctorColumns::Current).DefaultLabel(LOCTEXT("ColCurrent", "Current Name")).FillWidth(0.28f)
-				+ SHeaderRow::Column(AssetDoctorColumns::Suggested).DefaultLabel(LOCTEXT("ColSuggested", "Suggested Name")).FillWidth(0.28f)
-				+ SHeaderRow::Column(AssetDoctorColumns::Type).DefaultLabel(LOCTEXT("ColType", "Type")).FillWidth(0.14f)
-				+ SHeaderRow::Column(AssetDoctorColumns::Folder).DefaultLabel(LOCTEXT("ColFolder", "Folder")).FillWidth(0.30f)
-			)
-		]
-
-		+ SVerticalBox::Slot().AutoHeight().Padding(8.f)
-		[
-			SNew(STextBlock).Text(this, &SAssetDoctorPanel::GetSummary)
-		]
-	];
+		];
 }
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeBanner()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(10.f, 6.f))
+		.Visibility_Lambda([this] { return BannerText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(ColorGood).Text_Lambda([this] { return BannerText; })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f)
+			[
+				SNew(SButton)
+				.Text(Tr(TEXT("Fix Up Redirectors"), TEXT("清理重定向器")))
+				.ToolTipText(Tr(TEXT("Point every reference at the renamed assets and delete the redirectors left in their folders."),
+					TEXT("把引用都指向改名后的资产，并删除这些文件夹里留下的重定向器。")))
+				.Visibility_Lambda([this] { return RedirectorFolders.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+				.OnClicked(this, &SAssetDoctorPanel::OnFixRedirectors)
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SButton)
+				.Text(Tr(TEXT("Dismiss"), TEXT("知道了")))
+				.OnClicked_Lambda([this]
+				{
+					BannerText = FText::GetEmpty();
+					RedirectorFolders.Reset();
+					return FReply::Handled();
+				})
+			]
+		];
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeFooter()
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(10.f, 8.f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text_Lambda([this]
+			{
+				if (!bHasScanned || Items.Num() == 0)
+				{
+					return FText::GetEmpty();
+				}
+				const int32 NumFixable = Items.FilterByPredicate([](const FItemPtr& Item) { return Item->Issue.CanAutoFix(); }).Num();
+				if (NumFixable == 0)
+				{
+					return Tr(TEXT("The remaining issues need to be handled by hand."), TEXT("剩下的问题需要手动处理。"));
+				}
+				return FText::Format(Tr(TEXT("{0} can be fixed automatically, {1} selected. Click a green name to change it."),
+					TEXT("{0} 项可自动修复，已选 {1} 项。点绿色的新名字可以修改。")), NumFixable, NumToFix());
+			})
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8.f)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+			.Text_Lambda([this] { return FText::Format(Tr(TEXT("Fix {0}"), TEXT("修复 {0} 项")), NumToFix()); })
+			.ToolTipText(Tr(TEXT("Rename the checked assets to their new names. The editor updates references and handles source control."),
+				TEXT("把勾选的资产改成新名字。引用更新和版本控制签出由编辑器处理。")))
+			.IsEnabled_Lambda([this] { return NumToFix() > 0; })
+			.OnClicked(this, &SAssetDoctorPanel::OnFix)
+		];
+}
+
+TSharedRef<ITableRow> SAssetDoctorPanel::MakeRow(FNodePtr Node, const TSharedRef<STableViewBase>& Owner)
+{
+	return SNew(STableRow<FNodePtr>, Owner)
+		.Padding(FMargin(0.f, 2.f))
+		[
+			Node->IsGroup() ? MakeGroupRow(Node) : MakeItemRow(Node)
+		];
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeGroupRow(FNodePtr Node)
+{
+	EAssetDoctorSeverity Worst = EAssetDoctorSeverity::Info;
+	bool bAnyFixable = false;
+	for (const FNodePtr& Child : Node->Children)
+	{
+		if (const FAssetDoctorRuleInfo* Rule = FindRule(Child->Item->Issue.RuleId))
+		{
+			Worst = FMath::Min(Worst, Rule->Severity);
+		}
+		bAnyFixable = bAnyFixable || Child->Item->Issue.CanAutoFix();
+	}
+
+	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+		[
+			SNew(SCheckBox)
+			.IsEnabled(bAnyFixable)
+			.ToolTipText(Tr(TEXT("Check or uncheck the whole group."), TEXT("勾选 / 取消整组。")))
+			.IsChecked(this, &SAssetDoctorPanel::GetGroupCheckState, Node)
+			.OnCheckStateChanged_Lambda([this, Node](ECheckBoxState State) { SetGroupChecked(Node, State == ECheckBoxState::Checked); })
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+		[
+			SNew(STextBlock).Text(INVTEXT("●")).ColorAndOpacity(SeverityColor(Worst))
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			.Text(FText::Format(INVTEXT("{0}  ({1})"), Node->Title, Node->Children.Num()))
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(4.f, 0.f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			.Text(Node->Why)
+			.ToolTipText(Node->Why)
+		];
+
+	if (Node->AutoFix.IsSet())
+	{
+		const bool bAutoFix = Node->AutoFix.GetValue();
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f, 8.f, 0.f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(bAutoFix ? ColorGood : ColorWarning)
+			.Text(bAutoFix ? Tr(TEXT("Auto fix"), TEXT("可自动修复")) : Tr(TEXT("Manual"), TEXT("需手动")))
+		];
+	}
+	return Box;
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
+{
+	const FItemPtr Item = Node->Item;
+	const FAssetDoctorIssue& Issue = Item->Issue;
+
+	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+		[
+			SNew(SCheckBox)
+			.IsEnabled_Lambda([Item] { return Item->CanFix(); })
+			.IsChecked_Lambda([Item] { return Item->WillFix() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([Item](ECheckBoxState State) { Item->bChecked = State == ECheckBoxState::Checked; })
+		];
+
+	if (Issue.CanAutoFix())
+	{
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(FText::FromName(Issue.Asset.AssetName))
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(INVTEXT("→"))
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SEditableText)
+			.MinDesiredWidth(60.f)
+			.SelectAllTextWhenFocused(true)
+			.Text_Lambda([Item] { return FText::FromString(Item->NewName); })
+			.ColorAndOpacity_Lambda([Item] { return FSlateColor(Item->Problem.IsEmpty() ? ColorGood : ColorWarning); })
+			.ToolTipText_Lambda([Item] { return Item->Problem.IsEmpty() ? Tr(TEXT("The new name. Click to change it."), TEXT("新名字，点击可修改。")) : Item->Problem; })
+			.OnTextCommitted_Lambda([this, Item](const FText& Text, ETextCommit::Type)
+			{
+				const FString Trimmed = Text.ToString().TrimStartAndEnd();
+				if (!Trimmed.IsEmpty() && Trimmed != Item->NewName)
+				{
+					Item->NewName = Trimmed;
+					Item->bChecked = true;
+					RevalidateNames();
+				}
+			})
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(ColorWarning)
+			.Visibility_Lambda([Item] { return Item->Problem.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+			.Text_Lambda([Item] { return Item->Problem; })
+		];
+	}
+	else
+	{
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Text(FText::FromString(DisplayName(Issue)))
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10.f, 0.f, 0.f, 0.f)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(Issue.Detail)
+		];
+	}
+
+	// Right side: what the row is and where it lives. The rule is named only when rows are not grouped by rule.
+	FString Meta = TypeName(Issue) + TEXT(" · ") + Issue.FolderPath;
+	if (GroupBy != EAssetDoctorGroupBy::Rule)
+	{
+		if (const FAssetDoctorRuleInfo* Rule = FindRule(Issue.RuleId))
+		{
+			Meta = ShortRuleTitle(Rule->Title).ToString() + TEXT(" · ") + Meta;
+		}
+	}
+	Box->AddSlot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(12.f, 0.f, 8.f, 0.f)
+	[
+		SNew(STextBlock)
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Text(FText::FromString(Meta))
+	];
+	return Box;
+}
+
+TSharedPtr<SWidget> SAssetDoctorPanel::MakeContextMenu()
+{
+	const TArray<FNodePtr> Selected = TreeView->GetSelectedItems();
+	if (Selected.Num() != 1 || !Selected[0]->Item.IsValid())
+	{
+		return nullptr;
+	}
+	const FItemPtr Item = Selected[0]->Item;
+
+	FMenuBuilder Menu(true, nullptr);
+	Menu.AddMenuEntry(
+		Tr(TEXT("Find in Content Browser"), TEXT("在内容浏览器中定位")),
+		FText::GetEmpty(), FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this, Item] { Locate(*Item); })));
+	Menu.AddMenuEntry(
+		Item->Issue.IsFolderIssue() ? Tr(TEXT("Exclude This Folder from Checks"), TEXT("不再检查这个文件夹")) : Tr(TEXT("Ignore This Asset"), TEXT("忽略这个资产")),
+		Tr(TEXT("Saved to the project settings, so the whole team shares it. Undo it in Rules > Scan."), TEXT("写入项目设置，全队共享。可在 规则 > Scan 里恢复。")),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreItem, Item)));
+	return Menu.MakeWidget();
+}
+
+// ---------------------------------------------------------------- state
 
 void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAssetData>& InAssets)
 {
-	ScopeFolders = InFolders;
-	ScopeAssets = InAssets;
+	// Copies first: callers may pass our own members.
+	const TArray<FString> Folders = InFolders;
+	const TArray<FAssetData> Picked = InAssets;
+	ScopeFolders = Folders;
+	ScopeAssets = Picked;
 	bHasScanned = true;
 
 	TArray<FAssetData> Assets;
-	FAssetDoctorNaming::GatherAssets(ScopeFolders, Assets);
+	FAssetDoctorScanner::GatherAssets(ScopeFolders, Assets);
 	for (const FAssetData& Asset : ScopeAssets)
 	{
-		if (!Asset.IsRedirector())
+		Assets.AddUnique(Asset);
+	}
+
+	Rules = FAssetDoctorScanner::GetRules();
+	Report = FAssetDoctorScanner::Scan(Assets);
+
+	Items.Reset();
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		FItemPtr Item = MakeShared<FAssetDoctorItem>();
+		Item->Issue = Issue;
+		Item->NewName = Issue.SuggestedName;
+		Item->bChecked = Issue.CanAutoFix();
+		Items.Add(Item);
+	}
+	RevalidateNames();
+	RebuildTree();
+}
+
+void SAssetDoctorPanel::Rescan()
+{
+	Scan(ScopeFolders, ScopeAssets);
+}
+
+void SAssetDoctorPanel::RevalidateNames()
+{
+	TSet<FString> Targets; // FString hashing ignores case, like asset names do
+	for (const FItemPtr& Item : Items)
+	{
+		if (!Item->Issue.CanAutoFix())
 		{
-			Assets.AddUnique(Asset);
+			continue;
+		}
+		Item->Problem = FAssetDoctorScanner::ValidateNewName(Item->Issue.Asset, Item->NewName);
+		if (Item->Problem.IsEmpty())
+		{
+			bool bTaken = false;
+			Targets.Add(Item->Issue.FolderPath / Item->NewName, &bTaken);
+			if (bTaken)
+			{
+				Item->Problem = Tr(TEXT("Another row wants this name too"), TEXT("列表里另一项也要用这个名字"));
+			}
 		}
 	}
-	NumScanned = Assets.Num();
-
-	TArray<FAssetDoctorNameIssue> Issues;
-	FAssetDoctorNaming::CheckAssets(Assets, Issues);
-
-	AllItems.Reset();
-	for (FAssetDoctorNameIssue& Issue : Issues)
-	{
-		FItemPtr Item = MakeShared<FAssetDoctorIssueItem>();
-		Item->bChecked = !Issue.bConflict;
-		Item->Issue = MoveTemp(Issue);
-		AllItems.Add(Item);
-	}
-	RefreshVisibleItems();
 }
 
-TSharedRef<ITableRow> SAssetDoctorPanel::MakeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Owner)
+bool SAssetDoctorPanel::PassesFilter(const FAssetDoctorItem& Item) const
 {
-	return SNew(SAssetDoctorIssueRow, Owner, Item);
-}
-
-void SAssetDoctorPanel::RefreshVisibleItems()
-{
-	VisibleItems.Reset();
-	for (const FItemPtr& Item : AllItems)
+	if (SeverityFilter.IsSet())
 	{
-		const FAssetDoctorNameIssue& Issue = Item->Issue;
-		if (FilterText.IsEmpty()
-			|| Issue.Asset.AssetName.ToString().Contains(FilterText)
-			|| Issue.SuggestedName.Contains(FilterText)
-			|| Issue.Asset.AssetClassPath.GetAssetName().ToString().Contains(FilterText)
-			|| Issue.Asset.PackagePath.ToString().Contains(FilterText))
+		const FAssetDoctorRuleInfo* Rule = FindRule(Item.Issue.RuleId);
+		if (!Rule || Rule->Severity != SeverityFilter.GetValue())
 		{
-			VisibleItems.Add(Item);
+			return false;
 		}
 	}
-	if (ListView.IsValid())
-	{
-		ListView->RequestListRefresh();
-	}
+	return SearchText.IsEmpty()
+		|| DisplayName(Item.Issue).Contains(SearchText)
+		|| Item.NewName.Contains(SearchText)
+		|| TypeName(Item.Issue).Contains(SearchText)
+		|| Item.Issue.FolderPath.Contains(SearchText);
 }
 
-void SAssetDoctorPanel::SetAllChecked(bool bChecked)
+void SAssetDoctorPanel::RebuildTree()
 {
-	// Only what the filter shows, so "filter, check all, fix" works on a subset.
-	for (const FItemPtr& Item : VisibleItems)
+	RootNodes.Reset();
+	TMap<FString, FNodePtr> Groups;
+
+	auto FindOrAddGroup = [this, &Groups](const FString& Key, const FText& Title) -> FNodePtr
 	{
-		Item->bChecked = bChecked && !Item->Issue.bConflict;
+		if (const FNodePtr* Existing = Groups.Find(Key))
+		{
+			return *Existing;
+		}
+		FNodePtr Group = MakeShared<FAssetDoctorNode>();
+		Group->GroupKey = Key;
+		Group->Title = Title;
+		Groups.Add(Key, Group);
+		RootNodes.Add(Group);
+		return Group;
+	};
+
+	if (GroupBy == EAssetDoctorGroupBy::Rule)
+	{
+		// Rule order is the display order, so create the groups up front and drop the empty ones afterwards.
+		for (const FAssetDoctorRuleInfo& Rule : Rules)
+		{
+			FNodePtr Group = FindOrAddGroup(Rule.Id.ToString(), Rule.Title);
+			Group->Why = Rule.Why;
+			Group->AutoFix = Rule.bAutoFix;
+		}
+	}
+
+	for (const FItemPtr& Item : Items)
+	{
+		if (!PassesFilter(*Item))
+		{
+			continue;
+		}
+		FString Key;
+		switch (GroupBy)
+		{
+		case EAssetDoctorGroupBy::Rule: Key = Item->Issue.RuleId.ToString(); break;
+		case EAssetDoctorGroupBy::Folder: Key = Item->Issue.FolderPath; break;
+		default: Key = TypeName(Item->Issue); break;
+		}
+		FNodePtr Node = MakeShared<FAssetDoctorNode>();
+		Node->GroupKey = Key;
+		Node->Item = Item;
+		FindOrAddGroup(Key, FText::FromString(Key))->Children.Add(Node);
+	}
+
+	RootNodes.RemoveAll([](const FNodePtr& Group) { return Group->Children.Num() == 0; });
+	if (GroupBy != EAssetDoctorGroupBy::Rule)
+	{
+		RootNodes.Sort([](const FNodePtr& A, const FNodePtr& B) { return A->GroupKey < B->GroupKey; });
+	}
+
+	if (TreeView.IsValid())
+	{
+		TreeView->RequestTreeRefresh();
+		// Copy: expanding fires OnExpansionChanged, which edits CollapsedGroups.
+		const TSet<FString> Collapsed = CollapsedGroups;
+		for (const FNodePtr& Group : RootNodes)
+		{
+			TreeView->SetItemExpansion(Group, !Collapsed.Contains(Group->GroupKey));
+		}
 	}
 }
 
-int32 SAssetDoctorPanel::NumChecked() const
+const FAssetDoctorRuleInfo* SAssetDoctorPanel::FindRule(FName RuleId) const
+{
+	return Rules.FindByPredicate([RuleId](const FAssetDoctorRuleInfo& Rule) { return Rule.Id == RuleId; });
+}
+
+int32 SAssetDoctorPanel::CountSeverity(EAssetDoctorSeverity Severity) const
 {
 	int32 Count = 0;
-	for (const FItemPtr& Item : AllItems)
+	for (const FItemPtr& Item : Items)
 	{
-		Count += Item->bChecked && !Item->Issue.bConflict ? 1 : 0;
+		const FAssetDoctorRuleInfo* Rule = FindRule(Item->Issue.RuleId);
+		Count += Rule && Rule->Severity == Severity ? 1 : 0;
 	}
 	return Count;
 }
 
-FText SAssetDoctorPanel::GetSummary() const
+int32 SAssetDoctorPanel::NumToFix() const
+{
+	int32 Count = 0;
+	for (const FItemPtr& Item : Items)
+	{
+		Count += Item->WillFix() ? 1 : 0;
+	}
+	return Count;
+}
+
+FString SAssetDoctorPanel::GetScopeLabel() const
 {
 	if (!bHasScanned)
 	{
-		return LOCTEXT("SummaryIdle", "Click Scan Project, or right-click folders or assets in the Content Browser and choose Check Naming.");
+		return FString();
 	}
-	if (AllItems.Num() == 0)
-	{
-		return FText::Format(LOCTEXT("SummaryClean", "{0} assets checked. All names follow the convention."), NumScanned);
-	}
-	const int32 Conflicts = AllItems.FilterByPredicate([](const FItemPtr& Item) { return Item->Issue.bConflict; }).Num();
-	return FText::Format(LOCTEXT("SummaryIssues", "{0} assets checked, {1} with naming issues, {2} of them need a manual rename. Double-click a row to find the asset."),
-		NumScanned, AllItems.Num(), Conflicts);
-}
-
-FReply SAssetDoctorPanel::OnScanProject()
-{
-	Scan({ TEXT("/Game") }, {});
-	return FReply::Handled();
-}
-
-FReply SAssetDoctorPanel::OnRescan()
-{
-	// Copies: Scan assigns to the members it is given.
-	const TArray<FString> Folders = ScopeFolders;
-	const TArray<FAssetData> Assets = ScopeAssets;
-	Scan(Folders, Assets);
-	return FReply::Handled();
-}
-
-FReply SAssetDoctorPanel::OnFixChecked()
-{
-	TArray<FAssetDoctorNameIssue> ToFix;
-	for (const FItemPtr& Item : AllItems)
-	{
-		if (Item->bChecked && !Item->Issue.bConflict)
-		{
-			ToFix.Add(Item->Issue);
-		}
-	}
-	FAssetDoctorNaming::FixIssues(ToFix);
-
-	// Individually picked assets were renamed, so their old registry entries are stale: rescan their folders instead.
-	TArray<FString> Folders = ScopeFolders;
-	for (const FAssetData& Asset : ScopeAssets)
-	{
-		Folders.AddUnique(Asset.PackagePath.ToString());
-	}
+	FString Label = FString::Join(ScopeFolders, TEXT(", "));
 	if (ScopeAssets.Num() > 0)
 	{
-		// Keep the scope narrow: only names that were in the picked set or are their new names.
-		TSet<FName> Wanted;
-		for (const FAssetData& Asset : ScopeAssets)
+		const FString Picked = FText::Format(Tr(TEXT("{0} selected assets"), TEXT("{0} 个选中的资产")), ScopeAssets.Num()).ToString();
+		Label = Label.IsEmpty() ? Picked : Label + TEXT(" + ") + Picked;
+	}
+	return Label;
+}
+
+// ---------------------------------------------------------------- actions
+
+void SAssetDoctorPanel::ScanProject()
+{
+	Scan({ TEXT("/Game") }, {});
+}
+
+void SAssetDoctorPanel::ScanContentBrowserSelection()
+{
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+
+	TArray<FAssetData> Assets;
+	ContentBrowser.GetSelectedAssets(Assets);
+
+	TArray<FString> Folders;
+	ContentBrowser.GetSelectedPathViewFolders(Folders);
+	for (FString& Folder : Folders)
+	{
+		// The path view reports virtual paths: "/All/Game/Env" is the package path "/Game/Env".
+		if (Folder.StartsWith(TEXT("/All/")))
 		{
-			Wanted.Add(Asset.PackageName);
+			Folder.RightChopInline(4);
 		}
-		for (const FAssetDoctorNameIssue& Issue : ToFix)
+	}
+	// With assets selected, the folder shown around them is context, not the selection.
+	if (Assets.Num() > 0)
+	{
+		Folders.Reset();
+	}
+
+	if (Assets.Num() == 0 && Folders.Num() == 0)
+	{
+		BannerText = Tr(TEXT("Nothing is selected in the Content Browser."), TEXT("内容浏览器里没有选中任何东西。"));
+		return;
+	}
+	Scan(Folders, Assets);
+}
+
+FReply SAssetDoctorPanel::OnFix()
+{
+	TArray<FAssetDoctorRename> Renames;
+	TArray<FString> Folders;
+	for (const FItemPtr& Item : Items)
+	{
+		if (Item->WillFix())
 		{
-			Wanted.Add(FName(*(Issue.Asset.PackagePath.ToString() / Issue.SuggestedName)));
+			FAssetDoctorRename& Rename = Renames.AddDefaulted_GetRef();
+			Rename.Asset = Item->Issue.Asset;
+			Rename.NewName = Item->NewName;
+			Folders.AddUnique(Item->Issue.FolderPath);
 		}
-		TArray<FAssetData> InFolders;
-		FAssetDoctorNaming::GatherAssets(Folders, InFolders);
-		TArray<FAssetData> Picked = InFolders.FilterByPredicate([&Wanted](const FAssetData& Asset) { return Wanted.Contains(Asset.PackageName); });
-		const TArray<FString> OriginalFolders = ScopeFolders;
-		Scan(OriginalFolders, Picked);
+	}
+	if (Renames.Num() == 0)
+	{
+		return FReply::Handled();
+	}
+
+	const int32 NumRenamed = FAssetDoctorScanner::RenameAssets(Renames);
+
+	// Individually picked assets changed their paths: follow them so the rescan still covers them.
+	IAssetRegistry& Registry = FAssetRegistryModule::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	for (const FAssetDoctorRename& Rename : Renames)
+	{
+		const int32 Index = ScopeAssets.IndexOfByPredicate([&Rename](const FAssetData& Asset) { return Asset.PackageName == Rename.Asset.PackageName; });
+		if (Index != INDEX_NONE)
+		{
+			const FString Target = Rename.Asset.PackagePath.ToString() / Rename.NewName + TEXT(".") + Rename.NewName;
+			const FAssetData Renamed = Registry.GetAssetByObjectPath(FSoftObjectPath(Target));
+			if (Renamed.IsValid())
+			{
+				ScopeAssets[Index] = Renamed;
+			}
+		}
+	}
+
+	if (NumRenamed == Renames.Num())
+	{
+		BannerText = FText::Format(Tr(TEXT("Renamed {0} assets. Redirectors were left at the old names."),
+			TEXT("已重命名 {0} 个资产。旧名字的位置留有重定向器。")), NumRenamed);
 	}
 	else
 	{
-		OnRescan();
+		BannerText = FText::Format(Tr(TEXT("Renamed {0} of {1} assets. See the Message Log for the ones that failed. Redirectors were left at the old names."),
+			TEXT("已重命名 {0} / {1} 个资产，失败的见消息日志。旧名字的位置留有重定向器。")), NumRenamed, Renames.Num());
 	}
+	RedirectorFolders = NumRenamed > 0 ? Folders : TArray<FString>();
+
+	Rescan();
 	return FReply::Handled();
 }
 
-void SAssetDoctorPanel::OnRowDoubleClicked(FItemPtr Item)
+FReply SAssetDoctorPanel::OnApplyBulk()
 {
-	if (Item.IsValid() && GEditor)
+	int32 NumChanged = 0;
+	for (const FItemPtr& Item : Items)
 	{
-		TArray<FAssetData> Assets = { Item->Issue.Asset };
+		if (Item->bChecked && Item->Issue.CanAutoFix())
+		{
+			const FString Replaced = Item->NewName.Replace(*FindText, *ReplaceText, ESearchCase::CaseSensitive);
+			if (!Replaced.IsEmpty() && Replaced != Item->NewName)
+			{
+				Item->NewName = Replaced;
+				++NumChanged;
+			}
+		}
+	}
+	RevalidateNames();
+	BannerText = FText::Format(Tr(TEXT("{0} new names changed. Nothing is renamed until you click Fix."), TEXT("改了 {0} 个新名字。点“修复”之前不会真的改名。")), NumChanged);
+	RedirectorFolders.Reset();
+	return FReply::Handled();
+}
+
+FReply SAssetDoctorPanel::OnResetNames()
+{
+	for (const FItemPtr& Item : Items)
+	{
+		Item->NewName = Item->Issue.SuggestedName;
+	}
+	RevalidateNames();
+	return FReply::Handled();
+}
+
+FReply SAssetDoctorPanel::OnFixRedirectors()
+{
+	const int32 NumRedirectors = FAssetDoctorScanner::FixUpRedirectors(RedirectorFolders);
+	BannerText = FText::Format(Tr(TEXT("{0} redirectors fixed up."), TEXT("已处理 {0} 个重定向器。")), NumRedirectors);
+	RedirectorFolders.Reset();
+	return FReply::Handled();
+}
+
+FReply SAssetDoctorPanel::OnExport()
+{
+	const FString FilePath = FAssetDoctorScanner::ExportHtml(Report, GetScopeLabel());
+	if (FilePath.IsEmpty())
+	{
+		BannerText = Tr(TEXT("Could not write the report file."), TEXT("报告文件写入失败。"));
+	}
+	else
+	{
+		BannerText = FText::Format(Tr(TEXT("Report saved: {0}"), TEXT("报告已保存：{0}")), FText::FromString(FilePath));
+		FPlatformProcess::LaunchFileInDefaultExternalApplication(*FilePath);
+	}
+	RedirectorFolders.Reset();
+	return FReply::Handled();
+}
+
+FReply SAssetDoctorPanel::OnOpenSettings()
+{
+	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
+	FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
+	return FReply::Handled();
+}
+
+void SAssetDoctorPanel::Locate(const FAssetDoctorItem& Item) const
+{
+	if (Item.Issue.IsFolderIssue())
+	{
+		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get().SyncBrowserToFolders({ Item.Issue.FolderPath });
+	}
+	else if (GEditor)
+	{
+		TArray<FAssetData> Assets = { Item.Issue.Asset };
 		GEditor->SyncBrowserToObjects(Assets);
 	}
 }
 
-#undef LOCTEXT_NAMESPACE
+void SAssetDoctorPanel::IgnoreItem(FItemPtr Item)
+{
+	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
+	if (Item->Issue.IsFolderIssue())
+	{
+		FDirectoryPath Folder;
+		Folder.Path = Item->Issue.FolderPath;
+		Settings->ExcludedFolders.Add(Folder);
+	}
+	else
+	{
+		Settings->IgnoredAssets.AddUnique(Item->Issue.Asset.PackageName.ToString());
+	}
+	Settings->TryUpdateDefaultConfigFile();
+	Rescan();
+}
+
+void SAssetDoctorPanel::SetGroupChecked(FNodePtr Node, bool bChecked)
+{
+	for (const FNodePtr& Child : Node->Children)
+	{
+		if (Child->Item->CanFix())
+		{
+			Child->Item->bChecked = bChecked;
+		}
+	}
+}
+
+ECheckBoxState SAssetDoctorPanel::GetGroupCheckState(FNodePtr Node) const
+{
+	int32 NumFixable = 0;
+	int32 NumChecked = 0;
+	for (const FNodePtr& Child : Node->Children)
+	{
+		NumFixable += Child->Item->CanFix() ? 1 : 0;
+		NumChecked += Child->Item->WillFix() ? 1 : 0;
+	}
+	return NumChecked == 0 ? ECheckBoxState::Unchecked : NumChecked == NumFixable ? ECheckBoxState::Checked : ECheckBoxState::Undetermined;
+}

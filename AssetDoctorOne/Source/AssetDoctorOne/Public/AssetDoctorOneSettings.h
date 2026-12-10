@@ -51,28 +51,72 @@ public:
 
 	virtual FName GetCategoryName() const override { return FName(TEXT("Plugins")); }
 
+	// ---------- Naming ----------
+
 	/**
-	 * Naming rules. Several rules for the same class are alternatives: a name passing any of them is fine,
-	 * the first one is used for the suggested name. A rule with empty prefix and suffix exempts the class.
+	 * Several rules for the same class are alternatives: a name passing any of them is fine,
+	 * the first one is used for the suggested name. A rule with empty prefix and suffix requires no affix.
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (TitleProperty = "Prefix"))
+	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "命名规则 | Naming Rules", TitleProperty = "Prefix"))
 	TArray<FAssetDoctorNamingRule> NamingRules;
 
-	/** Prefixes from older conventions. They are never required, only swapped out when a name gets fixed (S_Rock -> SM_Rock). */
-	UPROPERTY(config, EditAnywhere, Category = "Naming")
+	/** Prefixes from older conventions. Never required, only swapped out when a name gets fixed (S_Rock -> SM_Rock). */
+	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "旧前缀 | Legacy Prefixes"))
 	TArray<FString> LegacyPrefixes;
 
 	/** Every "_"-separated word after the prefix must start with a capital letter (SM_rock_mossy -> SM_Rock_Mossy). Never lowercases anything. */
-	UPROPERTY(config, EditAnywhere, Category = "Naming")
+	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "单词首字母大写 | Enforce Pascal Case"))
 	bool bEnforcePascalCase = true;
 
 	/** Hyphens, plus signs, spaces and doubled underscores are replaced by a single underscore (SM_Rock--01 -> SM_Rock_01). */
-	UPROPERTY(config, EditAnywhere, Category = "Naming")
+	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "统一分隔符 | Clean Separators"))
 	bool bCleanSeparators = true;
 
+	// ---------- Folders and location ----------
+
+	/** Folder names may only use A-Z, a-z, 0-9 and "_". Spaces and non-English characters cause trouble in packaging and source control. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "检查文件夹非法字符 | Check Folder Characters"))
+	bool bCheckFolderCharacters = true;
+
+	/** Folder names must not start with a lowercase letter. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "文件夹首字母大写 | Folder Pascal Case"))
+	bool bCheckFolderPascalCase = true;
+
+	/** Folder names the project does not want, matched as whole names in any letter case. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "禁用的文件夹名 | Disallowed Folder Names"))
+	TArray<FString> DisallowedFolderNames;
+
+	/** Longest allowed asset path ("/Game/Folder/Asset"). 0 turns the check off. Long paths hit the Windows 260 character limit when cooking. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "路径最大长度 | Max Path Length", ClampMin = "0"))
+	int32 MaxPathLength = 140;
+
+	/** Assets must sit inside a folder, not directly in the content root. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "禁止资产放在根目录 | No Top Level Assets"))
+	bool bNoTopLevelAssets = true;
+
+	/** Levels must sit under a folder with this name. Empty turns the check off. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "关卡文件夹名 | Maps Folder Name"))
+	FString MapsFolderName = TEXT("Maps");
+
+	// ---------- Textures ----------
+
+	/** Texture sizes must be powers of two, otherwise they get no mipmaps and cannot stream. */
+	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "检查 2 的幂 | Check Power Of Two"))
+	bool bCheckTexturePowerOfTwo = true;
+
+	/** Largest allowed texture width or height. 0 turns the check off. */
+	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "贴图最大尺寸 | Max Texture Size", ClampMin = "0"))
+	int32 MaxTextureSize = 8192;
+
+	// ---------- Scan ----------
+
 	/** Content folders that are never checked, e.g. /Game/Developers or third-party packs. */
-	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (ContentDir, LongPackageName))
+	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "排除的文件夹 | Excluded Folders", ContentDir, LongPackageName))
 	TArray<FDirectoryPath> ExcludedFolders;
+
+	/** Assets that are never checked, as package names ("/Game/Env/Rock"). Filled by "Ignore" in the Asset Doctor panel. */
+	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "忽略的资产 | Ignored Assets"))
+	TArray<FString> IgnoredAssets;
 
 	/** The built-in table: Epic's recommended conventions first, the Gamemakin (Allar) style guide where Epic is silent. */
 	static TArray<FAssetDoctorNamingRule> MakeDefaultRules();

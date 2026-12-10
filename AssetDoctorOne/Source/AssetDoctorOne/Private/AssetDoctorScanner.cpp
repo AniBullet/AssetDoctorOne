@@ -1,0 +1,558 @@
+// Copyright Bullet.S. MIT License.
+
+#include "AssetDoctorScanner.h"
+
+#include "AssetDoctorOneSettings.h"
+#include "AssetDoctorText.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
+#include "Core/NameSolver.h"
+#include "Core/PathRules.h"
+#include "Core/TextureRules.h"
+#include "Engine/Blueprint.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "IAssetTools.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
+#include "UObject/ObjectRedirector.h"
+
+using AssetDoctor::Tr;
+
+namespace
+{
+	using FCoreString = std::basic_string<TCHAR>;
+	using FCoreRule = AssetDoctor::TRule<TCHAR>;
+	using FClassChain = std::vector<FCoreString>;
+	using FChainRef = TSharedRef<const FClassChain>;
+
+	const FTopLevelAssetPath Texture2DClass(TEXT("/Script/Engine"), TEXT("Texture2D"));
+	const FTopLevelAssetPath WorldClass(TEXT("/Script/Engine"), TEXT("World"));
+	const FName DimensionsTag(TEXT("Dimensions"));
+
+	FCoreString ToCore(const FString& In)
+	{
+		return FCoreString(*In, In.Len());
+	}
+
+	FString FromCore(const FCoreString& In)
+	{
+		return FString(In.c_str());
+	}
+
+	void AddAffix(std::vector<FCoreString>& Affixes, const FString& Affix)
+	{
+		if (!Affix.IsEmpty())
+		{
+			Affixes.push_back(ToCore(Affix));
+		}
+	}
+
+	IAssetRegistry& GetRegistry()
+	{
+		return FAssetRegistryModule::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	}
+
+	/** Class first, then ancestors. Uses the Asset Registry so unloaded Blueprint classes resolve too. */
+	FChainRef GetClassChain(IAssetRegistry& Registry, const FTopLevelAssetPath& ClassPath, TMap<FTopLevelAssetPath, FChainRef>& Cache)
+	{
+		if (const FChainRef* Cached = Cache.Find(ClassPath))
+		{
+			return *Cached;
+		}
+
+		FClassChain Chain;
+		if (!ClassPath.IsNull())
+		{
+			Chain.push_back(ToCore(ClassPath.ToString()));
+
+			TArray<FTopLevelAssetPath> Ancestors;
+			Registry.GetAncestorClassNames(ClassPath, Ancestors);
+			for (const FTopLevelAssetPath& Ancestor : Ancestors)
+			{
+				Chain.push_back(ToCore(Ancestor.ToString()));
+			}
+
+			if (Ancestors.Num() == 0)
+			{
+				if (const UClass* Class = FindObject<UClass>(nullptr, *ClassPath.ToString()))
+				{
+					for (Class = Class->GetSuperClass(); Class; Class = Class->GetSuperClass())
+					{
+						Chain.push_back(ToCore(Class->GetPathName()));
+					}
+				}
+			}
+		}
+		return Cache.Add(ClassPath, MakeShared<const FClassChain>(MoveTemp(Chain)));
+	}
+
+	bool IsInFolder(const FString& PackagePath, const FString& Folder)
+	{
+		return PackagePath.Equals(Folder, ESearchCase::IgnoreCase) || PackagePath.StartsWith(Folder + TEXT("/"), ESearchCase::IgnoreCase);
+	}
+
+	TArray<FString> GetExcludedFolders(const UAssetDoctorOneSettings& Settings)
+	{
+		TArray<FString> Excluded;
+		for (const FDirectoryPath& Folder : Settings.ExcludedFolders)
+		{
+			FString Path = Folder.Path;
+			while (Path.RemoveFromEnd(TEXT("/"))) {}
+			if (!Path.IsEmpty())
+			{
+				Excluded.Add(MoveTemp(Path));
+			}
+		}
+		return Excluded;
+	}
+
+	bool IsSkipped(const FAssetData& Asset, const TArray<FString>& ExcludedFolders, const TSet<FString>& IgnoredAssets)
+	{
+		// IsUAsset is false for external actors/objects and for secondary objects inside a package.
+		if (!Asset.IsUAsset() || Asset.IsRedirector() || IgnoredAssets.Contains(Asset.PackageName.ToString()))
+		{
+			return true;
+		}
+		const FString PackagePath = Asset.PackagePath.ToString();
+		return ExcludedFolders.ContainsByPredicate([&PackagePath](const FString& Folder) { return IsInFolder(PackagePath, Folder); });
+	}
+
+	FName FolderRuleId(AssetDoctor::EFolderIssue Issue)
+	{
+		switch (Issue)
+		{
+		case AssetDoctor::EFolderIssue::IllegalCharacters: return AssetDoctorRules::FolderCharacters;
+		case AssetDoctor::EFolderIssue::NotPascalCase: return AssetDoctorRules::FolderCasing;
+		default: return AssetDoctorRules::FolderDisallowed;
+		}
+	}
+
+	FString EscapeHtml(const FString& In)
+	{
+		return In.Replace(TEXT("&"), TEXT("&amp;")).Replace(TEXT("<"), TEXT("&lt;")).Replace(TEXT(">"), TEXT("&gt;")).Replace(TEXT("\""), TEXT("&quot;"));
+	}
+}
+
+TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
+{
+	TArray<FAssetDoctorRuleInfo> Rules;
+	auto Add = [&Rules](FName Id, EAssetDoctorSeverity Severity, bool bAutoFix, FText Title, FText Why)
+	{
+		FAssetDoctorRuleInfo& Rule = Rules.AddDefaulted_GetRef();
+		Rule.Id = Id;
+		Rule.Severity = Severity;
+		Rule.bAutoFix = bAutoFix;
+		Rule.Title = MoveTemp(Title);
+		Rule.Why = MoveTemp(Why);
+	};
+
+	Add(AssetDoctorRules::NameAffix, EAssetDoctorSeverity::Warning, true,
+		Tr(TEXT("Naming · Type prefix / suffix"), TEXT("命名 · 类型前缀 / 后缀")),
+		Tr(TEXT("Names start with a type prefix so search and filters can be trusted: SM_ meshes, T_ textures, BP_ Blueprints..."),
+			TEXT("名字以类型前缀开头，搜索和筛选才靠得住：SM_ 网格、T_ 贴图、BP_ 蓝图…")));
+	Add(AssetDoctorRules::NameSeparators, EAssetDoctorSeverity::Warning, true,
+		Tr(TEXT("Naming · Separators"), TEXT("命名 · 分隔符")),
+		Tr(TEXT("Words are separated by a single underscore. Hyphens, spaces and doubled underscores become one \"_\"."),
+			TEXT("只用下划线分隔，连字符、空格、连续下划线统一成一个 _。")));
+	Add(AssetDoctorRules::NameCasing, EAssetDoctorSeverity::Warning, true,
+		Tr(TEXT("Naming · Capitalized words"), TEXT("命名 · 单词首字母大写")),
+		Tr(TEXT("Every word between underscores starts with a capital letter, so the whole team writes names the same way."),
+			TEXT("每个下划线分隔的单词以大写开头，全队写法一致。")));
+	Add(AssetDoctorRules::FolderCharacters, EAssetDoctorSeverity::Error, false,
+		Tr(TEXT("Folder · Illegal characters"), TEXT("文件夹 · 非法字符")),
+		Tr(TEXT("Folder names use letters, digits and underscores only. Spaces and non-English characters cause trouble in packaging, source control and command lines."),
+			TEXT("文件夹名只用字母、数字、下划线。空格和中文会在打包、版本控制、命令行里出问题。")));
+	Add(AssetDoctorRules::FolderCasing, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Folder · Capitalized name"), TEXT("文件夹 · 首字母大写")),
+		Tr(TEXT("Folder names start with a capital letter or a digit."), TEXT("文件夹名以大写字母或数字开头。")));
+	Add(AssetDoctorRules::FolderDisallowed, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Folder · Disallowed name"), TEXT("文件夹 · 禁用的名字")),
+		Tr(TEXT("This folder name is on the project's disallowed list. Everything is an asset, so a folder called \"Assets\" says nothing."),
+			TEXT("这个文件夹名在项目的禁用列表里。所有东西都是资产，叫 Assets 的文件夹等于没分类。")));
+	Add(AssetDoctorRules::PathTooLong, EAssetDoctorSeverity::Error, false,
+		Tr(TEXT("Location · Path too long"), TEXT("位置 · 路径过长")),
+		Tr(TEXT("Long asset paths hit the Windows 260 character limit and make cooking fail."),
+			TEXT("资产路径过长，Windows 上容易触发 260 字符限制导致打包失败。")));
+	Add(AssetDoctorRules::TopLevelAsset, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Location · Asset in the content root"), TEXT("位置 · 资产在内容根目录")),
+		Tr(TEXT("Assets belong in a top-level folder. A clean root makes migrating and merging content easier."),
+			TEXT("资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。")));
+	Add(AssetDoctorRules::MapOutsideMaps, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Location · Level outside the maps folder"), TEXT("位置 · 关卡不在关卡文件夹")),
+		Tr(TEXT("Levels live under one maps folder so they are easy to find and to list for cooking."),
+			TEXT("关卡统一放在关卡文件夹下，好找，也方便配置打包列表。")));
+	Add(AssetDoctorRules::TextureNotPowerOfTwo, EAssetDoctorSeverity::Info, false,
+		Tr(TEXT("Texture · Size is not a power of two"), TEXT("贴图 · 尺寸不是 2 的幂")),
+		Tr(TEXT("Textures that are not a power of two get no mipmaps and cannot stream. UI textures are the usual exception."),
+			TEXT("非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图通常例外。")));
+	Add(AssetDoctorRules::TextureTooBig, EAssetDoctorSeverity::Warning, false,
+		Tr(TEXT("Texture · Too large"), TEXT("贴图 · 尺寸过大")),
+		Tr(TEXT("Oversized textures cost memory and disk space on every platform."), TEXT("超大贴图在所有平台上都占内存和包体。")));
+	return Rules;
+}
+
+void FAssetDoctorScanner::GatherAssets(const TArray<FString>& Folders, TArray<FAssetData>& OutAssets)
+{
+	if (Folders.Num() == 0)
+	{
+		return;
+	}
+
+	FARFilter Filter;
+	Filter.bRecursivePaths = true;
+	for (const FString& Folder : Folders)
+	{
+		Filter.PackagePaths.Add(FName(*Folder));
+	}
+
+	TArray<FAssetData> Found;
+	GetRegistry().GetAssets(Filter, Found);
+
+	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
+	const TArray<FString> Excluded = GetExcludedFolders(*Settings);
+	const TSet<FString> Ignored(Settings->IgnoredAssets);
+
+	for (FAssetData& Asset : Found)
+	{
+		if (!IsSkipped(Asset, Excluded, Ignored))
+		{
+			OutAssets.Add(MoveTemp(Asset));
+		}
+	}
+}
+
+FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets)
+{
+	const double StartTime = FPlatformTime::Seconds();
+	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
+	IAssetRegistry& Registry = GetRegistry();
+
+	// Naming setup
+	std::vector<FCoreRule> NameRules;
+	std::vector<FCoreString> KnownPrefixes;
+	std::vector<FCoreString> KnownSuffixes;
+	for (const FAssetDoctorNamingRule& Rule : Settings->NamingRules)
+	{
+		if (Rule.AssetClass.IsNull())
+		{
+			continue;
+		}
+		NameRules.push_back({ ToCore(Rule.AssetClass.ToString()), ToCore(Rule.ParentClass.ToString()), ToCore(Rule.Prefix), ToCore(Rule.Suffix) });
+		AddAffix(KnownPrefixes, Rule.Prefix);
+		AddAffix(KnownSuffixes, Rule.Suffix);
+	}
+	for (const FString& Prefix : Settings->LegacyPrefixes)
+	{
+		AddAffix(KnownPrefixes, Prefix);
+	}
+	AssetDoctor::FBodyOptions BodyOptions;
+	BodyOptions.bPascalCase = Settings->bEnforcePascalCase;
+	BodyOptions.bCleanSeparators = Settings->bCleanSeparators;
+
+	// Path setup
+	AssetDoctor::FPathOptions PathOptions;
+	PathOptions.bFolderCharacters = Settings->bCheckFolderCharacters;
+	PathOptions.bFolderPascalCase = Settings->bCheckFolderPascalCase;
+	PathOptions.bNoTopLevelAssets = Settings->bNoTopLevelAssets;
+	PathOptions.bMapsInMapsFolder = !Settings->MapsFolderName.IsEmpty();
+	PathOptions.MaxPathLength = Settings->MaxPathLength > 0 ? std::size_t(Settings->MaxPathLength) : 0;
+	const FCoreString MapsFolder = ToCore(Settings->MapsFolderName);
+	std::vector<FCoreString> DisallowedFolders;
+	for (const FString& Name : Settings->DisallowedFolderNames)
+	{
+		if (!Name.IsEmpty())
+		{
+			DisallowedFolders.push_back(ToCore(Name));
+		}
+	}
+
+	const TArray<FString> Excluded = GetExcludedFolders(*Settings);
+	const TSet<FString> Ignored(Settings->IgnoredAssets);
+
+	FAssetDoctorReport Report;
+	TMap<FTopLevelAssetPath, FChainRef> ChainCache;
+	const FChainRef NoParent = MakeShared<const FClassChain>();
+	TMap<FString, int32> AssetsPerFolder; // folder path -> assets underneath, for "N assets affected"
+	TSet<FString> CheckedFolders;
+	TArray<int32> FolderIssueIndices;
+
+	for (const FAssetData& Asset : Assets)
+	{
+		if (IsSkipped(Asset, Excluded, Ignored))
+		{
+			continue;
+		}
+		++Report.NumAssets;
+		const int32 IssuesBefore = Report.Issues.Num();
+		const FString Name = Asset.AssetName.ToString();
+		const FString PackagePath = Asset.PackagePath.ToString();
+
+		auto AddAssetIssue = [&Report, &Asset, &PackagePath](FName RuleId, FText Detail = FText::GetEmpty()) -> FAssetDoctorIssue&
+		{
+			FAssetDoctorIssue& Issue = Report.Issues.AddDefaulted_GetRef();
+			Issue.RuleId = RuleId;
+			Issue.Asset = Asset;
+			Issue.FolderPath = PackagePath;
+			Issue.Detail = MoveTemp(Detail);
+			return Issue;
+		};
+
+		// ---- Naming ----
+		{
+			const FChainRef AssetChain = GetClassChain(Registry, Asset.AssetClassPath, ChainCache);
+
+			// Blueprint-like assets carry their parent class as a registry tag.
+			FChainRef ParentChain = NoParent;
+			FString ParentExportPath;
+			if (Asset.GetTagValue(FBlueprintTags::ParentClassPath, ParentExportPath) && !ParentExportPath.IsEmpty())
+			{
+				const FString ParentPath = FPackageName::ExportTextPathToObjectPath(ParentExportPath);
+				ParentChain = GetClassChain(Registry, FTopLevelAssetPath(FStringView(ParentPath)), ChainCache);
+			}
+
+			const AssetDoctor::TNameCheck<TCHAR> Check = AssetDoctor::CheckName<TCHAR>(
+				ToCore(Name), NameRules, AssetDoctor::MatchRules<TCHAR>(*AssetChain, *ParentChain, NameRules), KnownPrefixes, KnownSuffixes, BodyOptions);
+			if (!Check.bCompliant)
+			{
+				// One issue per asset, filed under the most important reason; the suggested name fixes all of them at once.
+				const FName RuleId = (Check.Changes & AssetDoctor::NameChange_Affix) ? AssetDoctorRules::NameAffix
+					: (Check.Changes & AssetDoctor::NameChange_Separators) ? AssetDoctorRules::NameSeparators
+					: AssetDoctorRules::NameCasing;
+				AddAssetIssue(RuleId).SuggestedName = FromCore(Check.Suggested);
+			}
+		}
+
+		// ---- Location ----
+		const FCoreString CorePath = ToCore(PackagePath);
+		const bool bIsMap = Asset.AssetClassPath == WorldClass;
+		for (AssetDoctor::ELocationIssue Location : AssetDoctor::CheckLocation<TCHAR>(CorePath, ToCore(Name), bIsMap, PathOptions, MapsFolder))
+		{
+			switch (Location)
+			{
+			case AssetDoctor::ELocationIssue::PathTooLong:
+			{
+				const int32 Length = PackagePath.Len() + 1 + Name.Len();
+				AddAssetIssue(AssetDoctorRules::PathTooLong, FText::Format(
+					Tr(TEXT("{0} characters, {1} over the limit"), TEXT("路径 {0} 字符，超出 {1}")), Length, Length - Settings->MaxPathLength));
+				break;
+			}
+			case AssetDoctor::ELocationIssue::TopLevelAsset:
+				AddAssetIssue(AssetDoctorRules::TopLevelAsset, Tr(TEXT("Move it into a top-level folder"), TEXT("移到一个顶层文件夹里")));
+				break;
+			case AssetDoctor::ELocationIssue::MapOutsideMaps:
+				AddAssetIssue(AssetDoctorRules::MapOutsideMaps, FText::Format(
+					Tr(TEXT("Move it under a folder named {0}"), TEXT("移到名为 {0} 的文件夹下")), FText::FromString(Settings->MapsFolderName)));
+				break;
+			}
+		}
+
+		// ---- Folders: reported once per folder, not once per asset ----
+		for (const AssetDoctor::TFolder<TCHAR>& Folder : AssetDoctor::SplitFolders<TCHAR>(CorePath))
+		{
+			const FString FolderPath = FromCore(Folder.Path);
+			AssetsPerFolder.FindOrAdd(FolderPath)++;
+
+			bool bAlreadyChecked = false;
+			CheckedFolders.Add(FolderPath, &bAlreadyChecked);
+			if (bAlreadyChecked)
+			{
+				continue;
+			}
+			for (AssetDoctor::EFolderIssue FolderIssue : AssetDoctor::CheckFolderName<TCHAR>(Folder.Name, PathOptions, DisallowedFolders))
+			{
+				FolderIssueIndices.Add(Report.Issues.Num());
+				FAssetDoctorIssue& Issue = Report.Issues.AddDefaulted_GetRef();
+				Issue.RuleId = FolderRuleId(FolderIssue);
+				Issue.FolderPath = FolderPath;
+			}
+		}
+
+		// ---- Textures ----
+		if (Asset.AssetClassPath == Texture2DClass && (Settings->bCheckTexturePowerOfTwo || Settings->MaxTextureSize > 0))
+		{
+			FString Dimensions;
+			long Width = 0;
+			long Height = 0;
+			if (Asset.GetTagValue(DimensionsTag, Dimensions) && AssetDoctor::ParseDimensions<TCHAR>(ToCore(Dimensions), Width, Height))
+			{
+				const FText Size = FText::FromString(FString::Printf(TEXT("%d x %d"), int32(Width), int32(Height)));
+				if (Settings->bCheckTexturePowerOfTwo && (!AssetDoctor::IsPowerOfTwo(Width) || !AssetDoctor::IsPowerOfTwo(Height)))
+				{
+					AddAssetIssue(AssetDoctorRules::TextureNotPowerOfTwo, Size);
+				}
+				if (Settings->MaxTextureSize > 0 && (Width > Settings->MaxTextureSize || Height > Settings->MaxTextureSize))
+				{
+					AddAssetIssue(AssetDoctorRules::TextureTooBig, FText::Format(
+						Tr(TEXT("{0}, the limit is {1}"), TEXT("{0}，上限 {1}")), Size, Settings->MaxTextureSize));
+				}
+			}
+		}
+
+		// Folder issues are not counted against the asset that happened to reveal them.
+		for (int32 Index = IssuesBefore; Index < Report.Issues.Num(); ++Index)
+		{
+			if (!Report.Issues[Index].IsFolderIssue())
+			{
+				++Report.NumAssetsWithIssues;
+				break;
+			}
+		}
+	}
+
+	for (int32 Index : FolderIssueIndices)
+	{
+		FAssetDoctorIssue& Issue = Report.Issues[Index];
+		Issue.Detail = FText::Format(Tr(TEXT("{0} assets affected"), TEXT("影响 {0} 个资产")), AssetsPerFolder.FindRef(Issue.FolderPath));
+	}
+
+	Report.Seconds = FPlatformTime::Seconds() - StartTime;
+	return Report;
+}
+
+FText FAssetDoctorScanner::ValidateNewName(const FAssetData& Asset, const FString& NewName)
+{
+	if (NewName.IsEmpty())
+	{
+		return Tr(TEXT("The name is empty"), TEXT("名字为空"));
+	}
+	const FString OldName = Asset.AssetName.ToString();
+	if (NewName.Equals(OldName, ESearchCase::CaseSensitive))
+	{
+		return Tr(TEXT("Same as the current name"), TEXT("和现在的名字一样"));
+	}
+	FText Reason;
+	if (!FName::IsValidXName(NewName, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &Reason))
+	{
+		return Reason.IsEmpty() ? Tr(TEXT("The name contains characters that are not allowed"), TEXT("名字里有不允许的字符")) : Reason;
+	}
+	// A change of letter case only (sm_Rock -> SM_Rock) finds the asset itself, which is not a clash.
+	if (!NewName.Equals(OldName, ESearchCase::IgnoreCase))
+	{
+		const FString Target = Asset.PackagePath.ToString() / NewName + TEXT(".") + NewName;
+		if (GetRegistry().GetAssetByObjectPath(FSoftObjectPath(Target)).IsValid())
+		{
+			return Tr(TEXT("Another asset in this folder already has this name"), TEXT("这个文件夹里已经有同名资产"));
+		}
+	}
+	return FText::GetEmpty();
+}
+
+int32 FAssetDoctorScanner::RenameAssets(const TArray<FAssetDoctorRename>& Renames)
+{
+	TArray<FAssetRenameData> RenameData;
+	{
+		FScopedSlowTask SlowTask(Renames.Num(), Tr(TEXT("Loading assets to rename..."), TEXT("正在加载要重命名的资产…")));
+		SlowTask.MakeDialog();
+		for (const FAssetDoctorRename& Rename : Renames)
+		{
+			SlowTask.EnterProgressFrame();
+			if (UObject* Object = Rename.Asset.GetAsset())
+			{
+				RenameData.Emplace(Object, Rename.Asset.PackagePath.ToString(), Rename.NewName);
+			}
+		}
+	}
+	if (RenameData.Num() == 0)
+	{
+		return 0;
+	}
+
+	// One batch: the editor handles source control checkout, redirectors and reference fix-up, and reports failures itself.
+	FAssetToolsModule::GetModule().Get().RenameAssets(RenameData);
+
+	int32 NumRenamed = 0;
+	IAssetRegistry& Registry = GetRegistry();
+	for (const FAssetDoctorRename& Rename : Renames)
+	{
+		const FString Target = Rename.Asset.PackagePath.ToString() / Rename.NewName + TEXT(".") + Rename.NewName;
+		const FAssetData Renamed = Registry.GetAssetByObjectPath(FSoftObjectPath(Target));
+		// Compare case-sensitively: for a case-only rename the old entry answers to the new path as well.
+		NumRenamed += Renamed.IsValid() && !Renamed.IsRedirector() && Renamed.AssetName.ToString().Equals(Rename.NewName, ESearchCase::CaseSensitive) ? 1 : 0;
+	}
+	return NumRenamed;
+}
+
+int32 FAssetDoctorScanner::FixUpRedirectors(const TArray<FString>& Folders)
+{
+	if (Folders.Num() == 0)
+	{
+		return 0;
+	}
+
+	FARFilter Filter;
+	Filter.bRecursivePaths = true;
+	Filter.ClassPaths.Add(UObjectRedirector::StaticClass()->GetClassPathName());
+	for (const FString& Folder : Folders)
+	{
+		Filter.PackagePaths.Add(FName(*Folder));
+	}
+	TArray<FAssetData> Found;
+	GetRegistry().GetAssets(Filter, Found);
+
+	TArray<UObjectRedirector*> Redirectors;
+	for (const FAssetData& Asset : Found)
+	{
+		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Asset.GetAsset()))
+		{
+			Redirectors.Add(Redirector);
+		}
+	}
+	if (Redirectors.Num() > 0)
+	{
+		FAssetToolsModule::GetModule().Get().FixupReferencers(Redirectors);
+	}
+	return Redirectors.Num();
+}
+
+FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const FString& ScopeLabel)
+{
+	const TArray<FAssetDoctorRuleInfo> Rules = GetRules();
+
+	FString Html;
+	Html += TEXT("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Asset Doctor Report</title><style>")
+		TEXT("body{font:14px/1.5 Segoe UI,Arial,sans-serif;margin:32px;color:#222}h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 4px}")
+		TEXT("p{color:#666;margin:4px 0 8px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left;font-size:13px}")
+		TEXT("th{background:#f3f3f3}.fix{color:#0a7a2f}.dim{color:#888}</style></head><body>");
+	Html += FString::Printf(TEXT("<h1>Asset Doctor Report</h1><p>%s &middot; %s</p><p>%s</p>"),
+		*EscapeHtml(ScopeLabel),
+		*FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M")),
+		*EscapeHtml(FText::Format(
+			Tr(TEXT("{0} assets checked, {1} issues, {2}% healthy"), TEXT("已检查 {0} 个资产，{1} 个问题，健康度 {2}%")),
+			Report.NumAssets, Report.Issues.Num(), FMath::FloorToInt(Report.GetHealth() * 100.f)).ToString()));
+
+	for (const FAssetDoctorRuleInfo& Rule : Rules)
+	{
+		const TArray<FAssetDoctorIssue> Issues = Report.Issues.FilterByPredicate([&Rule](const FAssetDoctorIssue& Issue) { return Issue.RuleId == Rule.Id; });
+		if (Issues.Num() == 0)
+		{
+			continue;
+		}
+		Html += FString::Printf(TEXT("<h2>%s (%d)</h2><p>%s</p><table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"),
+			*EscapeHtml(Rule.Title.ToString()), Issues.Num(), *EscapeHtml(Rule.Why.ToString()),
+			*Tr(TEXT("Name"), TEXT("名字")).ToString(), *Tr(TEXT("Suggestion / detail"), TEXT("建议 / 详情")).ToString(),
+			*Tr(TEXT("Type"), TEXT("类型")).ToString(), *Tr(TEXT("Folder"), TEXT("文件夹")).ToString());
+		for (const FAssetDoctorIssue& Issue : Issues)
+		{
+			const FString Name = Issue.IsFolderIssue() ? FPaths::GetCleanFilename(Issue.FolderPath) : Issue.Asset.AssetName.ToString();
+			const FString Type = Issue.IsFolderIssue() ? Tr(TEXT("Folder"), TEXT("文件夹")).ToString() : Issue.Asset.AssetClassPath.GetAssetName().ToString();
+			const FString Suggestion = Issue.CanAutoFix()
+				? FString::Printf(TEXT("<span class=\"fix\">%s</span>"), *EscapeHtml(Issue.SuggestedName))
+				: EscapeHtml(Issue.Detail.ToString());
+			Html += FString::Printf(TEXT("<tr><td>%s</td><td>%s</td><td>%s</td><td class=\"dim\">%s</td></tr>"),
+				*EscapeHtml(Name), *Suggestion, *EscapeHtml(Type), *EscapeHtml(Issue.FolderPath));
+		}
+		Html += TEXT("</table>");
+	}
+	Html += TEXT("</body></html>");
+
+	const FString Directory = FPaths::ProjectSavedDir() / TEXT("AssetDoctorOne");
+	IFileManager::Get().MakeDirectory(*Directory, true);
+	const FString FilePath = FPaths::ConvertRelativePathToFull(Directory / FString::Printf(TEXT("Report_%s.html"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));
+	return FFileHelper::SaveStringToFile(Html, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8) ? FilePath : FString();
+}

@@ -22,6 +22,7 @@ public class AssetDoctorOne : ModuleRules
 			"AssetTools",
 			"ContentBrowser",
 			"InputCore",
+			"Settings",
 			"Slate",
 			"SlateCore",
 			"ToolMenus",

@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1",
 	"FriendlyName": "AssetDoctorOne",
-	"Description": "资产命名规范检查与一键修复 (Asset naming convention checker with one-click batch fix.)",
+	"Description": "资产规范体检与一键修复：命名、文件夹、路径、贴图尺寸 (Asset convention checker with one-click naming fix: names, folders, paths, texture sizes.)",
 	"Category": "Editor",
 	"CreatedBy": "Bullet.S",
 	"CreatedByURL": "https://x.com/aniBulletCom",

@@ -1,5 +1,6 @@
 // Copyright Bullet.S. MIT License.
 
+#include "AssetDoctorText.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Framework/Docking/TabManager.h"
 #include "Modules/ModuleManager.h"
@@ -9,7 +10,7 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
-#define LOCTEXT_NAMESPACE "AssetDoctorOne"
+using AssetDoctor::Tr;
 
 class FAssetDoctorOneModule : public IModuleInterface
 {
@@ -17,8 +18,8 @@ public:
 	virtual void StartupModule() override
 	{
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateStatic(&FAssetDoctorOneModule::SpawnTab))
-			.SetDisplayName(LOCTEXT("TabTitle", "Asset Doctor"))
-			.SetTooltipText(LOCTEXT("TabTooltip", "Check asset names against the project's naming convention and fix them in one go."))
+			.SetDisplayName(INVTEXT("Asset Doctor"))
+			.SetTooltipText(Tr(TEXT("Check assets against the project's conventions and fix naming in one go."), TEXT("按项目规范给资产体检，命名问题一键修复。")))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
 
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAssetDoctorOneModule::RegisterMenus));
@@ -60,13 +61,13 @@ private:
 	void RegisterMenus()
 	{
 		FToolMenuOwnerScoped OwnerScoped(this);
-		const FText Label = LOCTEXT("CheckNaming", "Check Naming (Asset Doctor)");
+		const FText Label = Tr(TEXT("Check with Asset Doctor"), TEXT("用 Asset Doctor 检查"));
 
 		UToolMenu* FolderMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.FolderContextMenu");
 		FolderMenu->FindOrAddSection("PathViewFolderOptions").AddMenuEntry(
 			"AssetDoctorCheckFolder",
 			Label,
-			LOCTEXT("CheckFolderTip", "Check the names of all assets in the selected folders, including subfolders."),
+			Tr(TEXT("Check every asset in the selected folders, including subfolders."), TEXT("检查选中文件夹（含子文件夹）里的所有资产。")),
 			FSlateIcon(),
 			MakeAction(FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& Context)
 			{
@@ -80,7 +81,7 @@ private:
 		AssetMenu->FindOrAddSection("CommonAssetActions").AddMenuEntry(
 			"AssetDoctorCheckAssets",
 			Label,
-			LOCTEXT("CheckAssetsTip", "Check the names of the selected assets."),
+			Tr(TEXT("Check the selected assets."), TEXT("检查选中的资产。")),
 			FSlateIcon(),
 			MakeAction(FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& Context)
 			{
@@ -93,7 +94,5 @@ private:
 };
 
 const FName FAssetDoctorOneModule::TabId("AssetDoctorOne");
-
-#undef LOCTEXT_NAMESPACE
 
 IMPLEMENT_MODULE(FAssetDoctorOneModule, AssetDoctorOne)

@@ -3,17 +3,50 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "AssetDoctorNaming.h"
+#include "AssetDoctorTypes.h"
+#include "Input/Reply.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STreeView.h"
 
-struct FAssetDoctorIssueItem
+/** One issue as shown in the list, plus what the user decided about it. */
+struct FAssetDoctorItem
 {
-	FAssetDoctorNameIssue Issue;
-	bool bChecked = true;
+	FAssetDoctorIssue Issue;
+	/** The name the asset will get. Starts as the suggestion, editable in the row. */
+	FString NewName;
+	bool bChecked = false;
+	/** Why NewName cannot be used. Empty = fine. */
+	FText Problem;
+
+	bool CanFix() const { return Issue.CanAutoFix() && Problem.IsEmpty(); }
+	bool WillFix() const { return bChecked && CanFix(); }
 };
 
-/** The Asset Doctor tab: scan result list with "current name -> suggested name" and batch fix. */
+/** Tree node: a group header or one issue under it. */
+struct FAssetDoctorNode
+{
+	FString GroupKey;
+	FText Title;
+	FText Why;
+	TOptional<bool> AutoFix; // set when the group is a rule
+	TArray<TSharedPtr<FAssetDoctorNode>> Children;
+	TSharedPtr<FAssetDoctorItem> Item; // null for group headers
+
+	bool IsGroup() const { return !Item.IsValid(); }
+};
+
+enum class EAssetDoctorGroupBy : uint8
+{
+	Rule,
+	Folder,
+	Type,
+};
+
+/**
+ * The Asset Doctor tab. Scan -> issues grouped by rule with "old name -> new name" previews -> fix what is checked.
+ * Design and reasoning: docs/design/ui-v2.html
+ */
 class SAssetDoctorPanel : public SCompoundWidget
 {
 public:
@@ -26,25 +59,67 @@ public:
 	void Scan(const TArray<FString>& InFolders, const TArray<FAssetData>& InAssets);
 
 private:
-	using FItemPtr = TSharedPtr<FAssetDoctorIssueItem>;
+	using FNodePtr = TSharedPtr<FAssetDoctorNode>;
+	using FItemPtr = TSharedPtr<FAssetDoctorItem>;
 
-	TSharedRef<ITableRow> MakeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Owner);
-	void RefreshVisibleItems();
-	void SetAllChecked(bool bChecked);
-	int32 NumChecked() const;
-	FText GetSummary() const;
-	FReply OnScanProject();
-	FReply OnRescan();
-	FReply OnFixChecked();
-	void OnRowDoubleClicked(FItemPtr Item);
+	// Building
+	TSharedRef<SWidget> MakeTopBar();
+	TSharedRef<SWidget> MakeHealthBar();
+	TSharedRef<SWidget> MakeFilterBar();
+	TSharedRef<SWidget> MakeBulkBar();
+	TSharedRef<SWidget> MakeBanner();
+	TSharedRef<SWidget> MakeFooter();
+	TSharedRef<SWidget> MakeSeverityToggle(EAssetDoctorSeverity Severity, const FText& Label, const FLinearColor& Color);
+	TSharedRef<SWidget> MakeScanMenu();
+	TSharedRef<ITableRow> MakeRow(FNodePtr Node, const TSharedRef<STableViewBase>& Owner);
+	TSharedRef<SWidget> MakeGroupRow(FNodePtr Node);
+	TSharedRef<SWidget> MakeItemRow(FNodePtr Node);
+	TSharedPtr<SWidget> MakeContextMenu();
 
+	// State
+	void Rescan();
+	void RevalidateNames();
+	void RebuildTree();
+	bool PassesFilter(const FAssetDoctorItem& Item) const;
+	const FAssetDoctorRuleInfo* FindRule(FName RuleId) const;
+	int32 CountSeverity(EAssetDoctorSeverity Severity) const;
+	int32 NumToFix() const;
+	FString GetScopeLabel() const;
+
+	// Actions
+	void ScanProject();
+	void ScanContentBrowserSelection();
+	FReply OnFix();
+	FReply OnApplyBulk();
+	FReply OnResetNames();
+	FReply OnFixRedirectors();
+	FReply OnExport();
+	FReply OnOpenSettings();
+	void Locate(const FAssetDoctorItem& Item) const;
+	void IgnoreItem(FItemPtr Item);
+	void SetGroupChecked(FNodePtr Node, bool bChecked);
+	ECheckBoxState GetGroupCheckState(FNodePtr Node) const;
+
+	// Scope
 	TArray<FString> ScopeFolders;
 	TArray<FAssetData> ScopeAssets;
 	bool bHasScanned = false;
-	int32 NumScanned = 0;
 
-	TArray<FItemPtr> AllItems;
-	TArray<FItemPtr> VisibleItems;
-	FString FilterText;
-	TSharedPtr<SListView<FItemPtr>> ListView;
+	// Result
+	FAssetDoctorReport Report;
+	TArray<FAssetDoctorRuleInfo> Rules;
+	TArray<FItemPtr> Items;
+	TArray<FNodePtr> RootNodes;
+	TSet<FString> CollapsedGroups;
+
+	// View
+	EAssetDoctorGroupBy GroupBy = EAssetDoctorGroupBy::Rule;
+	TOptional<EAssetDoctorSeverity> SeverityFilter;
+	FString SearchText;
+	FString FindText;
+	FString ReplaceText;
+	FText BannerText;
+	TArray<FString> RedirectorFolders;
+
+	TSharedPtr<STreeView<FNodePtr>> TreeView;
 };

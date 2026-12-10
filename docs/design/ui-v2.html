@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AssetDoctorOne 界面与交互设计 v2（可点原型）</title>
+<style>
+  :root { --bg:#151515; --panel:#242424; --panel2:#2f2f2f; --row:#1f1f1f; --line:#3a3a3a; --text:#d6d6d6; --dim:#8c8c8c; --blue:#0070e0; --green:#5fd97a; --orange:#ff9a4d; --red:#ff5f5f; --info:#6fb3ff; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; padding:24px 16px 64px; background:var(--bg); color:var(--text); font:14px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  main { max-width:1040px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:36px 0 8px; }
+  p.note { color:var(--dim); margin:0 0 14px; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .win { background:var(--panel); border:1px solid var(--line); border-radius:6px; overflow:hidden; box-shadow:0 8px 24px rgba(0,0,0,.4); }
+  .tab { background:#1b1b1b; padding:6px 12px 0; font-size:12px; border-bottom:1px solid var(--line); }
+  .tab em { font-style:normal; display:inline-block; background:var(--panel); padding:5px 12px; border-radius:4px 4px 0 0; border-top:2px solid var(--blue); }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; padding:10px; align-items:center; }
+  .btn { background:var(--panel2); border:1px solid #4a4a4a; border-radius:4px; padding:4px 12px; white-space:nowrap; }
+  .btn:hover { border-color:#777; }
+  .btn.primary { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:600; }
+  .btn.primary:disabled { opacity:.4; cursor:default; }
+  .btn.ghost { background:none; border-color:transparent; color:var(--dim); padding:4px 6px; }
+  .chip { background:#0f0f0f; border:1px solid var(--line); border-radius:12px; padding:2px 10px; font-size:12px; white-space:nowrap; }
+  .grow { flex:1 1 120px; }
+  .health { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); background:#202020; }
+  .ring { width:46px; height:46px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:13px; flex:none; }
+  .ring span { width:36px; height:36px; border-radius:50%; background:#202020; display:grid; place-items:center; }
+  .health .sum b { font-size:15px; } .health .sum div { color:var(--dim); font-size:12px; }
+  .pill { border:1px solid var(--line); border-radius:14px; padding:3px 10px; background:none; font-size:13px; }
+  .pill i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .pill.on { background:var(--panel2); border-color:#888; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .seg button { background:none; border:0; padding:3px 10px; font-size:12px; color:var(--dim); }
+  .seg button.on { background:var(--panel2); color:var(--text); }
+  input[type=text] { font:inherit; color:var(--text); background:#0f0f0f; border:1px solid var(--line); border-radius:4px; padding:3px 8px; min-width:0; }
+  input[type=text]:focus { outline:1px solid var(--blue); }
+  input[type=checkbox] { accent-color:var(--blue); width:15px; height:15px; margin:0; flex:none; }
+  .list { max-height:520px; overflow:auto; background:var(--row); }
+  .group { display:flex; gap:8px; align-items:center; padding:7px 10px; background:var(--panel2); border-top:1px solid var(--line); position:sticky; top:0; z-index:1; }
+  .group .arrow { background:none; border:0; width:16px; padding:0; color:var(--dim); }
+  .group .title { font-weight:600; }
+  .group .why { color:var(--dim); font-size:12px; flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag { font-size:11px; border-radius:3px; padding:1px 6px; white-space:nowrap; }
+  .tag.fix { background:rgba(95,217,122,.15); color:var(--green); }
+  .tag.manual { background:rgba(255,154,77,.15); color:var(--orange); }
+  .sev { width:8px; height:8px; border-radius:50%; flex:none; }
+  .row { display:flex; gap:8px; align-items:center; padding:5px 10px 5px 34px; border-top:1px solid #2a2a2a; min-height:34px; }
+  .row:hover { background:#262626; }
+  .row .names { flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
+  .row .old { color:var(--dim); text-decoration:line-through; text-decoration-color:#666; }
+  .row .arrowto { color:var(--dim); }
+  .row .new { color:var(--green); border-bottom:1px dashed transparent; cursor:text; }
+  .row .new:hover { border-bottom-color:var(--green); }
+  .row .new.conflict { color:var(--orange); }
+  .row .new.edited::after { content:" ✎"; color:var(--dim); font-size:11px; }
+  .row .msg { color:var(--text); }
+  .row .meta { color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:38%; }
+  .row .acts { display:none; gap:2px; }
+  .row:hover .acts { display:flex; }
+  .acts button { background:none; border:0; color:var(--dim); padding:0 4px; font-size:12px; }
+  .acts button:hover { color:#fff; }
+  .foot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px; border-top:1px solid var(--line); }
+  .foot .info { color:var(--dim); flex:1 1 160px; font-size:13px; }
+  .bulk { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 10px; border-top:1px solid var(--line); background:#202020; font-size:13px; }
+  .bulk input { width:120px; flex:1 1 90px; }
+  .banner { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:9px 10px; background:rgba(95,217,122,.12); border-top:1px solid var(--line); color:var(--green); }
+  .banner span { flex:1 1 200px; }
+  .empty { padding:48px 16px; text-align:center; color:var(--dim); }
+  .empty b { display:block; font-size:34px; color:var(--green); }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000; border:1px solid var(--line); border-radius:6px; padding:8px 14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
+  .toast.show { opacity:1; }
+  .menu { position:absolute; right:10px; margin-top:4px; background:var(--panel2); border:1px solid #555; border-radius:4px; z-index:5; min-width:220px; box-shadow:0 6px 18px rgba(0,0,0,.5); }
+  .menu button { display:block; width:100%; text-align:left; background:none; border:0; padding:6px 12px; }
+  .menu button:hover { background:var(--blue); color:#fff; }
+  .rel { position:relative; }
+  table.cmp { width:100%; border-collapse:collapse; font-size:13px; }
+  table.cmp th, table.cmp td { text-align:left; padding:6px 8px; border-top:1px solid var(--line); vertical-align:top; }
+  table.cmp th { background:var(--panel2); }
+  .scrollx { overflow-x:auto; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 0; }
+  .flow span { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:5px 12px; }
+  .flow i { color:var(--dim); font-style:normal; }
+  @media (max-width:640px) { .row .meta { display:none; } .group .why { display:none; } .row { padding-left:22px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>AssetDoctorOne 界面与交互设计 v2</h1>
+  <p class="note">下面的面板可以直接点：勾选、改建议名、批量替换、切换分组、点"修复"。界面语言跟随编辑器语言（中 / 英），这里展示中文。</p>
+  <div class="flow"><span>体检：选范围，秒级扫描</span><i>→</i><span>诊断：按规则归组，一条规则讲一次</span><i>→</i><span>治疗：预览即所得，一键修复</span><i>→</i><span>收尾：清理重定向器</span></div>
+
+  <h2>主面板（可交互）</h2>
+  <div class="win" id="app">
+    <div class="tab"><em>Asset Doctor</em></div>
+
+    <div class="bar rel">
+      <button class="btn primary" id="scanBtn">扫描 ▾</button>
+      <span class="chip" id="scope">/Game</span>
+      <span class="grow"></span>
+      <button class="btn" id="exportBtn">导出报告</button>
+      <button class="btn" id="rulesBtn">⚙ 规则</button>
+      <div class="menu" id="scanMenu" hidden style="left:10px; right:auto">
+        <button data-scope="/Game">整个项目 /Game</button>
+        <button data-scope="内容浏览器当前选中">内容浏览器当前选中的文件夹 / 资产</button>
+        <button data-scope="/Game/Characters">最近：/Game/Characters</button>
+      </div>
+    </div>
+
+    <div class="health">
+      <div class="ring" id="ring"><span id="score">–</span></div>
+      <div class="sum"><b id="sumTitle"></b><div id="sumSub"></div></div>
+      <span class="grow"></span>
+      <button class="pill" data-sev="error"><i style="background:var(--red)"></i>错误 <b id="nError">0</b></button>
+      <button class="pill" data-sev="warn"><i style="background:var(--orange)"></i>警告 <b id="nWarn">0</b></button>
+      <button class="pill" data-sev="info"><i style="background:var(--info)"></i>提示 <b id="nInfo">0</b></button>
+    </div>
+
+    <div class="bar">
+      <input type="text" id="search" class="grow" placeholder="搜索名字、类型或文件夹">
+      <span style="color:var(--dim);font-size:12px">分组</span>
+      <span class="seg" id="groupBy">
+        <button data-g="rule" class="on">规则</button><button data-g="folder">文件夹</button><button data-g="type">类型</button>
+      </span>
+    </div>
+
+    <div class="list" id="list"></div>
+
+    <div class="bulk" id="bulk" hidden>
+      <span>批量改建议名</span>
+      <input type="text" id="find" placeholder="查找">
+      <input type="text" id="repl" placeholder="替换为">
+      <button class="btn" id="applyBulk">应用到已勾选</button>
+      <button class="btn ghost" id="resetNames">还原建议名</button>
+    </div>
+    <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="redirBtn">清理重定向器</button></div>
+    <div class="foot">
+      <span class="info" id="footInfo"></span>
+      <button class="btn primary" id="fixBtn">修复</button>
+    </div>
+  </div>
+
+  <h2>设计要点</h2>
+  <div class="scrollx">
+  <table class="cmp">
+    <tr><th style="width:22%">交互</th><th>怎么做</th><th style="width:30%">为什么</th></tr>
+    <tr><td>入口</td><td>内容浏览器右键文件夹 / 资产 → 直接出结果。面板里的"扫描"按钮可扫整个项目或当前选中。</td><td>原来要先走向导选规则集，多两步。</td></tr>
+    <tr><td>按规则归组</td><td>每条规则一个可折叠分组，标题旁写一句"为什么"，带"可自动修复 / 需手动"标记。可切换按文件夹、按类型分组。</td><td>原来每个资产一张大卡片，同一句规则说明重复上百遍，一屏只能看 5 个。</td></tr>
+    <tr><td>预览即所得</td><td>每行直接显示 <code>旧名 → 新名</code>。点新名可改，实时查重名。勾选框决定改不改，分组头的勾选框管整组。</td><td>原来要点 Rename All 才弹出确认窗看结果，且不能逐个调整。</td></tr>
+    <tr><td>批量改建议名</td><td>勾选了命名问题后，底部出现"查找 / 替换"条，作用于已勾选行的建议名。</td><td>取代原来独立的批量重命名工具，且能和规则修复叠加使用。</td></tr>
+    <tr><td>健康度</td><td>顶部一个百分比（无问题资产占比）加三个严重度按钮，点按钮即筛选。</td><td>一眼知道项目状态，也方便只看错误。</td></tr>
+    <tr><td>文件夹问题只报一次</td><td>文件夹命名问题按文件夹出一行，写明影响多少资产。</td><td>原来按资产报，一个坏文件夹刷出几百行。</td></tr>
+    <tr><td>修复后收尾</td><td>修完自动重扫，顶部出现结果条，带"清理重定向器"按钮。</td><td>原来改完留下一堆重定向器要自己找菜单处理。</td></tr>
+    <tr><td>忽略</td><td>行悬停出现"定位 / 忽略"。忽略写入项目设置，团队共享。</td><td>第三方资产包不想改名时不用每次取消勾选。</td></tr>
+    <tr><td>速度</td><td>命名、路径、贴图尺寸都只读资产注册表，不加载资产。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
+  </table>
+  </div>
+
+  <h2>功能范围</h2>
+  <div class="scrollx">
+  <table class="cmp">
+    <tr><th>类别</th><th>规则</th><th>自动修复</th><th>版本</th></tr>
+    <tr><td rowspan="3">命名</td><td>类型前缀 / 后缀（蓝图按父类细分）</td><td>改名</td><td>v0.1</td></tr>
+    <tr><td>单词首字母大写</td><td>改名</td><td>v0.1</td></tr>
+    <tr><td>分隔符统一成下划线</td><td>改名</td><td>v0.1</td></tr>
+    <tr><td rowspan="3">文件夹</td><td>非法字符（空格、中文、符号）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>首字母大写</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>禁用的文件夹名</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td rowspan="3">位置</td><td>路径过长（默认 140 字符）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>资产直接放在内容根目录</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>关卡不在 Maps 文件夹</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td rowspan="2">贴图</td><td>尺寸不是 2 的幂</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>尺寸超上限（默认 8192）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>深度检查（需加载资产）</td><td>蓝图能否编译、游离节点、函数节点数、变量命名与提示；静态网格 UV；音频采样率；粒子发射器命名</td><td>—</td><td>v0.2</td></tr>
+    <tr><td>自动化</td><td>导入 / 保存时提示、命令行检查（CI）</td><td>—</td><td>v0.3</td></tr>
+  </table>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const RULES = {
+  affix:  { title:'命名 · 类型前缀 / 后缀', why:'名字以类型前缀开头，搜索和筛选才靠得住：SM_ 网格、T_ 贴图、BP_ 蓝图…', fix:true, sev:'warn' },
+  casing: { title:'命名 · 单词首字母大写', why:'每个下划线分隔的单词以大写开头，全队写法一致。', fix:true, sev:'warn' },
+  sep:    { title:'命名 · 分隔符', why:'只用下划线分隔，连字符、空格、连续下划线统一成一个 _。', fix:true, sev:'warn' },
+  fchars: { title:'文件夹 · 非法字符', why:'文件夹名只用字母、数字、下划线。空格和中文会在打包、版本控制、命令行里出问题。', fix:false, sev:'error' },
+  toolong:{ title:'位置 · 路径过长', why:'资产路径超过 140 字符，Windows 上容易触发 260 字符限制导致打包失败。', fix:false, sev:'error' },
+  toplvl: { title:'位置 · 资产在内容根目录', why:'资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。', fix:false, sev:'warn' },
+  pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图除外。', fix:false, sev:'info' },
+};
+const SEED = [
+  { rule:'affix', old:'Rock', sug:'SM_Rock', type:'StaticMesh', folder:'/Game/Env/Rocks' },
+  { rule:'affix', old:'S_Cliff_01', sug:'SM_Cliff_01', type:'StaticMesh', folder:'/Game/Env/Rocks' },
+  { rule:'affix', old:'PL0000_Yakumo_Cornea_Normal', sug:'T_PL0000_Yakumo_Cornea_Normal', type:'Texture2D', folder:'/Game/Characters/Yakumo/Textures' },
+  { rule:'affix', old:'PL0000_Yakumo_Iris_BaseCol', sug:'T_PL0000_Yakumo_Iris_BaseCol', type:'Texture2D', folder:'/Game/Characters/Yakumo/Textures' },
+  { rule:'affix', old:'Face_M_Cornea', sug:'M_Face_M_Cornea', type:'Material', folder:'/Game/Characters/Yakumo/Materials' },
+  { rule:'affix', old:'BP_HealthComponent', sug:'AC_HealthComponent', type:'Blueprint', folder:'/Game/Core/Components' },
+  { rule:'affix', old:'EWeaponType', sug:'E_WeaponType', type:'UserDefinedEnum', folder:'/Game/Core/Data' },
+  { rule:'affix', old:'Hero', sug:'SK_Hero', type:'SkeletalMesh', folder:'/Game/Characters/Hero', taken:['SK_Hero'] },
+  { rule:'casing', old:'T_wing_mask', sug:'T_Wing_Mask', type:'Texture2D', folder:'/Game/Characters/Yakumo/Textures' },
+  { rule:'casing', old:'MI_wall_inst', sug:'MI_Wall_Inst', type:'MaterialInstanceConstant', folder:'/Game/Env/Materials' },
+  { rule:'sep', old:'SM_Rock-big', sug:'SM_Rock_Big', type:'StaticMesh', folder:'/Game/Env/Rocks' },
+  { rule:'fchars', target:'/Game/Env/My Rocks', msg:'含空格，影响 12 个资产', type:'文件夹', folder:'/Game/Env' },
+  { rule:'fchars', target:'/Game/角色', msg:'含非英文字符，影响 86 个资产', type:'文件夹', folder:'/Game' },
+  { rule:'toolong', target:'Assets_Character_PL_PL0000_Model_Normal_Material_Face_M_EyeWate', msg:'路径 163 字符，超出 23', type:'Material', folder:'/Game/Characters/Yakumo/Materials/Assets_Character…' },
+  { rule:'toplvl', target:'TestCube', msg:'移到一个顶层文件夹里', type:'StaticMesh', folder:'/Game' },
+  { rule:'pot', target:'T_Logo', msg:'1000 × 600', type:'Texture2D', folder:'/Game/UI' },
+  { rule:'pot', target:'T_Banner_01', msg:'1920 × 300', type:'Texture2D', folder:'/Game/UI' },
+];
+const TOTAL = 1284;
+let items = [], groupBy = 'rule', sevFilter = null, query = '', collapsed = new Set(), scanned = TOTAL;
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function reset() {
+  items = SEED.map((s, i) => ({ id:i, ...s, name:s.sug, checked:!!RULES[s.rule].fix }));
+  collapsed.clear(); validate(); $('banner').hidden = true; render();
+}
+function validate() {
+  const seen = {};
+  for (const it of items) {
+    if (!RULES[it.rule].fix) continue;
+    const key = (it.folder + '/' + it.name).toLowerCase();
+    const bad = !/^[A-Za-z0-9_]+$/.test(it.name) || (it.taken || []).includes(it.name) || seen[key];
+    seen[key] = true; it.conflict = !!bad; if (bad) it.checked = false;
+  }
+}
+function visible() {
+  const q = query.toLowerCase();
+  return items.filter(it => (!sevFilter || RULES[it.rule].sev === sevFilter) &&
+    (!q || [it.old, it.name, it.target, it.type, it.folder].some(v => v && v.toLowerCase().includes(q))));
+}
+function keyOf(it) { return groupBy === 'rule' ? it.rule : groupBy === 'folder' ? it.folder : it.type; }
+function render() {
+  const vis = visible(), groups = new Map();
+  for (const it of vis) { const k = keyOf(it); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+  let h = '';
+  for (const [k, list] of groups) {
+    const r = groupBy === 'rule' ? RULES[k] : null;
+    const fixable = list.filter(it => RULES[it.rule].fix && !it.conflict);
+    const allOn = fixable.length && fixable.every(it => it.checked);
+    const sev = list.some(i => RULES[i.rule].sev === 'error') ? 'red' : list.some(i => RULES[i.rule].sev === 'warn') ? 'orange' : 'info';
+    h += `<div class="group"><button class="arrow" data-toggle="${esc(k)}">${collapsed.has(k) ? '▸' : '▾'}</button>` +
+      `<input type="checkbox" data-group="${esc(k)}" ${allOn ? 'checked' : ''} ${fixable.length ? '' : 'disabled'} title="勾选 / 取消整组">` +
+      `<span class="sev" style="background:var(--${sev})"></span><span class="title">${esc(r ? r.title : k)}</span><span class="chip">${list.length}</span>` +
+      `<span class="why">${r ? esc(r.why) : ''}</span>` +
+      (r ? `<span class="tag ${r.fix ? 'fix' : 'manual'}">${r.fix ? '可自动修复' : '需手动'}</span>` : '') + `</div>`;
+    if (collapsed.has(k)) continue;
+    for (const it of list) {
+      const r2 = RULES[it.rule];
+      const names = r2.fix
+        ? `<span class="old">${esc(it.old)}</span><span class="arrowto">→</span><span class="new ${it.conflict ? 'conflict' : ''} ${it.name !== it.sug ? 'edited' : ''}" data-edit="${it.id}" title="点击修改">${esc(it.name)}</span>` +
+          (it.conflict ? `<span class="tag manual">重名或非法，改一下再勾选</span>` : '')
+        : `<span class="msg">${esc(it.target)}</span><span style="color:var(--dim)">${esc(it.msg)}</span>`;
+      h += `<div class="row"><input type="checkbox" data-id="${it.id}" ${it.checked ? 'checked' : ''} ${r2.fix && !it.conflict ? '' : 'disabled'}>` +
+        `<div class="names">${names}</div>` +
+        (groupBy !== 'rule' ? `<span class="tag ${r2.fix ? 'fix' : 'manual'}">${esc(r2.title.split(' · ')[1])}</span>` : '') +
+        `<span class="meta">${esc(it.type)} · ${esc(it.folder)}</span>` +
+        `<span class="acts"><button data-act="定位到内容浏览器">定位</button><button data-ignore="${it.id}">忽略</button></span></div>`;
+    }
+  }
+  if (!items.length) h = `<div class="empty"><b>✓</b>${scanned.toLocaleString()} 个资产全部健康</div>`;
+  else if (!vis.length) h = `<div class="empty">没有符合筛选条件的问题</div>`;
+  $('list').innerHTML = h;
+
+  const count = s => items.filter(i => RULES[i.rule].sev === s).length;
+  $('nError').textContent = count('error'); $('nWarn').textContent = count('warn'); $('nInfo').textContent = count('info');
+  document.querySelectorAll('.pill').forEach(p => p.classList.toggle('on', p.dataset.sev === sevFilter));
+  const pct = Math.round((scanned - items.length) / scanned * 100);
+  const color = pct >= 99 ? 'var(--green)' : pct >= 90 ? 'var(--orange)' : 'var(--red)';
+  $('ring').style.background = `conic-gradient(${color} ${pct}%, #3a3a3a 0)`; $('score').textContent = pct + '%';
+  $('sumTitle').textContent = items.length ? `${items.length} 个问题` : '没有问题';
+  $('sumSub').textContent = `已检查 ${scanned.toLocaleString()} 个资产 · 用时 0.4 秒`;
+  const n = items.filter(i => i.checked).length, fixable = items.filter(i => RULES[i.rule].fix).length;
+  $('fixBtn').textContent = `修复 ${n} 项`; $('fixBtn').disabled = !n;
+  $('footInfo').textContent = fixable ? `${fixable} 项可自动修复，已选 ${n} 项。其余需手动处理。` : (items.length ? '剩下的问题需要手动处理。' : '');
+  $('bulk').hidden = !n;
+}
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1800); }
+
+$('list').addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.toggle !== undefined) { collapsed.has(t.dataset.toggle) ? collapsed.delete(t.dataset.toggle) : collapsed.add(t.dataset.toggle); render(); }
+  else if (t.dataset.act) toast(t.dataset.act);
+  else if (t.dataset.ignore !== undefined) { items = items.filter(i => i.id != t.dataset.ignore); toast('已忽略，可在 规则 > 忽略列表 里恢复'); validate(); render(); }
+  else if (t.dataset.edit !== undefined) {
+    const it = items.find(i => i.id == t.dataset.edit), inp = document.createElement('input');
+    inp.type = 'text'; inp.value = it.name; inp.style.width = Math.max(140, it.name.length * 9) + 'px';
+    t.replaceWith(inp); inp.focus(); inp.select();
+    const done = ok => { if (ok && inp.value.trim()) { it.name = inp.value.trim(); it.checked = true; } validate(); render(); };
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  }
+});
+$('list').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.id !== undefined) items.find(i => i.id == t.dataset.id).checked = t.checked;
+  else if (t.dataset.group !== undefined) visible().filter(i => keyOf(i) === t.dataset.group && RULES[i.rule].fix && !i.conflict).forEach(i => i.checked = t.checked);
+  render();
+});
+document.querySelectorAll('.pill').forEach(p => p.onclick = () => { sevFilter = sevFilter === p.dataset.sev ? null : p.dataset.sev; render(); });
+$('groupBy').onclick = e => { if (!e.target.dataset.g) return; groupBy = e.target.dataset.g; collapsed.clear();
+  document.querySelectorAll('#groupBy button').forEach(b => b.classList.toggle('on', b === e.target)); render(); };
+$('search').oninput = e => { query = e.target.value; render(); };
+$('applyBulk').onclick = () => { const f = $('find').value; if (!f) return toast('先填"查找"');
+  let n = 0; items.filter(i => i.checked).forEach(i => { const v = i.name.split(f).join($('repl').value); if (v !== i.name) { i.name = v; n++; } });
+  validate(); render(); toast(`改了 ${n} 个建议名`); };
+$('resetNames').onclick = () => { items.forEach(i => { if (i.sug) i.name = i.sug; }); validate(); render(); };
+$('fixBtn').onclick = () => { const n = items.filter(i => i.checked).length; items = items.filter(i => !i.checked); validate();
+  $('bannerText').textContent = `已重命名 ${n} 个资产，引用已更新。原位置留有 ${n} 个重定向器。`; $('banner').hidden = false; $('redirBtn').hidden = false; render(); };
+$('redirBtn').onclick = () => { $('bannerText').textContent = '重定向器已清理。'; $('redirBtn').hidden = true; };
+$('scanBtn').onclick = e => { e.stopPropagation(); $('scanMenu').hidden = !$('scanMenu').hidden; };
+$('scanMenu').onclick = e => { if (!e.target.dataset.scope) return; $('scope').textContent = e.target.dataset.scope; $('scanMenu').hidden = true; reset(); toast('扫描完成'); };
+document.addEventListener('click', () => $('scanMenu').hidden = true);
+$('exportBtn').onclick = () => toast('报告已保存到 Saved/AssetDoctorOne/，并在浏览器打开');
+$('rulesBtn').onclick = () => toast('打开 项目设置 > 插件 > Asset Doctor One');
+reset();
+</script>
+</body>
+</html>

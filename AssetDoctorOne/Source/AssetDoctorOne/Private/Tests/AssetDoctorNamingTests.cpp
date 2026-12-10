@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "AssetDoctorOneSettings.h"
 #include "Misc/AutomationTest.h"
-#include "NameSolver.h"
+#include "Core/NameSolver.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
