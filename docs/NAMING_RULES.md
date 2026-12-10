@@ -4,7 +4,8 @@
 
 取值顺序：**Epic 官方推荐** → 官方没写的用 **Gamemakin (Allar) 风格指南**（原 Linter 的规则）→ 两边都没有的新类型用**社区通行写法**。
 
-> Epic 一栏凭记忆整理，本次环境访问不了官方文档站，需要对照核实：
+> Epic 一栏的核实情况：蓝图一组（`BP_` `AC_` `BI_` `ABP_` `WBP_` `DT_` `CT_` `E_` `F_`）已对照官方页面确认。
+> 其余行（`FXS_` `FXE_` `AS_` `AM_` `LS_` `PPM_` 等）凭记忆整理，搜索结果没给出原表，还需对照：
 > https://dev.epicgames.com/documentation/en-us/unreal-engine/recommended-asset-naming-conventions-in-unreal-engine-projects
 
 | 分类 | 资产类型 | 前缀 | 后缀 | 来源 | 与原 Linter 的差异 |
