@@ -18,6 +18,7 @@ public class AssetDoctorOne : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ApplicationCore",
 			"AssetRegistry",
 			"AssetTools",
 			"BlueprintGraph",

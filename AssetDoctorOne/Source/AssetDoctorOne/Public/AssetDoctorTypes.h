@@ -18,6 +18,7 @@ namespace AssetDoctorRules
 	inline const FName NameAffix("Naming.Affix");
 	inline const FName NameCasing("Naming.Casing");
 	inline const FName NameSeparators("Naming.Separators");
+	inline const FName NameCharacters("Naming.Characters");
 	inline const FName FolderCharacters("Folder.Characters");
 	inline const FName FolderCasing("Folder.Casing");
 	inline const FName FolderDisallowed("Folder.Disallowed");
@@ -27,6 +28,11 @@ namespace AssetDoctorRules
 	inline const FName TextureNotPowerOfTwo("Texture.PowerOfTwo");
 	inline const FName TextureTooBig("Texture.TooBig");
 	inline const FName TextureSuffix("Texture.Suffix");
+	inline const FName TextureNormalMap("Texture.NormalMap");
+	inline const FName TextureLinear("Texture.Linear");
+	inline const FName MeshNoLODs("StaticMesh.NoLODs");
+	inline const FName FolderEmpty("Folder.Empty");
+	inline const FName Unreferenced("Usage.Unreferenced");
 
 	// Deep rules: they need the asset loaded, so they only run in a deep scan.
 	inline const FName BlueprintCompile("Blueprint.Compile");
@@ -67,7 +73,14 @@ struct ASSETDOCTORONE_API FAssetDoctorIssue
 	FString SuggestedName;
 
 	bool IsFolderIssue() const { return !Asset.IsValid(); }
-	bool CanAutoFix() const { return !SuggestedName.IsEmpty(); }
+	/** Setting issues only: what the one-click fix will do, e.g. "Turn off sRGB". */
+	FText FixLabel;
+
+	/** Fixed by renaming the asset to SuggestedName. */
+	bool IsRename() const { return !SuggestedName.IsEmpty(); }
+	/** Fixed by changing a setting on the asset. */
+	bool IsSettingFix() const { return !FixLabel.IsEmpty(); }
+	bool CanAutoFix() const { return IsRename() || IsSettingFix(); }
 };
 
 struct ASSETDOCTORONE_API FAssetDoctorReport
@@ -76,6 +89,8 @@ struct ASSETDOCTORONE_API FAssetDoctorReport
 	int32 NumAssets = 0;
 	int32 NumAssetsWithIssues = 0;
 	double Seconds = 0.0;
+	/** Redirectors found in the scanned folders, left over from earlier renames and moves. */
+	int32 NumRedirectors = 0;
 	/** The deep rules ran as well. */
 	bool bDeep = false;
 

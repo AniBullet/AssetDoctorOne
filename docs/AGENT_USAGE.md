@@ -37,6 +37,7 @@ for issue in report["issues"]:
 
 unreal.AssetDoctorLibrary.suggest_name("/Game/Env/rock")   # -> "SM_Rock"，名字没问题时返回 ""
 unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，返回改了几个
+unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置类修复（法线贴图压缩、数据贴图 sRGB）
 ```
 
 `fix_naming` 改名后会顺手清理重定向器（设置里 `bFixRedirectorsAfterRename` 可关）。稳妥起见之后再存一次：`unreal.EditorAssetLibrary.save_directory("/Game/Env")`。
@@ -75,7 +76,9 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，�
 }
 ```
 
-- 有 `suggestedName` = 可以自动改名修复；没有 = 需要人工处理，具体情况在 `detail`，做法在 `howToFix`
+- 有 `fix` = 可以一键改设置修复（`fix_all` 会做），内容是将要做的改动
+- `redirectors`（顶层）= 范围内残留的重定向器数量
+- 有 `suggestedName` = 可以自动改名修复；`suggestedName` 和 `fix` 都没有 = 需要人工处理，具体情况在 `detail`，做法在 `howToFix`
 - 没有 `asset` 字段 = 问题出在文件夹本身
 - `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail`、`howToFix` 是给人看的文字，随编辑器语言变，不要解析
 
@@ -86,15 +89,21 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，�
 | `Naming.Affix` | 类型前缀 / 后缀不对 | warning | 是 |
 | `Naming.Separators` | 分隔符不是单个下划线 | warning | 是 |
 | `Naming.Casing` | 单词首字母没大写 | warning | 是 |
+| `Naming.Characters` | 资产名有非英文字符 | error | 否 |
 | `Folder.Characters` | 文件夹名有空格、中文、符号 | error | 否 |
 | `Folder.Casing` | 文件夹名小写开头 | warning | 否 |
 | `Folder.Disallowed` | 文件夹名在禁用列表 | warning | 否 |
+| `Folder.Empty` | 空文件夹 | info | 否 |
 | `Location.PathTooLong` | 资产路径过长 | error | 否 |
 | `Location.TopLevel` | 资产直接放在内容根目录 | warning | 否 |
 | `Location.Maps` | 关卡不在关卡文件夹 | warning | 否 |
 | `Texture.PowerOfTwo` | 贴图尺寸不是 2 的幂 | info | 否 |
 | `Texture.TooBig` | 贴图超过尺寸上限 | warning | 否 |
 | `Texture.Suffix` | 贴图没有约定的用途后缀（默认关） | warning | 否 |
+| `Texture.NormalMap` | 法线贴图的压缩设置不对或开着 sRGB | warning | 是（改设置） |
+| `Texture.Linear` | 数据贴图（_ORM、_R、_Mask…）开着 sRGB | warning | 是（改设置） |
+| `StaticMesh.NoLODs` | 高面数网格没有 LOD 也没开 Nanite | warning | 否 |
+| `Usage.Unreferenced` | 没有被任何资产引用（默认关） | info | 否 |
 | `Blueprint.Compile` | 蓝图编译有错误或警告（深度） | error | 否 |
 | `Blueprint.LooseNodes` | 蓝图里有没连线的节点（深度） | info | 否 |
 | `Blueprint.FunctionSize` | 蓝图函数节点太多（深度） | warning | 否 |
@@ -110,6 +119,6 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])        # 按建议改名，�
 ## 给 agent 的建议流程
 
 1. `scan_to_json` 或命令行拿报告
-2. 有 `suggestedName` 的交给 `fix_naming`，然后保存
+2. 有 `suggestedName` 或 `fix` 的交给 `fix_all`（只想改名用 `fix_naming`），然后保存
 3. 没有 `suggestedName` 的按 `rule` 分类、连同 `howToFix` 汇报给人，不要自己移动文件夹或资产
 4. 再扫一次确认

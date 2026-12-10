@@ -29,6 +29,13 @@ int32 UAssetDoctorLibrary::FixNaming(const TArray<FString>& Folders)
 	return NumRenamed;
 }
 
+int32 UAssetDoctorLibrary::FixAll(const TArray<FString>& Folders)
+{
+	// Settings first: renaming afterwards keeps the issues' asset paths valid while they are applied.
+	const int32 NumChanged = FAssetDoctorScanner::ApplySettingFixes(FAssetDoctorScanner::ScanFolders(Folders, false).Issues);
+	return NumChanged + FixNaming(Folders);
+}
+
 FString UAssetDoctorLibrary::SuggestName(const FString& AssetPath)
 {
 	// Accepts "/Game/Env/rock" and "/Game/Env/rock.rock".
@@ -38,7 +45,7 @@ FString UAssetDoctorLibrary::SuggestName(const FString& AssetPath)
 
 	for (const FAssetDoctorIssue& Issue : FAssetDoctorScanner::Scan(Assets).Issues)
 	{
-		if (Issue.CanAutoFix())
+		if (Issue.IsRename())
 		{
 			return Issue.SuggestedName;
 		}

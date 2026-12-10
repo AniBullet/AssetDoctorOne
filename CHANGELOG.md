@@ -6,6 +6,7 @@
 - 文件夹与位置检查：非法字符、大小写、禁用名、路径过长、资产在根目录、关卡不在 Maps 文件夹
 - 贴图尺寸检查：不是 2 的幂、超过上限
 - 一键清理重定向器、导出 HTML 报告、忽略列表
+- 贴图设置检查并可一键修复：法线贴图压缩设置、数据贴图 sRGB；高面数网格无 LOD；空文件夹；资产名非英文字符；残留重定向器；未被引用的资产（默认关）
 - 深度检查（可选，会加载资产）：蓝图编译状态、游离节点、函数过大、缺描述 / 提示，静态网格光照 UV，音频采样率
 - 需手动处理的问题都写明“怎么修”，行上可直接打开资产；改名后自动清理重定向器
 - 新建 / 导入的资产命名不对时弹提示，点一下进面板修
@@ -16,6 +17,7 @@
 - Folder and location checks: illegal characters, casing, disallowed names, long paths, assets in the content root, levels outside the maps folder
 - Texture size checks: not a power of two, larger than the limit
 - One-click redirector fix-up, HTML report export, ignore list
+- Texture setting checks with one-click fix: normal map compression, sRGB on data textures; dense meshes without LODs; empty folders; non-English asset names; leftover redirectors; unreferenced assets (off by default)
 - Deep scan (optional, loads assets): Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates
 - Every issue without auto fix says how to fix it and opens the asset from its row; redirectors are fixed up automatically after renaming
 - A notice when newly created or imported assets break the naming rules, one click to fix them in the panel

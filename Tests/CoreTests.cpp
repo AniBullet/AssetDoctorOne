@@ -183,6 +183,8 @@ static void TextureCases()
 	Expect(HasAllowedSuffix<char16_t>(u"T_Rock_D", Suffixes) && HasAllowedSuffix<char16_t>(u"T_Rock_ORM", Suffixes), "texture suffix: allowed");
 	Expect(!HasAllowedSuffix<char16_t>(u"T_Rock", Suffixes) && !HasAllowedSuffix<char16_t>(u"T_Rock_d", Suffixes) && !HasAllowedSuffix<char16_t>(u"_D", Suffixes), "texture suffix: missing, wrong case, nothing before it");
 	Expect(HasAllowedSuffix<char16_t>(u"T_Rock", {}), "texture suffix: empty list allows everything");
+	Expect(EndsWithAny<char16_t>(u"T_Rock_N", { u"_N", u"_Normal" }) && EndsWithAny<char16_t>(u"T_Rock_normal", { u"_N", u"_Normal" }), "ends with any: match in any case");
+	Expect(!EndsWithAny<char16_t>(u"T_Rock_D", { u"_N" }) && !EndsWithAny<char16_t>(u"_N", { u"_N" }) && !EndsWithAny<char16_t>(u"T_Rock", {}) && !EndsWithAny<char16_t>(u"T_Rock", { u"" }), "ends with any: no match");
 	Expect(IsPowerOfTwo(1) && IsPowerOfTwo(2) && IsPowerOfTwo(4096) && !IsPowerOfTwo(0) && !IsPowerOfTwo(3) && !IsPowerOfTwo(1000) && !IsPowerOfTwo(-4), "power of two");
 }
 

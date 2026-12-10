@@ -18,8 +18,11 @@ public:
 	/** Assets under the given content folders (recursive), minus redirectors, external actors, excluded folders and ignored assets. */
 	static void GatherAssets(const TArray<FString>& Folders, TArray<FAssetData>& OutAssets);
 
-	/** Runs every enabled rule from UAssetDoctorOneSettings over the assets. */
-	static FAssetDoctorReport Scan(const TArray<FAssetData>& Assets);
+	/**
+	 * Runs every enabled rule from UAssetDoctorOneSettings over the assets.
+	 * Folders is the scanned scope, if any: it adds the checks that are about folders rather than assets (empty folders, leftover redirectors).
+	 */
+	static FAssetDoctorReport Scan(const TArray<FAssetData>& Assets, const TArray<FString>& Folders = TArray<FString>());
 
 	/**
 	 * Adds the findings of the deep rules to a report made by Scan. Loads every Blueprint, static mesh and sound wave
@@ -38,6 +41,9 @@ public:
 
 	/** Renames in one batch through the editor (source control checkout, reference fix-up). Returns how many assets now carry their new name. */
 	static int32 RenameAssets(const TArray<FAssetDoctorRename>& Renames);
+
+	/** Applies the one-click setting fixes (issues with a FixLabel) and saves the changed assets. Returns how many assets were changed. */
+	static int32 ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues);
 
 	/** Fixes up and deletes the redirectors left in the folders (recursive). Returns how many were found. */
 	static int32 FixUpRedirectors(const TArray<FString>& Folders);

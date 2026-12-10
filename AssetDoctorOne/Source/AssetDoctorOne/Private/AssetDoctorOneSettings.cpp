@@ -8,6 +8,10 @@ UAssetDoctorOneSettings::UAssetDoctorOneSettings()
 	LegacyPrefixes = { TEXT("S_"), TEXT("SKM_"), TEXT("BPI_"), TEXT("TBP_"), TEXT("NS_"), TEXT("NE_"), TEXT("SW_"), TEXT("TEX_"), TEXT("MAT_") };
 	DisallowedFolderNames = { TEXT("Assets"), TEXT("Asset") };
 	AllowedSampleRates = { 22050, 44100, 48000 };
+	// Personal sandboxes are not held to the project's conventions.
+	ExcludedFolders.AddDefaulted_GetRef().Path = TEXT("/Game/Developers");
+	NormalMapSuffixes = { TEXT("_N"), TEXT("_Normal") };
+	LinearTextureSuffixes = { TEXT("_ORM"), TEXT("_ARM"), TEXT("_MRA"), TEXT("_RMA"), TEXT("_R"), TEXT("_AO"), TEXT("_Mask"), TEXT("_Roughness"), TEXT("_Metallic"), TEXT("_Height") };
 }
 
 TArray<FAssetDoctorNamingRule> UAssetDoctorOneSettings::MakeDefaultRules()

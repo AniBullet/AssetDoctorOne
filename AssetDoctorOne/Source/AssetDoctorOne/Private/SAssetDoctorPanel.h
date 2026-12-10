@@ -94,7 +94,10 @@ private:
 	FReply OnApplyBulk();
 	FReply OnResetNames();
 	FReply OnFixRedirectors();
-	FReply OnExport();
+	TSharedRef<SWidget> MakeExportMenu();
+	void ExportHtml();
+	void ExportJson(bool bToClipboard);
+	void LoadLastScope();
 	FReply OnOpenSettings();
 	void Locate(const FAssetDoctorItem& Item) const;
 	/** What a double-click does: issues to fix by hand open the asset, everything else is shown in the Content Browser. */
@@ -109,12 +112,17 @@ private:
 	bool bHasScanned = false;
 	bool bDeepScan = false;
 	bool bShowBulk = false;
+	/** The folders of the last folder scan in an earlier session, offered on the start screen. */
+	TArray<FString> LastFolders;
 
 	// Result
 	FAssetDoctorReport Report;
 	TArray<FAssetDoctorRuleInfo> Rules;
 	TArray<FItemPtr> Items;
 	TArray<FNodePtr> RootNodes;
+	// Counted once per scan; the texts that show them are polled every frame.
+	int32 SeverityCounts[3] = { 0, 0, 0 };
+	int32 NumFixableTotal = 0;
 	TSet<FString> CollapsedGroups;
 
 	// View

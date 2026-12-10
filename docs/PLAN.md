@@ -36,7 +36,9 @@
 | 命名 | 类型前缀 / 后缀（蓝图按父类细分） | 警告 | 改名 | v0.1 |
 | | 分隔符统一成下划线 | 警告 | 改名 | v0.1 |
 | | 单词首字母大写 | 警告 | 改名 | v0.1 |
+| | 资产名含非英文字符 | 错误 | 手动 | v0.1 |
 | 文件夹 | 非法字符（空格、中文、符号） | 错误 | 手动 | v0.1 |
+| | 空文件夹 | 提示 | 手动 | v0.1 |
 | | 首字母大写 | 警告 | 手动 | v0.1 |
 | | 禁用的文件夹名 | 警告 | 手动 | v0.1 |
 | 位置 | 路径过长（默认 140） | 错误 | 手动 | v0.1 |
@@ -45,6 +47,11 @@
 | 贴图 | 尺寸不是 2 的幂 | 提示 | 手动 | v0.1 |
 | | 尺寸超上限（默认 8192） | 警告 | 手动 | v0.1 |
 | | 用途后缀 `_D` `_N` 等（列表自定，默认关：Epic 官方没有给表） | 警告 | 手动 | v0.1 |
+| | 法线贴图设置（按后缀识别：压缩应为 Normalmap、sRGB 关） | 警告 | 改设置 | v0.1 |
+| | 数据贴图（_ORM、_R、_Mask…）开着 sRGB | 警告 | 改设置 | v0.1 |
+| 网格 | 高面数（默认 5 万）没有 LOD 也没开 Nanite | 警告 | 手动 | v0.1 |
+| 使用 | 没有被任何资产引用（默认关，误报多） | 提示 | 手动 | v0.1 |
+| | 范围内残留的重定向器 | | 一键清理 | v0.1 |
 | 深度检查（要加载资产，扫描菜单里勾选） | 蓝图编译有错误 / 警告 | 错误 | 手动 | v0.1 |
 | | 蓝图游离节点 | 提示 | 手动 | v0.1 |
 | | 蓝图函数节点数超上限（默认 50） | 警告 | 手动 | v0.1 |
@@ -103,6 +110,9 @@ AssetDoctorOne (Editor 模块)
 - `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）
 - 新建资产时 `OnInMemoryAssetCreated` 拿到的已经是最终名字（影响新资产提示准不准）
 - 改名后自动 `FixupReferencers` 不弹多余对话框；`-run=AssetDoctor` 在无界面下能跑完
+- 贴图的 `CompressionSettings`、`SRGB` 和静态网格的 `Triangles`、`LODs`、`NaniteEnabled` 注册表标签的名字与取值（`TC_Normalmap`、`True`）
+- 改设置类修复保存后，注册表标签随之更新，重扫不再报
+- 空文件夹判断（`GetSubPaths` + `HasAssets`）不把只含外部 Actor 的目录误报
 - 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`
 - Python：`unreal.AssetDoctorLibrary.scan_to_json(["/Game"], False)`
 

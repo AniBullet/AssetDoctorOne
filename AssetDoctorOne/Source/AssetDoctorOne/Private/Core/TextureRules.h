@@ -54,6 +54,30 @@ namespace AssetDoctor
 		return Value > 0 && (Value & (Value - 1)) == 0;
 	}
 
+	/** True when the name ends with one of the suffixes, in any letter case: "T_Rock_n" ends with "_N". */
+	template <class C>
+	bool EndsWithAny(const std::basic_string<C>& Name, const std::vector<std::basic_string<C>>& Suffixes)
+	{
+		auto Lower = [](C Ch) { return Ch >= C('A') && Ch <= C('Z') ? C(Ch - C('A') + C('a')) : Ch; };
+		for (const std::basic_string<C>& Suffix : Suffixes)
+		{
+			if (Suffix.empty() || Name.size() <= Suffix.size())
+			{
+				continue;
+			}
+			bool bMatch = true;
+			for (std::size_t Index = 0; Index < Suffix.size() && bMatch; ++Index)
+			{
+				bMatch = Lower(Name[Name.size() - Suffix.size() + Index]) == Lower(Suffix[Index]);
+			}
+			if (bMatch)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** True when the name ends with one of the suffixes (case-sensitive) and has something before it. An empty list allows everything. */
 	template <class C>
 	bool HasAllowedSuffix(const std::basic_string<C>& Name, const std::vector<std::basic_string<C>>& Suffixes)

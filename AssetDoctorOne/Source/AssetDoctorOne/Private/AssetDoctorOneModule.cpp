@@ -104,7 +104,7 @@ private:
 		FString Example;
 		for (const FAssetDoctorIssue& Issue : FAssetDoctorScanner::Scan(Assets).Issues)
 		{
-			if (Issue.CanAutoFix())
+			if (Issue.IsRename())
 			{
 				if (Misnamed.Num() == 0)
 				{

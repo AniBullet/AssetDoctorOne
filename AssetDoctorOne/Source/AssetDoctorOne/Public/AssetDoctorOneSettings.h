@@ -72,6 +72,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "统一分隔符 | Clean Separators"))
 	bool bCleanSeparators = true;
 
+	/** Asset names may only use English characters. Names with other characters are reported; pick the new name yourself. */
+	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "检查资产名非英文字符 | Check Asset Name Characters"))
+	bool bCheckAssetNameCharacters = true;
+
 	/** After renaming, fix up the redirectors left at the old names right away, so nothing is left to clean by hand. */
 	UPROPERTY(config, EditAnywhere, Category = "Naming", meta = (DisplayName = "改名后自动清理重定向器 | Fix Redirectors After Rename"))
 	bool bFixRedirectorsAfterRename = true;
@@ -118,6 +122,37 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "允许的贴图后缀 | Allowed Texture Suffixes"))
 	TArray<FString> AllowedTextureSuffixes;
+
+	/**
+	 * Textures whose name ends with one of these are normal maps: they must use the Normalmap compression setting and have sRGB off.
+	 * Matched in any letter case. Empty turns the check off.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "法线贴图后缀 | Normal Map Suffixes"))
+	TArray<FString> NormalMapSuffixes;
+
+	/**
+	 * Textures whose name ends with one of these hold data, not color (roughness, masks, packed maps): sRGB must be off.
+	 * Matched in any letter case. Empty turns the check off.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Textures", meta = (DisplayName = "数据贴图后缀（应关 sRGB） | Linear Texture Suffixes"))
+	TArray<FString> LinearTextureSuffixes;
+
+	// ---------- Meshes and usage ----------
+
+	/** Static meshes with more triangles than this need LODs or Nanite. 0 turns the check off. */
+	UPROPERTY(config, EditAnywhere, Category = "Meshes", meta = (DisplayName = "无 LOD 的面数上限 | Max Triangles Without LODs", ClampMin = "0"))
+	int32 MaxTrianglesWithoutLODs = 50000;
+
+	/** Report folders that contain no assets at all. */
+	UPROPERTY(config, EditAnywhere, Category = "Folders", meta = (DisplayName = "检查空文件夹 | Check Empty Folders"))
+	bool bCheckEmptyFolders = true;
+
+	/**
+	 * Report assets that no other asset references. Off by default: assets loaded from C++, config files or by path
+	 * look unused too, so treat the result as a list to review, not to delete.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "检查未被引用的资产 | Check Unreferenced Assets"))
+	bool bCheckUnreferenced = false;
 
 	// ---------- Deep scan: these load the assets ----------
 

@@ -9,9 +9,14 @@
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
 #include "ISettingsModule.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -67,6 +72,7 @@ namespace
 void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 {
 	Rules = FAssetDoctorScanner::GetRules();
+	LoadLastScope();
 
 	ChildSlot
 	[
@@ -145,6 +151,13 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 						.Text(Tr(TEXT("Scan Content Browser Selection"), TEXT("扫描内容浏览器选中")))
 						.OnClicked_Lambda([this] { ScanContentBrowserSelection(); return FReply::Handled(); })
 					]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)
+					[
+						SNew(SButton)
+						.Visibility(LastFolders.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed)
+						.Text(FText::Format(Tr(TEXT("Last Time: {0}"), TEXT("上次：{0}")), FText::FromString(FString::Join(LastFolders, TEXT(", ")))))
+						.OnClicked_Lambda([this] { Scan(LastFolders, {}); return FReply::Handled(); })
+					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 10.f, 0.f, 0.f)
 				[
@@ -185,11 +198,13 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeTopBar()
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 8.f, 6.f, 8.f)
 		[
-			SNew(SButton)
-			.Text(Tr(TEXT("Export Report"), TEXT("导出报告")))
-			.ToolTipText(Tr(TEXT("Save the result as an HTML file under Saved/AssetDoctorOne and open it."), TEXT("把结果存成 HTML 文件（Saved/AssetDoctorOne）并打开。")))
+			SNew(SComboButton)
 			.IsEnabled_Lambda([this] { return bHasScanned; })
-			.OnClicked(this, &SAssetDoctorPanel::OnExport)
+			.OnGetMenuContent(this, &SAssetDoctorPanel::MakeExportMenu)
+			.ButtonContent()
+			[
+				SNew(STextBlock).Text(Tr(TEXT("Export"), TEXT("导出")))
+			]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 8.f, 8.f, 8.f)
 		[
@@ -230,6 +245,24 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeScanMenu()
 			}
 		}), FCanExecuteAction(), FIsActionChecked::CreateLambda([this] { return bDeepScan; })),
 		NAME_None, EUserInterfaceActionType::ToggleButton);
+	return Menu.MakeWidget();
+}
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakeExportMenu()
+{
+	FMenuBuilder Menu(true, nullptr);
+	Menu.AddMenuEntry(
+		Tr(TEXT("HTML Report"), TEXT("HTML 报告")),
+		Tr(TEXT("For people: saved under Saved/AssetDoctorOne and opened in the browser."), TEXT("给人看：存到 Saved/AssetDoctorOne 并用浏览器打开。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ExportHtml)));
+	Menu.AddMenuEntry(
+		Tr(TEXT("JSON File"), TEXT("JSON 文件")),
+		Tr(TEXT("For scripts and AI agents: saved under Saved/AssetDoctorOne."), TEXT("给脚本和 AI Agent：存到 Saved/AssetDoctorOne。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ExportJson, false)));
+	Menu.AddMenuEntry(
+		Tr(TEXT("Copy JSON"), TEXT("复制 JSON")),
+		Tr(TEXT("Copy the result to the clipboard, ready to paste into a chat with an AI assistant."), TEXT("把结果复制到剪贴板，可以直接贴给 AI 助手。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ExportJson, true)));
 	return Menu.MakeWidget();
 }
 
@@ -279,9 +312,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeHealthBar()
 						{
 							return Tr(TEXT("No issues"), TEXT("没有问题"));
 						}
-						const int32 NumFixable = Items.FilterByPredicate([](const FItemPtr& Item) { return Item->Issue.CanAutoFix(); }).Num();
-						return NumFixable > 0
-							? FText::Format(Tr(TEXT("{0} issues, {1} of them fixable with one click"), TEXT("{0} 个问题，其中 {1} 个可一键修复")), Items.Num(), NumFixable)
+						return NumFixableTotal > 0
+							? FText::Format(Tr(TEXT("{0} issues, {1} of them fixable with one click"), TEXT("{0} 个问题，其中 {1} 个可一键修复")), Items.Num(), NumFixableTotal)
 							: FText::Format(Tr(TEXT("{0} issues"), TEXT("{0} 个问题")), Items.Num());
 					})
 				]
@@ -450,13 +482,12 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeFooter()
 				{
 					return FText::GetEmpty();
 				}
-				const int32 NumFixable = Items.FilterByPredicate([](const FItemPtr& Item) { return Item->Issue.CanAutoFix(); }).Num();
-				if (NumFixable == 0)
+				if (NumFixableTotal == 0)
 				{
 					return Tr(TEXT("The remaining issues need to be handled by hand."), TEXT("剩下的问题需要手动处理。"));
 				}
 				return FText::Format(Tr(TEXT("{0} can be fixed automatically, {1} selected. Click a green name to change it."),
-					TEXT("{0} 项可自动修复，已选 {1} 项。点绿色的新名字可以修改。")), NumFixable, NumToFix());
+					TEXT("{0} 项可自动修复，已选 {1} 项。点绿色的新名字可以修改。")), NumFixableTotal, NumToFix());
 			})
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
@@ -573,7 +604,27 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 			.OnCheckStateChanged_Lambda([Item](ECheckBoxState State) { Item->bChecked = State == ECheckBoxState::Checked; })
 		];
 
-	if (Issue.CanAutoFix())
+	if (Issue.IsSettingFix())
+	{
+		// "T_Rock_N  sRGB is on  ->  Turn off sRGB"
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Text(FText::FromName(Issue.Asset.AssetName))
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10.f, 0.f, 0.f, 0.f)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(Issue.Detail)
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(INVTEXT("→"))
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).ColorAndOpacity(ColorGood).Text(Issue.FixLabel)
+		];
+	}
+	else if (Issue.IsRename())
 	{
 		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
 		[
@@ -629,6 +680,15 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 			.ToolTipText(Rule ? Rule->HowToFix : FText::GetEmpty())
 			.Text(Issue.IsFolderIssue() ? Tr(TEXT("Show"), TEXT("定位")) : Tr(TEXT("Open"), TEXT("打开")))
 			.OnClicked_Lambda([this, Item] { OpenOrLocate(*Item); return FReply::Handled(); })
+		];
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ContentPadding(FMargin(6.f, 1.f))
+			.ToolTipText(Tr(TEXT("Stop reporting this one. Saved to the project settings; undo it in Rules > Scan."), TEXT("以后不再报这一项。写入项目设置，可在 规则 > Scan 里恢复。")))
+			.Text(Tr(TEXT("Ignore"), TEXT("忽略")))
+			.OnClicked_Lambda([this, Item] { IgnoreItem(Item); return FReply::Handled(); })
 		];
 	}
 
@@ -699,6 +759,8 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	ScopeFolders = Folders;
 	ScopeAssets = Picked;
 	bHasScanned = true;
+	BannerText = FText::GetEmpty();
+	RedirectorFolders.Reset();
 
 	TArray<FAssetData> Assets;
 	FAssetDoctorScanner::GatherAssets(ScopeFolders, Assets);
@@ -708,10 +770,29 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	}
 
 	Rules = FAssetDoctorScanner::GetRules();
-	Report = FAssetDoctorScanner::Scan(Assets);
+	Report = FAssetDoctorScanner::Scan(Assets, ScopeFolders);
 	if (bDeepScan)
 	{
 		FAssetDoctorScanner::DeepScan(Assets, Report);
+	}
+
+	// Things the user should know about this result, most important first. A message from the action that led here (a fix) stays.
+	if (FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().IsLoadingAssets())
+	{
+		BannerText = Tr(TEXT("The editor is still discovering assets, so this result may be incomplete. Scan again in a moment."),
+			TEXT("编辑器还在加载资产列表，这次结果可能不全，稍后再扫一次。"));
+		RedirectorFolders.Reset();
+	}
+	else if (Report.NumRedirectors > 0 && RedirectorFolders.Num() == 0 && ScopeFolders.Num() > 0)
+	{
+		BannerText = FText::Format(Tr(TEXT("{0} leftover redirectors in the scanned folders."), TEXT("范围内有 {0} 个残留的重定向器。")), Report.NumRedirectors);
+		RedirectorFolders = ScopeFolders;
+	}
+
+	if (ScopeFolders.Num() > 0 && GConfig)
+	{
+		GConfig->SetArray(TEXT("AssetDoctorOne"), TEXT("LastFolders"), ScopeFolders, GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 
 	Items.Reset();
@@ -723,8 +804,26 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 		Item->bChecked = Issue.CanAutoFix();
 		Items.Add(Item);
 	}
+	NumFixableTotal = 0;
+	SeverityCounts[0] = SeverityCounts[1] = SeverityCounts[2] = 0;
+	for (const FItemPtr& Item : Items)
+	{
+		NumFixableTotal += Item->Issue.CanAutoFix() ? 1 : 0;
+		if (const FAssetDoctorRuleInfo* Rule = FindRule(Item->Issue.RuleId))
+		{
+			++SeverityCounts[int32(Rule->Severity)];
+		}
+	}
 	RevalidateNames();
 	RebuildTree();
+}
+
+void SAssetDoctorPanel::LoadLastScope()
+{
+	if (GConfig)
+	{
+		GConfig->GetArray(TEXT("AssetDoctorOne"), TEXT("LastFolders"), LastFolders, GEditorPerProjectIni);
+	}
 }
 
 void SAssetDoctorPanel::Rescan()
@@ -737,7 +836,7 @@ void SAssetDoctorPanel::RevalidateNames()
 	TSet<FString> Targets; // FString hashing ignores case, like asset names do
 	for (const FItemPtr& Item : Items)
 	{
-		if (!Item->Issue.CanAutoFix())
+		if (!Item->Issue.IsRename())
 		{
 			continue;
 		}
@@ -846,13 +945,7 @@ const FAssetDoctorRuleInfo* SAssetDoctorPanel::FindRule(FName RuleId) const
 
 int32 SAssetDoctorPanel::CountSeverity(EAssetDoctorSeverity Severity) const
 {
-	int32 Count = 0;
-	for (const FItemPtr& Item : Items)
-	{
-		const FAssetDoctorRuleInfo* Rule = FindRule(Item->Issue.RuleId);
-		Count += Rule && Rule->Severity == Severity ? 1 : 0;
-	}
-	return Count;
+	return SeverityCounts[int32(Severity)];
 }
 
 int32 SAssetDoctorPanel::NumToFix() const
@@ -925,11 +1018,28 @@ void SAssetDoctorPanel::ScanContentBrowserSelection()
 
 FReply SAssetDoctorPanel::OnFix()
 {
+	// Renaming packages under a running game is asking for trouble.
+	if (GEditor && GEditor->PlayWorld)
+	{
+		BannerText = Tr(TEXT("Stop Play In Editor first, then fix."), TEXT("先停止运行（PIE），再修复。"));
+		RedirectorFolders.Reset();
+		return FReply::Handled();
+	}
+
 	TArray<FAssetDoctorRename> Renames;
+	TArray<FAssetDoctorIssue> SettingFixes;
 	TArray<FString> Folders;
 	for (const FItemPtr& Item : Items)
 	{
-		if (Item->WillFix())
+		if (!Item->WillFix())
+		{
+			continue;
+		}
+		if (Item->Issue.IsSettingFix())
+		{
+			SettingFixes.Add(Item->Issue);
+		}
+		else
 		{
 			FAssetDoctorRename& Rename = Renames.AddDefaulted_GetRef();
 			Rename.Asset = Item->Issue.Asset;
@@ -937,12 +1047,14 @@ FReply SAssetDoctorPanel::OnFix()
 			Folders.AddUnique(Item->Issue.FolderPath);
 		}
 	}
-	if (Renames.Num() == 0)
+	if (Renames.Num() == 0 && SettingFixes.Num() == 0)
 	{
 		return FReply::Handled();
 	}
 
-	const int32 NumRenamed = FAssetDoctorScanner::RenameAssets(Renames);
+	// Settings first, while the assets still answer to the paths in the issues.
+	const int32 NumChanged = SettingFixes.Num() > 0 ? FAssetDoctorScanner::ApplySettingFixes(SettingFixes) : 0;
+	const int32 NumRenamed = Renames.Num() > 0 ? FAssetDoctorScanner::RenameAssets(Renames) : 0;
 
 	// Individually picked assets changed their paths: follow them so the rescan still covers them.
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
@@ -960,28 +1072,30 @@ FReply SAssetDoctorPanel::OnFix()
 		}
 	}
 
+	TArray<FText> Lines;
 	const bool bAutoRedirectors = NumRenamed > 0 && GetDefault<UAssetDoctorOneSettings>()->bFixRedirectorsAfterRename;
-	if (bAutoRedirectors)
+	if (Renames.Num() > 0)
 	{
-		const int32 NumRedirectors = FAssetDoctorScanner::FixUpRedirectors(Folders);
-		BannerText = NumRenamed == Renames.Num()
-			? FText::Format(Tr(TEXT("Renamed {0} assets and fixed up {1} redirectors."), TEXT("已重命名 {0} 个资产，并清理了 {1} 个重定向器。")), NumRenamed, NumRedirectors)
-			: FText::Format(Tr(TEXT("Renamed {0} of {1} assets and fixed up {2} redirectors. See the Message Log for the ones that failed."),
-				TEXT("已重命名 {0} / {1} 个资产，并清理了 {2} 个重定向器。失败的见消息日志。")), NumRenamed, Renames.Num(), NumRedirectors);
+		Lines.Add(NumRenamed == Renames.Num()
+			? FText::Format(Tr(TEXT("Renamed {0} assets."), TEXT("已重命名 {0} 个资产。")), NumRenamed)
+			: FText::Format(Tr(TEXT("Renamed {0} of {1} assets; see the Message Log for the ones that failed."), TEXT("已重命名 {0} / {1} 个资产，失败的见消息日志。")), NumRenamed, Renames.Num()));
+		if (bAutoRedirectors)
+		{
+			Lines.Add(FText::Format(Tr(TEXT("Fixed up {0} redirectors."), TEXT("清理了 {0} 个重定向器。")), FAssetDoctorScanner::FixUpRedirectors(Folders)));
+		}
+		else if (NumRenamed > 0)
+		{
+			Lines.Add(Tr(TEXT("Redirectors were left at the old names."), TEXT("旧名字的位置留有重定向器。")));
+		}
 	}
-	else if (NumRenamed == Renames.Num())
+	if (SettingFixes.Num() > 0)
 	{
-		BannerText = FText::Format(Tr(TEXT("Renamed {0} assets. Redirectors were left at the old names."),
-			TEXT("已重命名 {0} 个资产。旧名字的位置留有重定向器。")), NumRenamed);
+		Lines.Add(FText::Format(Tr(TEXT("Changed the settings of {0} assets and saved them."), TEXT("修改并保存了 {0} 个资产的设置。")), NumChanged));
 	}
-	else
-	{
-		BannerText = FText::Format(Tr(TEXT("Renamed {0} of {1} assets. See the Message Log for the ones that failed. Redirectors were left at the old names."),
-			TEXT("已重命名 {0} / {1} 个资产，失败的见消息日志。旧名字的位置留有重定向器。")), NumRenamed, Renames.Num());
-	}
-	RedirectorFolders = NumRenamed > 0 && !bAutoRedirectors ? Folders : TArray<FString>();
-
 	Rescan();
+	// After the rescan, which starts with a clean banner.
+	BannerText = FText::Join(INVTEXT(" "), Lines);
+	RedirectorFolders = NumRenamed > 0 && !bAutoRedirectors ? Folders : TArray<FString>();
 	return FReply::Handled();
 }
 
@@ -990,7 +1104,7 @@ FReply SAssetDoctorPanel::OnApplyBulk()
 	int32 NumChanged = 0;
 	for (const FItemPtr& Item : Items)
 	{
-		if (Item->bChecked && Item->Issue.CanAutoFix())
+		if (Item->bChecked && Item->Issue.IsRename())
 		{
 			const FString Replaced = Item->NewName.Replace(*FindText, *ReplaceText, ESearchCase::CaseSensitive);
 			if (!Replaced.IsEmpty() && Replaced != Item->NewName)
@@ -1024,7 +1138,7 @@ FReply SAssetDoctorPanel::OnFixRedirectors()
 	return FReply::Handled();
 }
 
-FReply SAssetDoctorPanel::OnExport()
+void SAssetDoctorPanel::ExportHtml()
 {
 	const FString FilePath = FAssetDoctorScanner::ExportHtml(Report, GetScopeLabel());
 	if (FilePath.IsEmpty())
@@ -1037,7 +1151,25 @@ FReply SAssetDoctorPanel::OnExport()
 		FPlatformProcess::LaunchFileInDefaultExternalApplication(*FilePath);
 	}
 	RedirectorFolders.Reset();
-	return FReply::Handled();
+}
+
+void SAssetDoctorPanel::ExportJson(bool bToClipboard)
+{
+	const FString Json = FAssetDoctorScanner::ToJson(Report, GetScopeLabel());
+	if (bToClipboard)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*Json);
+		BannerText = Tr(TEXT("JSON copied to the clipboard."), TEXT("JSON 已复制到剪贴板。"));
+	}
+	else
+	{
+		const FString FilePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("AssetDoctorOne")
+			/ FString::Printf(TEXT("Report_%s.json"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));
+		BannerText = FFileHelper::SaveStringToFile(Json, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+			? FText::Format(Tr(TEXT("Report saved: {0}"), TEXT("报告已保存：{0}")), FText::FromString(FilePath))
+			: Tr(TEXT("Could not write the report file."), TEXT("报告文件写入失败。"));
+	}
+	RedirectorFolders.Reset();
 }
 
 FReply SAssetDoctorPanel::OnOpenSettings()

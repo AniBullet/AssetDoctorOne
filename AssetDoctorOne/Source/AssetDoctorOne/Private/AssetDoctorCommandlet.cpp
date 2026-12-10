@@ -58,7 +58,7 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 		const int32 Severity = int32(Severities.FindRef(Issue.RuleId));
 		++Counts[Severity];
 		const FString Target = Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString();
-		const FString Extra = Issue.CanAutoFix() ? TEXT("-> ") + Issue.SuggestedName : Issue.Detail.ToString();
+		const FString Extra = Issue.IsRename() ? TEXT("-> ") + Issue.SuggestedName : Issue.Detail.ToString();
 		UE_LOG(LogAssetDoctor, Display, TEXT("[%s] %s  %s  %s"), SeverityNames[Severity], *Issue.RuleId.ToString(), *Target, *Extra);
 	}
 	UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: %d assets checked, %d errors, %d warnings, %d infos."), Report.NumAssets, Counts[0], Counts[1], Counts[2]);
