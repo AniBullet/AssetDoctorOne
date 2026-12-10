@@ -48,6 +48,7 @@ namespace
 	const FName DimensionsTag(TEXT("Dimensions"));
 	const FName CompressionTag(TEXT("CompressionSettings"));
 	const FName SRGBTag(TEXT("SRGB"));
+	const FName TextureGroupTag(TEXT("LODGroup"));
 	const FName TrianglesTag(TEXT("Triangles"));
 	const FName LODsTag(TEXT("LODs"));
 	const FName NaniteTag(TEXT("NaniteEnabled"));
@@ -308,8 +309,8 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 	SetFix(AssetDoctorRules::PathTooLong, Tr(TEXT("Shorten the asset name or move it to a shallower folder."), TEXT("缩短资产名，或移到层级更浅的文件夹。")));
 	SetFix(AssetDoctorRules::TopLevelAsset, MoveAsset);
 	SetFix(AssetDoctorRules::MapOutsideMaps, MoveAsset);
-	SetFix(AssetDoctorRules::TextureNotPowerOfTwo, Tr(TEXT("Resize the source image to a power of two (256, 512, 1024...) and reimport. For UI textures, ignore the asset instead."),
-		TEXT("把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图可以右键忽略。")));
+	SetFix(AssetDoctorRules::TextureNotPowerOfTwo, Tr(TEXT("Resize the source image to a power of two (256, 512, 1024...) and reimport. For UI textures, set Texture Group to UI and they are no longer reported."),
+		TEXT("把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图把“纹理组”设成 UI 就不再报。")));
 	SetFix(AssetDoctorRules::TextureTooBig, Tr(TEXT("Shrink the source image, or set Maximum Texture Size in the texture editor."), TEXT("缩小源图，或在贴图编辑器里设置“最大纹理尺寸”。")));
 	SetFix(AssetDoctorRules::TextureSuffix, Tr(TEXT("Rename the texture so it ends with the suffix for its usage."), TEXT("给贴图改名，以对应用途的后缀结尾。")));
 	SetFix(AssetDoctorRules::MeshNoLODs, Tr(TEXT("Open the static mesh and enable Nanite, or pick a LOD Group in LOD Settings."), TEXT("打开静态网格，启用 Nanite，或在“LOD 设置”里选一个 LOD 组。")));
@@ -593,7 +594,10 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			if (Asset.GetTagValue(DimensionsTag, Dimensions) && AssetDoctor::ParseDimensions<TCHAR>(ToCore(Dimensions), Width, Height))
 			{
 				const FText Size = FText::FromString(FString::Printf(TEXT("%d x %d"), int32(Width), int32(Height)));
-				if (Settings->bCheckTexturePowerOfTwo && (!AssetDoctor::IsPowerOfTwo(Width) || !AssetDoctor::IsPowerOfTwo(Height)))
+				// UI textures have no mips and are not streamed, so their size is free.
+				FString TextureGroup;
+				const bool bUITexture = Asset.GetTagValue(TextureGroupTag, TextureGroup) && TextureGroup.EndsWith(TEXT("_UI"), ESearchCase::IgnoreCase);
+				if (Settings->bCheckTexturePowerOfTwo && !bUITexture && (!AssetDoctor::IsPowerOfTwo(Width) || !AssetDoctor::IsPowerOfTwo(Height)))
 				{
 					AddAssetIssue(AssetDoctorRules::TextureNotPowerOfTwo, Size);
 				}

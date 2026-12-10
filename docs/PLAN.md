@@ -110,6 +110,7 @@ AssetDoctorOne (Editor 模块)
 - `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）
 - 新建资产时 `OnInMemoryAssetCreated` 拿到的已经是最终名字（影响新资产提示准不准）
 - 改名后自动 `FixupReferencers` 不弹多余对话框；`-run=AssetDoctor` 在无界面下能跑完
+- 贴图的 `LODGroup` 注册表标签存在且 UI 组的值以 `_UI` 结尾（用来跳过 UI 贴图的 2 的幂检查；取不到时照常报）
 - 贴图的 `CompressionSettings`、`SRGB` 和静态网格的 `Triangles`、`LODs`、`NaniteEnabled` 注册表标签的名字与取值（`TC_Normalmap`、`True`）
 - 改设置类修复保存后，注册表标签随之更新，重扫不再报
 - 空文件夹判断（`GetSubPaths` + `HasAssets`）不把只含外部 Actor 的目录误报

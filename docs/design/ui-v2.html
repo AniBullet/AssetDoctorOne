@@ -246,7 +246,7 @@ const RULES = {
   tlin:   { title:'贴图 · 数据贴图开了 sRGB', why:'粗糙度、金属度、AO、遮罩是数据不是颜色，开着 sRGB 数值会被扭曲。', fix:true, set:true, sev:'warn' },
   nolod:  { title:'静态网格 · 面数高但没有 LOD', why:'超过 50000 三角面、只有 1 级 LOD、也没开 Nanite，远处照样全量渲染。', fix:false, sev:'warn', how:'在静态网格编辑器里设 LOD 组自动生成，或启用 Nanite。' },
   fempty: { title:'文件夹 · 空文件夹', why:'空文件夹多半是移动资产后的残留，版本控制里还经常不同步。', fix:false, sev:'info', how:'在内容浏览器里删除。删不掉说明里面还有重定向器，先对它执行“修复重定向器”。' },
-  pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图除外。', fix:false, sev:'info', how:'把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图可以右键忽略。' },
+  pot:    { title:'贴图 · 尺寸不是 2 的幂', why:'非 2 的幂的贴图不能生成 Mipmap，也不能流送。纹理组是 UI 的贴图不查。', fix:false, sev:'info', how:'把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图把“纹理组”设成 UI 就不再报。' },
   bpc:    { title:'蓝图 · 编译有问题', why:'编译报错的蓝图运行时会出问题，还可能导致打包失败。', fix:false, sev:'error', how:'打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。' },
   loose:  { title:'蓝图 · 游离节点', why:'没有任何连线的节点不会执行，是残留物，会误导后来看图的人。', fix:false, sev:'info', how:'打开蓝图，删掉没连线的节点，或把它们接上。' },
   uv:     { title:'静态网格 · 光照 UV', why:'光照 UV 缺失、重叠或越界，烘焙出的光照会出错。', fix:false, sev:'warn', how:'在静态网格的构建设置里打开“生成光照贴图 UV”。' },
