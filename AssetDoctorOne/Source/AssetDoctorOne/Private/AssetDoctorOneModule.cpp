@@ -118,7 +118,9 @@ private:
 	{
 		Style = MakeShared<FSlateStyleSet>(StyleName);
 		Style->SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("AssetDoctorOne"))->GetBaseDir() / TEXT("Resources"));
-		Style->Set("AssetDoctor.Glyph", new FSlateVectorImageBrush(Style->RootToContentDir(TEXT("Icons/Glyph"), TEXT(".svg")), FVector2D(16.f, 16.f)));
+		const FString Glyph = Style->RootToContentDir(TEXT("Icons/Glyph"), TEXT(".svg"));
+		Style->Set("AssetDoctor.Glyph", new FSlateVectorImageBrush(Glyph, FVector2D(16.f, 16.f)));
+		Style->Set("AssetDoctor.Toolbar", new FSlateVectorImageBrush(Glyph, FVector2D(20.f, 20.f)));
 		FSlateStyleRegistry::RegisterSlateStyle(*Style);
 	}
 
@@ -229,6 +231,15 @@ private:
 	void RegisterMenus()
 	{
 		FToolMenuOwnerScoped OwnerScoped(this);
+
+		// Next to Play in the level editor's toolbar: one click opens the panel.
+		UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.PlayToolBar");
+		Toolbar->FindOrAddSection("AssetDoctor").AddEntry(FToolMenuEntry::InitToolBarButton(
+			"AssetDoctorOpen",
+			FUIAction(FExecuteAction::CreateLambda([] { FGlobalTabmanager::Get()->TryInvokeTab(TabId); })),
+			INVTEXT("Asset Doctor"),
+			Tr(TEXT("Open Asset Doctor: check assets against the project's conventions and fix them."), TEXT("打开 Asset Doctor：按项目规范检查资产并修复。")),
+			FSlateIcon(StyleName, "AssetDoctor.Toolbar")));
 		const FText Label = Tr(TEXT("Check with Asset Doctor"), TEXT("用 Asset Doctor 检查"));
 
 		UToolMenu* FolderMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.FolderContextMenu");
