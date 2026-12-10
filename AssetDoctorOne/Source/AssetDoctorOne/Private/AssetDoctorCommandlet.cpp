@@ -6,9 +6,49 @@
 #include "AssetDoctorScanner.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+namespace
+{
+	FString BaselineKey(const FString& RuleId, const FString& Target)
+	{
+		return RuleId + TEXT("|") + Target;
+	}
+
+	/** Reads the issues of an earlier JSON report. False when the file is missing or not a report. */
+	bool LoadBaseline(const FString& Path, TSet<FString>& OutKnown)
+	{
+		FString Text;
+		TSharedPtr<FJsonObject> Root;
+		if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
+		{
+			return false;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Issues = nullptr;
+		if (!Root->TryGetArrayField(TEXT("issues"), Issues) || !Issues)
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Value : *Issues)
+		{
+			const TSharedPtr<FJsonObject>* Issue = nullptr;
+			FString RuleId;
+			FString Target;
+			if (Value.IsValid() && Value->TryGetObject(Issue) && Issue && (*Issue)->TryGetStringField(TEXT("rule"), RuleId)
+				&& ((*Issue)->TryGetStringField(TEXT("asset"), Target) || (*Issue)->TryGetStringField(TEXT("folder"), Target)))
+			{
+				OutKnown.Add(BaselineKey(RuleId, Target));
+			}
+		}
+		return true;
+	}
+}
 
 UAssetDoctorCommandlet::UAssetDoctorCommandlet()
 {
@@ -50,17 +90,57 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	{
 		Severities.Add(Rule.Id, Rule.Severity);
 	}
+	// -Baseline=file: issues already in that earlier report are accepted as known, only new ones are listed and counted.
+	// -UpdateBaseline rewrites the file from this run. This is how a project with old content starts gating new content.
+	FString BaselinePath = Values.FindRef(TEXT("Baseline"));
+	const bool bUpdateBaseline = HasSwitch(TEXT("UpdateBaseline"));
+	TSet<FString> Known;
+	if (!BaselinePath.IsEmpty())
+	{
+		BaselinePath = FPaths::ConvertRelativePathToFull(BaselinePath);
+		if (!bUpdateBaseline && !LoadBaseline(BaselinePath, Known))
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not read the baseline %s. Create it with -Baseline=<file> -UpdateBaseline."), *BaselinePath);
+			return 2;
+		}
+	}
+	else if (bUpdateBaseline)
+	{
+		UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: -UpdateBaseline needs -Baseline=<file>."));
+		return 2;
+	}
+
 	static const TCHAR* SeverityNames[] = { TEXT("error"), TEXT("warning"), TEXT("info") };
 	int32 Counts[3] = { 0, 0, 0 };
+	int32 NumKnown = 0;
 	for (const FAssetDoctorIssue& Issue : Report.Issues)
 	{
 		const int32 Severity = int32(Severities.FindRef(Issue.RuleId));
-		++Counts[Severity];
 		const FString Target = Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString();
+		if (Known.Contains(BaselineKey(Issue.RuleId.ToString(), Target)))
+		{
+			++NumKnown;
+			continue;
+		}
+		++Counts[Severity];
 		const FString Extra = Issue.IsRename() ? TEXT("-> ") + Issue.SuggestedName : Issue.Detail.ToString();
 		UE_LOG(LogAssetDoctor, Display, TEXT("[%s] %s  %s  %s"), SeverityNames[Severity], *Issue.RuleId.ToString(), *Target, *Extra);
 	}
 	UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: %d assets checked, %d errors, %d warnings, %d infos."), Report.NumAssets, Counts[0], Counts[1], Counts[2]);
+	if (NumKnown > 0)
+	{
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: %d known issues from the baseline are not listed or counted."), NumKnown);
+	}
+	if (bUpdateBaseline)
+	{
+		if (!FFileHelper::SaveStringToFile(FAssetDoctorScanner::ToJson(Report, Scope), *BaselinePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not write %s"), *BaselinePath);
+			return 2;
+		}
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: baseline written with %d issues: %s"), Report.Issues.Num(), *BaselinePath);
+		return 0;
+	}
 
 	if (HasSwitch(TEXT("Json")))
 	{

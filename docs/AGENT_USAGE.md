@@ -21,8 +21,19 @@ UnrealEditor-Cmd.exe "D:\Proj\Proj.uproject" -run=AssetDoctor /Game/Env /Game/Ch
 | `-Html` | 写 HTML 报告到 `Saved/AssetDoctorOne/` | 不写 |
 | `-Deep` | 加跑深度规则（会加载蓝图、静态网格、音频，慢） | 关 |
 | `-FailOn=error\|warning\|info\|none` | 出现该级别及以上问题时退出码为 1 | `error` |
+| `-Baseline=文件` | 该文件（之前的 JSON 报告）里已有的问题视为已知：不列出、不计入退出码 | 不用 |
+| `-UpdateBaseline` | 用本次结果重写 `-Baseline` 指向的文件，退出码 0 | |
 
-退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去。
+退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去或基线读不了。
+
+老项目接入：先存一份基线，之后 CI 只拦新增的问题，老问题慢慢清。问题按“规则 + 资产路径”匹配，资产改名或移动后会算作新问题。
+
+```bat
+:: 一次性：把现状存成基线，提交进仓库
+UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Baseline=D:\Proj\Build\AssetDoctorBaseline.json -UpdateBaseline
+:: CI：只对基线之外的问题失败
+UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Baseline=D:\Proj\Build\AssetDoctorBaseline.json -FailOn=warning
+```
 
 每个问题也会打一行日志：`[warning] Naming.Affix  /Game/Env/rock  -> SM_Rock`
 
