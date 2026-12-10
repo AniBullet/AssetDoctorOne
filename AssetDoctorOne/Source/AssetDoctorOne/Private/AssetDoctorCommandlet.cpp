@@ -97,7 +97,8 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	TSet<FString> Known;
 	if (!BaselinePath.IsEmpty())
 	{
-		BaselinePath = FPaths::ConvertRelativePathToFull(BaselinePath);
+		// Relative paths are taken from the project folder: a baseline is a file that gets committed with the project.
+		BaselinePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), BaselinePath);
 		if (!bUpdateBaseline && !LoadBaseline(BaselinePath, Known))
 		{
 			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not read the baseline %s. Create it with -Baseline=<file> -UpdateBaseline."), *BaselinePath);
@@ -142,6 +143,16 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
+	// With a baseline, the exported reports hold what the log and the exit code are about: the new issues only.
+	FAssetDoctorReport NewOnly = Report;
+	if (NumKnown > 0)
+	{
+		NewOnly.Issues.RemoveAll([&Known](const FAssetDoctorIssue& Issue)
+		{
+			return Known.Contains(BaselineKey(Issue.RuleId.ToString(), Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString()));
+		});
+	}
+
 	if (HasSwitch(TEXT("Json")))
 	{
 		FString JsonPath = Values.FindRef(TEXT("Json"));
@@ -150,7 +161,7 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 			JsonPath = FPaths::ProjectSavedDir() / TEXT("AssetDoctorOne") / TEXT("Report.json");
 		}
 		JsonPath = FPaths::ConvertRelativePathToFull(JsonPath);
-		if (FFileHelper::SaveStringToFile(FAssetDoctorScanner::ToJson(Report, Scope), *JsonPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		if (FFileHelper::SaveStringToFile(FAssetDoctorScanner::ToJson(NewOnly, Scope), *JsonPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
 			UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: JSON report: %s"), *JsonPath);
 		}
@@ -162,7 +173,7 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	}
 	if (HasSwitch(TEXT("Html")))
 	{
-		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: HTML report: %s"), *FAssetDoctorScanner::ExportHtml(Report, Scope));
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: HTML report: %s"), *FAssetDoctorScanner::ExportHtml(NewOnly, Scope));
 	}
 
 	const FString FailOn = Values.Contains(TEXT("FailOn")) ? Values[TEXT("FailOn")].ToLower() : FString(TEXT("error"));

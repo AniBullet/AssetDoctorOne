@@ -596,8 +596,8 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			{
 				const FText Size = FText::FromString(FString::Printf(TEXT("%d x %d"), int32(Width), int32(Height)));
 				// UI textures have no mips and are not streamed, so their size is free.
-				FString TextureGroup;
-				const bool bUITexture = Asset.GetTagValue(TextureGroupTag, TextureGroup) && TextureGroup.EndsWith(TEXT("_UI"), ESearchCase::IgnoreCase);
+				FString TextureGroupValue;
+				const bool bUITexture = Asset.GetTagValue(TextureGroupTag, TextureGroupValue) && TextureGroupValue.EndsWith(TEXT("_UI"), ESearchCase::IgnoreCase);
 				if (Settings->bCheckTexturePowerOfTwo && !bUITexture && (!AssetDoctor::IsPowerOfTwo(Width) || !AssetDoctor::IsPowerOfTwo(Height)))
 				{
 					AddAssetIssue(AssetDoctorRules::TextureNotPowerOfTwo, Size);
@@ -605,17 +605,14 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 				// The source may be larger as long as "Maximum Texture Size" caps what gets built. That cap is also the fix:
 				// nothing is lost, the source image stays as it is.
 				FString CapValue;
-				const bool bHasCapTag = Asset.GetTagValue(MaxTextureSizeTag, CapValue);
+				Asset.GetTagValue(MaxTextureSizeTag, CapValue);
 				const int32 Cap = FCString::Atoi(*CapValue);
 				const bool bCapped = Cap > 0 && Cap <= Settings->MaxTextureSize;
 				if (Settings->MaxTextureSize > 0 && !bCapped && (Width > Settings->MaxTextureSize || Height > Settings->MaxTextureSize))
 				{
 					FAssetDoctorIssue& TooBig = AddAssetIssue(AssetDoctorRules::TextureTooBig, FText::Format(
 						Tr(TEXT("{0}, the limit is {1}"), TEXT("{0}，上限 {1}")), Size, Settings->MaxTextureSize));
-					if (bHasCapTag)
-					{
-						TooBig.FixLabel = FText::Format(Tr(TEXT("Set Maximum Texture Size to {0}"), TEXT("把“最大纹理尺寸”设为 {0}")), Settings->MaxTextureSize);
-					}
+					TooBig.FixLabel = FText::Format(Tr(TEXT("Set Maximum Texture Size to {0}"), TEXT("把“最大纹理尺寸”设为 {0}")), Settings->MaxTextureSize);
 				}
 			}
 		}

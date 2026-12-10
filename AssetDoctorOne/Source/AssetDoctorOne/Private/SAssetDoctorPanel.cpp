@@ -69,9 +69,8 @@ namespace
 	{
 		if (Item.DiffSource != Item.NewName || Item.DiffMarkup.IsEmpty())
 		{
-			using FCoreString = std::basic_string<TCHAR>;
 			const FString OldName = Item.Issue.Asset.AssetName.ToString();
-			const std::vector<bool> Added = AssetDoctor::AddedMask(FCoreString(*OldName), FCoreString(*Item.NewName));
+			const std::vector<bool> Added = AssetDoctor::AddedMask(std::basic_string<TCHAR>(*OldName), std::basic_string<TCHAR>(*Item.NewName));
 			FString Markup;
 			bool bOpen = false;
 			for (int32 Index = 0; Index < Item.NewName.Len(); ++Index)
@@ -504,6 +503,15 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeBanner()
 				.Visibility_Lambda([this] { return RedirectorFolders.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
 				.OnClicked(this, &SAssetDoctorPanel::OnFixRedirectors)
 			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(SButton)
+				.Text(Tr(TEXT("Undo Renames"), TEXT("撤销改名")))
+				.ToolTipText(Tr(TEXT("Give the assets renamed by the last Fix their old names back. Setting changes are not undone."),
+					TEXT("把上一次修复改名的资产改回原来的名字。设置类的修改不会撤销。")))
+				.Visibility_Lambda([this] { return UndoRenames.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+				.OnClicked(this, &SAssetDoctorPanel::OnUndoRenames)
+			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SButton)
@@ -511,6 +519,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeBanner()
 				.OnClicked_Lambda([this]
 				{
 					BannerText = FText::GetEmpty();
+					UndoRenames.Reset();
 					RedirectorFolders.Reset();
 					return FReply::Handled();
 				})
@@ -865,6 +874,8 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	bHasScanned = true;
 	BannerText = FText::GetEmpty();
 	RedirectorFolders.Reset();
+	UndoRenames.Reset();
+	UndoFolders.Reset();
 
 	TArray<FAssetData> Assets;
 	FAssetDoctorScanner::GatherAssets(ScopeFolders, Assets);
@@ -1175,18 +1186,25 @@ FReply SAssetDoctorPanel::OnFix()
 	const int32 NumRenamed = Renames.Num() > 0 ? FAssetDoctorScanner::RenameAssets(Renames) : 0;
 
 	// Individually picked assets changed their paths: follow them so the rescan still covers them.
+	// The same lookup gives the way back: the asset as it is now plus its old name.
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	TArray<FAssetDoctorRename> NewUndo;
 	for (const FAssetDoctorRename& Rename : Renames)
 	{
+		const FString Target = Rename.Asset.PackagePath.ToString() / Rename.NewName + TEXT(".") + Rename.NewName;
+		const FAssetData Renamed = Registry.GetAssetByObjectPath(FSoftObjectPath(Target));
+		if (!Renamed.IsValid() || Renamed.IsRedirector())
+		{
+			continue;
+		}
+		FAssetDoctorRename& Back = NewUndo.AddDefaulted_GetRef();
+		Back.Asset = Renamed;
+		Back.NewName = Rename.Asset.AssetName.ToString();
+
 		const int32 Index = ScopeAssets.IndexOfByPredicate([&Rename](const FAssetData& Asset) { return Asset.PackageName == Rename.Asset.PackageName; });
 		if (Index != INDEX_NONE)
 		{
-			const FString Target = Rename.Asset.PackagePath.ToString() / Rename.NewName + TEXT(".") + Rename.NewName;
-			const FAssetData Renamed = Registry.GetAssetByObjectPath(FSoftObjectPath(Target));
-			if (Renamed.IsValid())
-			{
-				ScopeAssets[Index] = Renamed;
-			}
+			ScopeAssets[Index] = Renamed;
 		}
 	}
 
@@ -1214,6 +1232,49 @@ FReply SAssetDoctorPanel::OnFix()
 	// After the rescan, which starts with a clean banner.
 	BannerText = FText::Join(INVTEXT(" "), Lines);
 	RedirectorFolders = NumRenamed > 0 && !bAutoRedirectors ? Folders : TArray<FString>();
+	UndoRenames = MoveTemp(NewUndo);
+	UndoFolders = Folders;
+	return FReply::Handled();
+}
+
+FReply SAssetDoctorPanel::OnUndoRenames()
+{
+	if (GEditor && GEditor->PlayWorld)
+	{
+		BannerText = Tr(TEXT("Stop Play In Editor first, then undo."), TEXT("先停止运行（PIE），再撤销。"));
+		return FReply::Handled();
+	}
+
+	const TArray<FAssetDoctorRename> Back = MoveTemp(UndoRenames);
+	const TArray<FString> Folders = MoveTemp(UndoFolders);
+	UndoRenames.Reset();
+	UndoFolders.Reset();
+	const int32 NumRestored = FAssetDoctorScanner::RenameAssets(Back);
+	if (NumRestored > 0 && GetDefault<UAssetDoctorOneSettings>()->bFixRedirectorsAfterRename)
+	{
+		FAssetDoctorScanner::FixUpRedirectors(Folders);
+	}
+
+	// Follow individually picked assets back to their old paths.
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	for (const FAssetDoctorRename& Rename : Back)
+	{
+		const int32 Index = ScopeAssets.IndexOfByPredicate([&Rename](const FAssetData& Asset) { return Asset.PackageName == Rename.Asset.PackageName; });
+		if (Index != INDEX_NONE)
+		{
+			const FString Target = Rename.Asset.PackagePath.ToString() / Rename.NewName + TEXT(".") + Rename.NewName;
+			const FAssetData Restored = Registry.GetAssetByObjectPath(FSoftObjectPath(Target));
+			if (Restored.IsValid())
+			{
+				ScopeAssets[Index] = Restored;
+			}
+		}
+	}
+
+	Rescan();
+	BannerText = NumRestored == Back.Num()
+		? FText::Format(Tr(TEXT("{0} assets have their old names back."), TEXT("已把 {0} 个资产改回原名。")), NumRestored)
+		: FText::Format(Tr(TEXT("{0} of {1} assets have their old names back; see the Message Log for the rest."), TEXT("已把 {0} / {1} 个资产改回原名，其余见消息日志。")), NumRestored, Back.Num());
 	return FReply::Handled();
 }
 

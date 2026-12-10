@@ -157,7 +157,7 @@
       <button class="btn" id="applyBulk">应用到已勾选</button>
       <button class="btn ghost" id="resetNames">还原建议名</button>
     </div>
-    <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="redirBtn">知道了</button></div>
+    <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="undoBtn" title="把上一次修复改名的资产改回原名。设置类的修改不会撤销。">撤销改名</button><button class="btn" id="redirBtn">知道了</button></div>
     <div class="foot">
       <span class="info" id="footInfo"></span>
       <button class="link" id="bulkToggle">批量替换…</button>
@@ -197,6 +197,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>速度</td><td>默认只读资产注册表，不加载资产。要加载资产的检查收在"深度检查"开关里，可中途取消。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
     <tr><td>新资产提示</td><td>新建 / 导入时命名不对就提示，带链接进面板。</td><td>问题在产生的时候最便宜。</td></tr>
     <tr><td>改设置的修复</td><td>和改名用同一种行：<code>资产 现状 → 要改成什么</code>，同一个勾选框、同一个"修复"按钮。</td><td>用户只需要学会一种操作。</td></tr>
+    <tr><td>撤销改名</td><td>修复后的结果条上有“撤销改名”，把刚改的名字一键改回去（到下次扫描前有效）。</td><td>批量改名最让人不放心的是“改错了怎么办”。</td></tr>
     <tr><td>快捷键</td><td>F5 重新扫描，Ctrl+F 跳到搜索框。</td><td>改完一批手动问题后按一下就知道还剩多少。</td></tr>
     <tr><td>导出</td><td>一个下拉：HTML 报告、JSON 文件、复制 JSON、复制诊断信息。</td><td>给人、给脚本、给 AI、给反馈问题，各有一条最短的路。</td></tr>
   </table>
@@ -404,7 +405,10 @@ $('applyBulk').onclick = () => { const f = $('find').value; if (!f) return toast
   let n = 0; items.filter(i => i.checked && i.name).forEach(i => { const v = i.name.split(f).join($('repl').value); if (v !== i.name) { i.name = v; n++; } });
   validate(); render(); toast(`改了 ${n} 个建议名`); };
 $('resetNames').onclick = () => { items.forEach(i => { if (i.sug) i.name = i.sug; }); validate(); render(); };
-$('fixBtn').onclick = () => { const on = items.filter(i => i.checked), nSet = on.filter(i => RULES[i.rule].set).length, n = on.length - nSet; items = items.filter(i => !i.checked); validate();
+let undoStack = [];
+$('undoBtn').onclick = () => { const n = undoStack.length; items = items.concat(undoStack.map(i => ({ ...i, checked:true }))).sort((a, b) => a.id - b.id); undoStack = []; validate();
+  $('bannerText').textContent = `已把 ${n} 个资产改回原名。`; $('undoBtn').hidden = true; render(); };
+$('fixBtn').onclick = () => { const on = items.filter(i => i.checked), nSet = on.filter(i => RULES[i.rule].set).length, n = on.length - nSet; undoStack = on.filter(i => !RULES[i.rule].set); $('undoBtn').hidden = !undoStack.length; items = items.filter(i => !i.checked); validate();
   $('bannerText').textContent = [nSet ? `已修正 ${nSet} 个资产的设置` : '', n ? `已重命名 ${n} 个资产，并清理了 ${n} 个重定向器` : ''].filter(Boolean).join('；') + '。'; $('banner').hidden = false; render(); };
 $('redirBtn').onclick = () => { $('banner').hidden = true; };
 $('scanBtn').onclick = e => { e.stopPropagation(); $('exportMenu').hidden = true; $('scanMenu').hidden = !$('scanMenu').hidden; };

@@ -2,7 +2,7 @@
 
 ### v0.1
 
-- 命名检查与修复：类型前缀 / 后缀、单词首字母大写、分隔符；每行预览 `旧名 → 新名`，新名字里高亮改动的部分，可改、可批量查找替换，一键重命名
+- 命名检查与修复：类型前缀 / 后缀、单词首字母大写、分隔符；每行预览 `旧名 → 新名`，新名字里高亮改动的部分，可改、可批量查找替换，一键重命名，改完可一键撤销
 - 文件夹与位置检查：非法字符、大小写、禁用名、路径过长、资产在根目录、关卡不在 Maps 文件夹
 - 贴图尺寸检查：不是 2 的幂（UI 纹理组不查）；超过上限，可一键设“最大纹理尺寸”，不动源图
 - 一键清理重定向器、导出 HTML 报告（汇总卡片、目录、深浅色自适应）、忽略（单条问题，或整个资产 / 文件夹）
@@ -13,7 +13,7 @@
 - 命令行检查 `-run=AssetDoctor`（CI 用，可带基线只拦新增问题）、Python / 蓝图接口、JSON 报告
 - 默认只读资产注册表，不加载资产；规则在项目设置里可改；界面中英双语
 
-- Naming check and fix: type prefix / suffix, capitalized words, separators; every row previews `old name → new name`, with the changed characters highlighted, editable, with bulk find and replace and one-click rename
+- Naming check and fix: type prefix / suffix, capitalized words, separators; every row previews `old name → new name`, with the changed characters highlighted, editable, with bulk find and replace, one-click rename and one-click undo
 - Folder and location checks: illegal characters, casing, disallowed names, long paths, assets in the content root, levels outside the maps folder
 - Texture size checks: not a power of two (the UI texture group is exempt); larger than the limit, fixed in one click by setting Maximum Texture Size, the source image is untouched
 - One-click redirector fix-up, HTML report export (summary cards, table of contents, light and dark), ignore (a single finding, or a whole asset / folder)

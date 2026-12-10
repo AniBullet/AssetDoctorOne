@@ -103,6 +103,7 @@ private:
 	FReply OnApplyBulk();
 	FReply OnResetNames();
 	FReply OnFixRedirectors();
+	FReply OnUndoRenames();
 	TSharedRef<SWidget> MakeExportMenu();
 	void ExportHtml();
 	void ExportJson(bool bToClipboard);
@@ -148,6 +149,9 @@ private:
 	FString ReplaceText;
 	FText BannerText;
 	TArray<FString> RedirectorFolders;
+	/** The last Fix in reverse: each renamed asset as it is now, with the name it had before. Offered in the banner until the next scan. */
+	TArray<FAssetDoctorRename> UndoRenames;
+	TArray<FString> UndoFolders;
 
 	TSharedPtr<STreeView<FNodePtr>> TreeView;
 };
