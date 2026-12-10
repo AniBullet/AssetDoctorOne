@@ -64,6 +64,9 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
   "assets": 120,
   "assetsWithIssues": 7,
   "errors": 1, "warnings": 5, "infos": 2,
+  "redirectors": 0,
+  "autoFixable": 5,
+  "byRule": { "Naming.Affix": 4, "Naming.Casing": 1, "Folder.Characters": 1, "Texture.PowerOfTwo": 2 },
   "issues": [
     {
       "rule": "Naming.Affix",
@@ -89,6 +92,7 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 
 - 有 `fix` = 可以一键改设置修复（`fix_all` 会做），内容是将要做的改动
 - `redirectors`（顶层）= 范围内残留的重定向器数量
+- `autoFixable`（顶层）= `fix_all` 能修掉的问题数；`byRule` = 每条规则的问题数。先看这两个再决定要不要遍历 `issues`
 - 有 `suggestedName` = 可以自动改名修复；`suggestedName` 和 `fix` 都没有 = 需要人工处理，具体情况在 `detail`，做法在 `howToFix`
 - 没有 `asset` 字段 = 问题出在文件夹本身
 - `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail`、`howToFix` 是给人看的文字，随编辑器语言变，不要解析

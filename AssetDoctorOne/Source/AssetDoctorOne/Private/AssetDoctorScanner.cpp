@@ -939,11 +939,15 @@ FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FStr
 	};
 
 	int32 Counts[3] = { 0, 0, 0 };
+	int32 NumAutoFixable = 0;
+	TMap<FName, int32> CountByRule;
 	TArray<TSharedPtr<FJsonValue>> Issues;
 	for (const FAssetDoctorIssue& Issue : Report.Issues)
 	{
 		const FAssetDoctorRuleInfo Rule = RulesById.FindRef(Issue.RuleId);
 		++Counts[int32(Rule.Severity)];
+		++CountByRule.FindOrAdd(Issue.RuleId);
+		NumAutoFixable += Issue.CanAutoFix() ? 1 : 0;
 
 		const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 		Object->SetStringField(TEXT("rule"), Issue.RuleId.ToString());
@@ -986,6 +990,14 @@ FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FStr
 	Root->SetNumberField(TEXT("warnings"), Counts[1]);
 	Root->SetNumberField(TEXT("infos"), Counts[2]);
 	Root->SetNumberField(TEXT("redirectors"), Report.NumRedirectors);
+	// A summary first, so a script or an agent can decide what to do without walking every issue.
+	Root->SetNumberField(TEXT("autoFixable"), NumAutoFixable);
+	const TSharedRef<FJsonObject> ByRule = MakeShared<FJsonObject>();
+	for (const TPair<FName, int32>& Pair : CountByRule)
+	{
+		ByRule->SetNumberField(Pair.Key.ToString(), Pair.Value);
+	}
+	Root->SetObjectField(TEXT("byRule"), ByRule);
 	Root->SetArrayField(TEXT("issues"), Issues);
 
 	FString Json;
