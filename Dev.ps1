@@ -71,7 +71,7 @@ switch ($Command) {
     "build" {
         $Build = Join-Path (Get-EngineDir) "Engine\Build\BatchFiles\Build.bat"
         & $Build "${ProjectName}Editor" Win64 Development "-Project=$Project" -WaitMutex
-        if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Build failed. The first error above is the one to fix; later ones often follow from it." }
+        if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Build failed. The first error above is the one to fix; later ones often follow from it. (A Blueprint-only project has no editor target: add any C++ class to it once.)" }
         Write-Host "Build OK" -ForegroundColor Green
     }
     "test" {

@@ -3,6 +3,7 @@
 
     python Tools/preflight.py                      check the plugin source tree
     python Tools/preflight.py --zips Packages/Release   also check the packaged zips
+    python Tools/preflight.py --strict             conventions (copyright notice on every source file) fail instead of being noted
 
 Checks what Fab's upload scan and review look at (see docs/RELEASING.md for the source of each rule),
 plus the mistakes that are easy to make when cutting a release. Exit code 1 when anything fails.
@@ -21,10 +22,16 @@ MAX_PATH_IN_PLUGIN = 170  # leaves room for the user's project path under the Wi
 
 problems = []
 notes = []
+strict = False
 
 
 def fail(message):
     problems.append(message)
+
+
+def convention(message):
+    """Not in Fab's published requirements, but reviewers have asked for it: a failure only with --strict."""
+    (problems if strict else notes).append(message)
 
 
 def find_plugin():
@@ -102,18 +109,25 @@ def check_source_tree(uplugin):
         # Every source file must open with the copyright notice; shared test tables (.inl) are included into one that does.
         if path.suffix != ".inl":
             if not re.match(r"//\s*Copyright", first):
-                fail(f"no copyright notice on the first line: {relative}")
+                convention(f"no copyright notice on the first line: {relative}")
             elif copyright_line is None:
                 copyright_line = first
             elif first != copyright_line:
-                fail(f"copyright notice differs from the other files: {relative}")
+                convention(f"copyright notice differs from the other files: {relative}")
         if "\t" not in text and path.suffix in (".h", ".cpp") and len(text.splitlines()) > 5:
             notes.append(f"indented with spaces, the rest uses tabs: {relative}")
 
+    # Release notes live in CHANGELOG.md, or (older layout) in every docs/*.md that keeps a "### vX.Y" history.
     version = str(descriptor.get("VersionName", ""))
+    heading = re.compile(rf"(?m)^### v{re.escape(version)}\b")
     changelog = ROOT / "CHANGELOG.md"
-    if not changelog.is_file() or not re.search(rf"(?m)^### v{re.escape(version)}\b", changelog.read_text(encoding="utf-8")):
-        fail(f"CHANGELOG.md has no \"### v{version}\" section")
+    histories = [changelog] if changelog.is_file() else [
+        path for path in sorted((ROOT / "docs").glob("*.md")) if re.search(r"(?m)^### v\d", path.read_text(encoding="utf-8"))]
+    if not histories:
+        fail("no release notes found: expected CHANGELOG.md or a \"### vX.Y\" history under docs/")
+    for path in histories:
+        if not heading.search(path.read_text(encoding="utf-8")):
+            fail(f"{path.relative_to(ROOT).as_posix()} has no \"### v{version}\" section")
     return descriptor
 
 
@@ -151,7 +165,10 @@ def check_zip(path, name, version_name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--zips", help="folder with the packaged zips to check as well")
+    parser.add_argument("--strict", action="store_true", help="treat convention notes as failures")
     arguments = parser.parse_args()
+    global strict
+    strict = arguments.strict
 
     uplugin = find_plugin()
     descriptor = check_source_tree(uplugin)

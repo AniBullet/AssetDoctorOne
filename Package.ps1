@@ -63,7 +63,8 @@ foreach ($Version in $Wanted) {
     if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 
     # Insert EngineVersion as text, so the rest of the file stays byte for byte what is in the repository.
-    $Packaged = [regex]::new('(?m)^\{\s*$').Replace($UpluginText, "{`n`t`"EngineVersion`": `"$Version.0`",", 1)
+    $NewLine = if ($UpluginText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $Packaged = [regex]::new('(?m)^\{[ \t]*\r?$').Replace($UpluginText, "{$NewLine`t`"EngineVersion`": `"$Version.0`",", 1)
 
     $Zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -92,7 +93,7 @@ foreach ($Version in $Wanted) {
 # Same checks the CI runs. Skipped with a warning when Python is not installed.
 $Python = @("python", "python3", "py") | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
 if ($Python) {
-    & $Python (Join-Path $Root "Tools/preflight.py") --zips $OutputPath
+    & $Python (Join-Path $Root "Tools/preflight.py") --strict --zips $OutputPath
     if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 else {

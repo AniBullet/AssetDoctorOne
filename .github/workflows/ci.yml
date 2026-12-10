@@ -22,4 +22,4 @@ jobs:
       - name: Naming core tests
         run: ./Tests/run.sh
       - name: Release pre-flight (descriptor, copyright notices, paths, changelog)
-        run: python3 Tools/preflight.py
+        run: python3 Tools/preflight.py --strict
