@@ -520,6 +520,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeBanner()
 				{
 					BannerText = FText::GetEmpty();
 					UndoRenames.Reset();
+					UndoFolders.Reset();
 					RedirectorFolders.Reset();
 					return FReply::Handled();
 				})
@@ -1194,7 +1195,8 @@ FReply SAssetDoctorPanel::OnFix()
 	{
 		const FString Target = Rename.Asset.PackagePath.ToString() / Rename.NewName + TEXT(".") + Rename.NewName;
 		const FAssetData Renamed = Registry.GetAssetByObjectPath(FSoftObjectPath(Target));
-		if (!Renamed.IsValid() || Renamed.IsRedirector())
+		// Names compare without case, so a failed case-only rename would still be found here: check the spelling too.
+		if (!Renamed.IsValid() || Renamed.IsRedirector() || !Renamed.AssetName.ToString().Equals(Rename.NewName, ESearchCase::CaseSensitive))
 		{
 			continue;
 		}

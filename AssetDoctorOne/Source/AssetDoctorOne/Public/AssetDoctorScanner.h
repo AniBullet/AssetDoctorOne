@@ -35,6 +35,8 @@ public:
 
 	/** Drops the findings listed under "Ignored Issues" and recounts the assets with issues. Scan and DeepScan call it. */
 	static void RemoveIgnoredIssues(FAssetDoctorReport& Report);
+	/** Recomputes NumAssetsWithIssues after issues were removed from a report. */
+	static void RecountAssetsWithIssues(FAssetDoctorReport& Report);
 
 	/** GatherAssets + Scan (+ DeepScan) in one call, for scripts and the commandlet. */
 	static FAssetDoctorReport ScanFolders(const TArray<FString>& Folders, bool bDeep);

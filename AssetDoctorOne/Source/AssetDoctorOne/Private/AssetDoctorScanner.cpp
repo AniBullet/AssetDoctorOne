@@ -721,6 +721,11 @@ void FAssetDoctorScanner::RemoveIgnoredIssues(FAssetDoctorReport& Report)
 	const TSet<FString> IgnoredKeys(IgnoredList);
 	Report.Issues.RemoveAll([&IgnoredKeys](const FAssetDoctorIssue& Issue) { return IgnoredKeys.Contains(MakeIgnoreKey(Issue)); });
 
+	RecountAssetsWithIssues(Report);
+}
+
+void FAssetDoctorScanner::RecountAssetsWithIssues(FAssetDoctorReport& Report)
+{
 	TSet<FName> PackagesWithIssues;
 	for (const FAssetDoctorIssue& Issue : Report.Issues)
 	{
@@ -910,7 +915,16 @@ int32 FAssetDoctorScanner::DeleteEmptyFolders(const TArray<FAssetDoctorIssue>& I
 		}
 		TArray<FString> SubFolders;
 		Registry.GetSubPaths(Issue.FolderPath, SubFolders, true);
-		if (IFileManager::Get().DeleteDirectory(*Directory, false, true))
+
+		// Never a recursive delete: each directory is removed on its own, deepest first, so the OS itself refuses any that still holds a file.
+		TArray<FString> DiskFolders;
+		IFileManager::Get().FindFilesRecursive(DiskFolders, *Directory, TEXT("*"), false, true);
+		DiskFolders.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });
+		for (const FString& DiskFolder : DiskFolders)
+		{
+			IFileManager::Get().DeleteDirectory(*DiskFolder, false, false);
+		}
+		if (IFileManager::Get().DeleteDirectory(*Directory, false, false) && !IFileManager::Get().DirectoryExists(*Directory))
 		{
 			// Deepest first, so the registry never holds a child of a path that is already gone.
 			SubFolders.Sort([](const FString& A, const FString& B) { return A.Len() > B.Len(); });

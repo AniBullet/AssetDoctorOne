@@ -98,7 +98,11 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	if (!BaselinePath.IsEmpty())
 	{
 		// Relative paths are taken from the project folder: a baseline is a file that gets committed with the project.
-		BaselinePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), BaselinePath);
+		if (FPaths::IsRelative(BaselinePath))
+		{
+			BaselinePath = FPaths::ProjectDir() / BaselinePath;
+		}
+		BaselinePath = FPaths::ConvertRelativePathToFull(BaselinePath);
 		if (!bUpdateBaseline && !LoadBaseline(BaselinePath, Known))
 		{
 			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not read the baseline %s. Create it with -Baseline=<file> -UpdateBaseline."), *BaselinePath);
@@ -151,6 +155,7 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 		{
 			return Known.Contains(BaselineKey(Issue.RuleId.ToString(), Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString()));
 		});
+		FAssetDoctorScanner::RecountAssetsWithIssues(NewOnly);
 	}
 
 	if (HasSwitch(TEXT("Json")))
