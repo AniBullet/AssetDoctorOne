@@ -8,7 +8,7 @@
 
 /**
  * Script entry points: Editor Utility Blueprints and Python (unreal.AssetDoctorLibrary).
- * Made for automation and AI agents; how to use it is in docs/AGENT_USAGE.md.
+ * Made for automation and AI agents. On UE 5.8+ with the MCP plugin enabled the same calls are also MCP tools (AssetDoctorMcp.h).
  */
 UCLASS()
 class ASSETDOCTORONE_API UAssetDoctorLibrary : public UBlueprintFunctionLibrary

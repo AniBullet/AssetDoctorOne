@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "0.1",
-	"FriendlyName": "AssetDoctorOne",
+	"FriendlyName": "Asset Doctor One",
 	"Description": "资产规范体检与一键修复：命名、文件夹、路径、贴图尺寸 (Asset convention checker with one-click naming fix: names, folders, paths, texture sizes.)",
 	"Category": "Editor",
 	"CreatedBy": "Bullet.S",

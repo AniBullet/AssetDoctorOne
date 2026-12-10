@@ -7,6 +7,7 @@ Asset Doctor 可以不开界面使用。三条路径，输出同一份 JSON。
 | 编辑器没开（CI、命令行 agent） | 命令行 `-run=AssetDoctor` |
 | 编辑器开着，能跑 Python（MCP、远程执行） | `unreal.AssetDoctorLibrary` |
 | 编辑器工具蓝图 | 节点分类 `Asset Doctor` |
+| 编辑器开着，项目启用了引擎自带的 MCP 插件（UE 5.8+） | MCP 工具 `asset_doctor_scan` / `asset_doctor_fix` / `asset_doctor_suggest_name`，参数说明随工具下发 |
 
 ## 命令行
 

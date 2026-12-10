@@ -1,6 +1,7 @@
 // Copyright Bullet.S. MIT License.
 
 #include "AssetDoctorLog.h"
+#include "AssetDoctorMcp.h"
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
@@ -10,9 +11,13 @@
 #include "ContentBrowserMenuContexts.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Modules/ModuleManager.h"
 #include "SAssetDoctorPanel.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -68,8 +73,10 @@ class FAssetDoctorOneModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		RegisterStyle();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateStatic(&FAssetDoctorOneModule::SpawnTab))
 			.SetDisplayName(INVTEXT("Asset Doctor"))
+			.SetIcon(Glyph())
 			.SetTooltipText(Tr(TEXT("Check assets against the project's conventions and fix naming in one go."), TEXT("按项目规范给资产体检，命名问题一键修复。")))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
 
@@ -78,11 +85,13 @@ public:
 		if (!IsRunningCommandlet())
 		{
 			FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().OnInMemoryAssetCreated().AddRaw(this, &FAssetDoctorOneModule::OnAssetCreated);
+			AssetDoctorMcp::Register();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		AssetDoctorMcp::Unregister();
 		if (FAssetRegistryModule* Registry = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 		{
 			Registry->Get().OnInMemoryAssetCreated().RemoveAll(this);
@@ -92,10 +101,31 @@ public:
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId);
+		if (Style.IsValid())
+		{
+			FSlateStyleRegistry::UnRegisterSlateStyle(*Style);
+			Style.Reset();
+		}
 	}
 
 private:
 	static const FName TabId;
+	static const FName StyleName;
+	static TSharedPtr<FSlateStyleSet> Style;
+
+	/** One-colour glyph for the tab and menus (Resources/Icons/Glyph.svg, made by Tools/make_icon.py); Slate tints it like the engine's own icons. */
+	static void RegisterStyle()
+	{
+		Style = MakeShared<FSlateStyleSet>(StyleName);
+		Style->SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("AssetDoctorOne"))->GetBaseDir() / TEXT("Resources"));
+		Style->Set("AssetDoctor.Glyph", new FSlateVectorImageBrush(Style->RootToContentDir(TEXT("Icons/Glyph"), TEXT(".svg")), FVector2D(16.f, 16.f)));
+		FSlateStyleRegistry::RegisterSlateStyle(*Style);
+	}
+
+	static FSlateIcon Glyph()
+	{
+		return FSlateIcon(StyleName, "AssetDoctor.Glyph");
+	}
 
 	static TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args)
 	{
@@ -164,6 +194,7 @@ private:
 				? FText::Format(Tr(TEXT("Naming: {0}"), TEXT("命名建议：{0}")), FText::FromString(Example))
 				: FText::Format(Tr(TEXT("{0} new assets break the naming rules, e.g. {1}"), TEXT("{0} 个新资产命名不规范，如 {1}")), Misnamed.Num(), FText::FromString(Example)));
 			Info.ExpireDuration = 8.f;
+			Info.Image = Style.IsValid() ? Style->GetBrush("AssetDoctor.Glyph") : nullptr;
 			Info.HyperlinkText = Tr(TEXT("Review and fix"), TEXT("查看并修复"));
 			Info.Hyperlink = FSimpleDelegate::CreateLambda([Misnamed]
 			{
@@ -205,7 +236,7 @@ private:
 			"AssetDoctorCheckFolder",
 			Label,
 			Tr(TEXT("Check every asset in the selected folders, including subfolders."), TEXT("检查选中文件夹（含子文件夹）里的所有资产。")),
-			FSlateIcon(),
+			Glyph(),
 			MakeAction(FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& Context)
 			{
 				if (const UContentBrowserFolderContext* FolderContext = Context.FindContext<UContentBrowserFolderContext>())
@@ -219,7 +250,7 @@ private:
 			"AssetDoctorCheckAssets",
 			Label,
 			Tr(TEXT("Check the selected assets."), TEXT("检查选中的资产。")),
-			FSlateIcon(),
+			Glyph(),
 			MakeAction(FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& Context)
 			{
 				if (const UContentBrowserAssetContextMenuContext* AssetContext = Context.FindContext<UContentBrowserAssetContextMenuContext>())
@@ -231,5 +262,7 @@ private:
 };
 
 const FName FAssetDoctorOneModule::TabId("AssetDoctorOne");
+const FName FAssetDoctorOneModule::StyleName("AssetDoctorOneStyle");
+TSharedPtr<FSlateStyleSet> FAssetDoctorOneModule::Style;
 
 IMPLEMENT_MODULE(FAssetDoctorOneModule, AssetDoctorOne)

@@ -13,6 +13,8 @@
 - 命令行检查 `-run=AssetDoctor`（CI 用，可带基线只拦新增问题）、Python / 蓝图接口、JSON 报告
 - 默认只读资产注册表，不加载资产；规则在项目设置里可改；界面中英双语
 - 版本控制：改名、改设置、写忽略列表都先签出；签出不了时结果条如实说明
+- 图标：等轴测方块加急救十字（绿底白十字，ISO 7010 的急救 / 安全色）；菜单、标签页、右键菜单用同剪影的单色图标
+- UE 5.8+ 项目启用引擎自带的 MCP 插件时，扫描、修复、命名建议作为 MCP 工具出现，agent 直接可用；插件不替项目开启 MCP
 
 - Naming check and fix: type prefix / suffix, capitalized words, separators; every row previews `old name → new name`, with the changed characters highlighted, editable, with bulk find and replace, one-click rename and one-click undo
 - Folder and location checks: illegal characters, casing, disallowed names, long paths, assets in the content root, levels outside the maps folder
@@ -25,3 +27,5 @@
 - Command line check `-run=AssetDoctor` for CI (with an optional baseline so only new issues fail), Python / Blueprint API, JSON report
 - Reads the Asset Registry only by default, never loads assets; rules are editable in Project Settings; UI in English and Chinese
 - Source control: renames, setting fixes and the ignore list are checked out first; when a checkout fails the result bar says so
+- Icon: an isometric cube with a first-aid cross (white on green, the ISO 7010 first-aid / safe colour); a one-colour glyph of the same shape in menus, the tab and context menus
+- On UE 5.8+ with the engine's MCP plugin enabled, scan, fix and name suggestions show up as MCP tools for agents; the plugin never turns MCP on itself

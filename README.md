@@ -61,6 +61,8 @@ unreal.AssetDoctorLibrary.scan_to_json(["/Game/Env"], False)   # JSON 报告
 unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])            # 按建议改名
 ```
 
+UE 5.8+ 开着引擎自带的 MCP 插件（Unreal MCP）时，连上编辑器的 agent 会直接看到 `asset_doctor_scan`、`asset_doctor_fix`、`asset_doctor_suggest_name` 三个工具，不用额外配置；没开就没有，其他不受影响。
+
 参数、JSON 结构、规则 id 见 [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md)。
 
 ## 开发
