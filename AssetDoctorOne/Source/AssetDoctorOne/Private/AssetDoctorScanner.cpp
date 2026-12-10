@@ -49,6 +49,7 @@ namespace
 	const FName CompressionTag(TEXT("CompressionSettings"));
 	const FName SRGBTag(TEXT("SRGB"));
 	const FName TextureGroupTag(TEXT("LODGroup"));
+	const FName MaxTextureSizeTag(TEXT("MaxTextureSize"));
 	const FName TrianglesTag(TEXT("Triangles"));
 	const FName LODsTag(TEXT("LODs"));
 	const FName NaniteTag(TEXT("NaniteEnabled"));
@@ -232,7 +233,7 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 		Tr(TEXT("Texture · Size is not a power of two"), TEXT("贴图 · 尺寸不是 2 的幂")),
 		Tr(TEXT("Textures that are not a power of two get no mipmaps and cannot stream. UI textures are the usual exception."),
 			TEXT("非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图通常例外。")));
-	Add(AssetDoctorRules::TextureTooBig, EAssetDoctorSeverity::Warning, false,
+	Add(AssetDoctorRules::TextureTooBig, EAssetDoctorSeverity::Warning, true,
 		Tr(TEXT("Texture · Too large"), TEXT("贴图 · 尺寸过大")),
 		Tr(TEXT("Oversized textures cost memory and disk space on every platform."), TEXT("超大贴图在所有平台上都占内存和包体。")));
 	Add(AssetDoctorRules::TextureSuffix, EAssetDoctorSeverity::Warning, false,
@@ -601,10 +602,20 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 				{
 					AddAssetIssue(AssetDoctorRules::TextureNotPowerOfTwo, Size);
 				}
-				if (Settings->MaxTextureSize > 0 && (Width > Settings->MaxTextureSize || Height > Settings->MaxTextureSize))
+				// The source may be larger as long as "Maximum Texture Size" caps what gets built. That cap is also the fix:
+				// nothing is lost, the source image stays as it is.
+				FString CapValue;
+				const bool bHasCapTag = Asset.GetTagValue(MaxTextureSizeTag, CapValue);
+				const int32 Cap = FCString::Atoi(*CapValue);
+				const bool bCapped = Cap > 0 && Cap <= Settings->MaxTextureSize;
+				if (Settings->MaxTextureSize > 0 && !bCapped && (Width > Settings->MaxTextureSize || Height > Settings->MaxTextureSize))
 				{
-					AddAssetIssue(AssetDoctorRules::TextureTooBig, FText::Format(
+					FAssetDoctorIssue& TooBig = AddAssetIssue(AssetDoctorRules::TextureTooBig, FText::Format(
 						Tr(TEXT("{0}, the limit is {1}"), TEXT("{0}，上限 {1}")), Size, Settings->MaxTextureSize));
+					if (bHasCapTag)
+					{
+						TooBig.FixLabel = FText::Format(Tr(TEXT("Set Maximum Texture Size to {0}"), TEXT("把“最大纹理尺寸”设为 {0}")), Settings->MaxTextureSize);
+					}
 				}
 			}
 		}
@@ -814,17 +825,25 @@ int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Is
 		if (UTexture* Texture = Cast<UTexture>(Issue.Asset.GetAsset()))
 		{
 			const bool bNormalMap = Issue.RuleId == AssetDoctorRules::TextureNormalMap;
-			if (!bNormalMap && Issue.RuleId != AssetDoctorRules::TextureLinear)
+			const bool bTooBig = Issue.RuleId == AssetDoctorRules::TextureTooBig;
+			if (!bNormalMap && !bTooBig && Issue.RuleId != AssetDoctorRules::TextureLinear)
 			{
 				continue;
 			}
 			Texture->Modify();
 			Texture->PreEditChange(nullptr);
-			if (bNormalMap)
+			if (bTooBig)
 			{
-				Texture->CompressionSettings = TC_Normalmap;
+				Texture->MaxTextureSize = GetDefault<UAssetDoctorOneSettings>()->MaxTextureSize;
 			}
-			Texture->SRGB = false;
+			else
+			{
+				if (bNormalMap)
+				{
+					Texture->CompressionSettings = TC_Normalmap;
+				}
+				Texture->SRGB = false;
+			}
 			Texture->PostEditChange();
 			Texture->MarkPackageDirty();
 			Packages.AddUnique(Texture->GetOutermost());

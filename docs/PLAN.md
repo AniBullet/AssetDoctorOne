@@ -45,7 +45,7 @@
 | | 资产直接放在内容根目录 | 警告 | 手动 | v0.1 |
 | | 关卡不在 Maps 文件夹 | 警告 | 手动 | v0.1 |
 | 贴图 | 尺寸不是 2 的幂 | 提示 | 手动 | v0.1 |
-| | 尺寸超上限（默认 8192） | 警告 | 手动 | v0.1 |
+| | 尺寸超上限（默认 8192），已设“最大纹理尺寸”的不报 | 警告 | 改设置 | v0.1 |
 | | 用途后缀 `_D` `_N` 等（列表自定，默认关：Epic 官方没有给表） | 警告 | 手动 | v0.1 |
 | | 法线贴图设置（按后缀识别：压缩应为 Normalmap、sRGB 关） | 警告 | 改设置 | v0.1 |
 | | 数据贴图（_ORM、_R、_Mask…）开着 sRGB | 警告 | 改设置 | v0.1 |
@@ -110,6 +110,7 @@ AssetDoctorOne (Editor 模块)
 - `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）
 - 新建资产时 `OnInMemoryAssetCreated` 拿到的已经是最终名字（影响新资产提示准不准）
 - 改名后自动 `FixupReferencers` 不弹多余对话框；`-run=AssetDoctor` 在无界面下能跑完
+- 贴图的 `MaxTextureSize` 注册表标签存在（没有的话“尺寸过大”退回手动修）
 - 贴图的 `LODGroup` 注册表标签存在且 UI 组的值以 `_UI` 结尾（用来跳过 UI 贴图的 2 的幂检查；取不到时照常报）
 - 贴图的 `CompressionSettings`、`SRGB` 和静态网格的 `Triangles`、`LODs`、`NaniteEnabled` 注册表标签的名字与取值（`TC_Normalmap`、`True`）
 - 改设置类修复保存后，注册表标签随之更新，重扫不再报

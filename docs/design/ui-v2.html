@@ -218,7 +218,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>资产直接放在内容根目录</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>关卡不在 Maps 文件夹</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td rowspan="5">贴图</td><td>尺寸不是 2 的幂</td><td>需手动</td><td>v0.1</td></tr>
-    <tr><td>尺寸超上限（默认 8192）</td><td>需手动</td><td>v0.1</td></tr>
+    <tr><td>尺寸超上限（默认 8192）</td><td>改设置（设最大纹理尺寸，不动源图）</td><td>v0.1</td></tr>
     <tr><td>用途后缀（列表自定，默认关）</td><td>需手动</td><td>v0.1</td></tr>
     <tr><td>法线贴图的压缩设置</td><td>改设置</td><td>v0.1</td></tr>
     <tr><td>数据贴图（ORM / 粗糙度 / 遮罩…）开了 sRGB</td><td>改设置</td><td>v0.1</td></tr>
@@ -243,6 +243,7 @@ const RULES = {
   toplvl: { title:'位置 · 资产在内容根目录', why:'资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。', fix:false, sev:'warn', how:'在内容浏览器里把资产拖到合适的文件夹，选“移动到此处”。' },
   nchars: { title:'命名 · 非英文字符', why:'资产名里有中文或符号，打包、版本控制、命令行里容易出问题。机器没法替你起英文名，所以归在手动。', fix:false, sev:'error', how:'点“定位”，在内容浏览器里按 F2，用英文字母、数字、下划线改名。' },
   tnorm:  { title:'贴图 · 法线贴图设置', why:'名字以 _N 结尾但压缩设置不是 Normalmap，光照会算错。', fix:true, set:true, sev:'warn' },
+  tbig:   { title:'贴图 · 尺寸过大', why:'超大贴图在所有平台上都占内存和包体。', fix:true, set:true, sev:'warn' },
   tlin:   { title:'贴图 · 数据贴图开了 sRGB', why:'粗糙度、金属度、AO、遮罩是数据不是颜色，开着 sRGB 数值会被扭曲。', fix:true, set:true, sev:'warn' },
   nolod:  { title:'静态网格 · 面数高但没有 LOD', why:'超过 50000 三角面、只有 1 级 LOD、也没开 Nanite，远处照样全量渲染。', fix:false, sev:'warn', how:'在静态网格编辑器里设 LOD 组自动生成，或启用 Nanite。' },
   fempty: { title:'文件夹 · 空文件夹', why:'空文件夹多半是移动资产后的残留，版本控制里还经常不同步。', fix:false, sev:'info', how:'在内容浏览器里删除。删不掉说明里面还有重定向器，先对它执行“修复重定向器”。' },
@@ -271,6 +272,7 @@ const SEED = [
   { rule:'tnorm', target:'T_Rock_N', msg:'压缩设置 Default', label:'改为 Normalmap', type:'Texture2D', folder:'/Game/Env/Rocks' },
   { rule:'tlin', target:'T_Rock_ORM', msg:'sRGB 开', label:'关闭 sRGB', type:'Texture2D', folder:'/Game/Env/Rocks' },
   { rule:'tlin', target:'T_Wall_Roughness', msg:'sRGB 开', label:'关闭 sRGB', type:'Texture2D', folder:'/Game/Env/Materials' },
+  { rule:'tbig', target:'T_Terrain_Height', msg:'16384 × 16384，上限 8192', label:'把“最大纹理尺寸”设为 8192', type:'Texture2D', folder:'/Game/Env/Terrain' },
   { rule:'nolod', target:'SM_Statue', msg:'182,340 三角面，1 级 LOD', type:'StaticMesh', folder:'/Game/Env/Props' },
   { rule:'fempty', target:'/Game/Env/Old', msg:'里面没有资产', type:'文件夹', folder:'/Game/Env' },
   { rule:'pot', target:'T_Logo', msg:'1000 × 600', type:'Texture2D', folder:'/Game/UI' },

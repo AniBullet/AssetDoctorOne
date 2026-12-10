@@ -109,7 +109,7 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 | `Location.TopLevel` | 资产直接放在内容根目录 | warning | 否 |
 | `Location.Maps` | 关卡不在关卡文件夹 | warning | 否 |
 | `Texture.PowerOfTwo` | 贴图尺寸不是 2 的幂 | info | 否 |
-| `Texture.TooBig` | 贴图超过尺寸上限 | warning | 否 |
+| `Texture.TooBig` | 贴图超过尺寸上限，且没设“最大纹理尺寸” | warning | 是（改设置） |
 | `Texture.Suffix` | 贴图没有约定的用途后缀（默认关） | warning | 否 |
 | `Texture.NormalMap` | 法线贴图的压缩设置不对或开着 sRGB | warning | 是（改设置） |
 | `Texture.Linear` | 数据贴图（_ORM、_R、_Mask…）开着 sRGB | warning | 是（改设置） |
