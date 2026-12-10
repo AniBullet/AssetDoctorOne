@@ -701,9 +701,37 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		Report.NumRedirectors = Redirectors.Num();
 	}
 
+	RemoveIgnoredIssues(Report);
+
 	Report.Seconds = FPlatformTime::Seconds() - StartTime;
 	UE_LOG(LogAssetDoctor, Log, TEXT("Scan: %d assets, %d issues, %d rule combinations, %.3f s"), Report.NumAssets, Report.Issues.Num(), MatchCache.Num(), Report.Seconds);
 	return Report;
+}
+
+FString FAssetDoctorScanner::MakeIgnoreKey(const FAssetDoctorIssue& Issue)
+{
+	return Issue.RuleId.ToString() + TEXT("|") + (Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString());
+}
+
+void FAssetDoctorScanner::RemoveIgnoredIssues(FAssetDoctorReport& Report)
+{
+	const TArray<FString>& IgnoredList = GetDefault<UAssetDoctorOneSettings>()->IgnoredIssues;
+	if (IgnoredList.Num() == 0)
+	{
+		return;
+	}
+	const TSet<FString> IgnoredKeys(IgnoredList);
+	Report.Issues.RemoveAll([&IgnoredKeys](const FAssetDoctorIssue& Issue) { return IgnoredKeys.Contains(MakeIgnoreKey(Issue)); });
+
+	TSet<FName> PackagesWithIssues;
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		if (!Issue.IsFolderIssue())
+		{
+			PackagesWithIssues.Add(Issue.Asset.PackageName);
+		}
+	}
+	Report.NumAssetsWithIssues = PackagesWithIssues.Num();
 }
 
 FAssetDoctorReport FAssetDoctorScanner::ScanFolders(const TArray<FString>& Folders, bool bDeep)

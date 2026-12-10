@@ -97,6 +97,16 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 - 没有 `asset` 字段 = 问题出在文件夹本身
 - `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail`、`howToFix` 是给人看的文字，随编辑器语言变，不要解析
 
+## 忽略
+
+项目设置 `Config/DefaultAssetDoctorOne.ini` 里三个列表，扫描结果（界面、命令行、JSON）都会跳过它们：
+
+| 设置 | 含义 | 例子 |
+|:---|:---|:---|
+| `ExcludedFolders` | 文件夹里的东西都不查 | `/Game/ThirdParty` |
+| `IgnoredAssets` | 这个资产什么都不查 | `/Game/Env/Rock` |
+| `IgnoredIssues` | 只忽略一条发现：`规则 id\|路径` | `Texture.PowerOfTwo\|/Game/UI/T_Logo` |
+
 ## 规则 id
 
 | id | 含义 | 级别 | 自动修复 |

@@ -198,6 +198,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "忽略的资产 | Ignored Assets"))
 	TArray<FString> IgnoredAssets;
 
+	/** Single findings that are accepted as they are: "RuleId|/Game/Path". Filled by "Ignore Just This Issue" in the panel. The asset is still checked against every other rule. */
+	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (DisplayName = "忽略的单条问题 | Ignored Issues"))
+	TArray<FString> IgnoredIssues;
+
 	/** The built-in table: Epic's recommended conventions first, the Gamemakin (Allar) style guide where Epic is silent. */
 	static TArray<FAssetDoctorNamingRule> MakeDefaultRules();
 };

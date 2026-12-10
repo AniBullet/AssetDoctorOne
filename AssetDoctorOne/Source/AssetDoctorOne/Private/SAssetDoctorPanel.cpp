@@ -775,9 +775,10 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ContentPadding(FMargin(6.f, 1.f))
-			.ToolTipText(Tr(TEXT("Stop reporting this one. Saved to the project settings; undo it in Rules > Scan."), TEXT("以后不再报这一项。写入项目设置，可在 规则 > Scan 里恢复。")))
+			.ToolTipText(Tr(TEXT("Stop reporting this one finding; other rules still apply here. Saved to the project settings; undo it in Rules > Scan > Ignored Issues. Right-click for more."),
+				TEXT("以后不再报这一条，其他规则照常检查这里。写入项目设置，可在 规则 > Scan > 忽略的单条问题 里恢复。右键有更多选项。")))
 			.Text(Tr(TEXT("Ignore"), TEXT("忽略")))
-			.OnClicked_Lambda([this, Item] { IgnoreItem(Item); return FReply::Handled(); })
+			.OnClicked_Lambda([this, Item] { IgnoreIssue(Item); return FReply::Handled(); })
 		];
 	}
 
@@ -831,7 +832,13 @@ TSharedPtr<SWidget> SAssetDoctorPanel::MakeContextMenu()
 			})));
 	}
 	Menu.AddMenuEntry(
-		Item->Issue.IsFolderIssue() ? Tr(TEXT("Exclude This Folder from Checks"), TEXT("不再检查这个文件夹")) : Tr(TEXT("Ignore This Asset"), TEXT("忽略这个资产")),
+		Tr(TEXT("Ignore Just This Issue"), TEXT("只忽略这一条")),
+		Tr(TEXT("Accept this one finding. Every other rule still applies here. Saved to the project settings (Rules > Scan > Ignored Issues), so the whole team shares it."),
+			TEXT("接受这一条发现，其他规则照常检查这里。写入项目设置（规则 > Scan > 忽略的单条问题），全队共享。")),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreIssue, Item)));
+	Menu.AddMenuEntry(
+		Item->Issue.IsFolderIssue() ? Tr(TEXT("Exclude This Folder from All Checks"), TEXT("这个文件夹里的东西都不查")) : Tr(TEXT("Ignore This Asset Entirely"), TEXT("这个资产什么都不查")),
 		Tr(TEXT("Saved to the project settings, so the whole team shares it. Undo it in Rules > Scan."), TEXT("写入项目设置，全队共享。可在 规则 > Scan 里恢复。")),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreItem, Item)));
@@ -1344,6 +1351,14 @@ void SAssetDoctorPanel::OpenOrLocate(const FAssetDoctorItem& Item) const
 	{
 		Locate(Item);
 	}
+}
+
+void SAssetDoctorPanel::IgnoreIssue(FItemPtr Item)
+{
+	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
+	Settings->IgnoredIssues.AddUnique(FAssetDoctorScanner::MakeIgnoreKey(Item->Issue));
+	Settings->TryUpdateDefaultConfigFile();
+	Rescan();
 }
 
 void SAssetDoctorPanel::IgnoreItem(FItemPtr Item)

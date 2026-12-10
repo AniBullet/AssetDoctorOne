@@ -300,6 +300,7 @@ void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDocto
 		}
 	}
 	Report.NumAssetsWithIssues = PackagesWithIssues.Num();
+	RemoveIgnoredIssues(Report);
 	Report.bDeep = true;
 	Report.Seconds += FPlatformTime::Seconds() - StartTime;
 }

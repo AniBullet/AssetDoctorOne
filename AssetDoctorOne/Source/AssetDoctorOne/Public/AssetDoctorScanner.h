@@ -30,6 +30,12 @@ public:
 	 */
 	static void DeepScan(const TArray<FAssetData>& Assets, FAssetDoctorReport& Report);
 
+	/** The entry that "Ignored Issues" in the settings holds for one finding: "RuleId|/Game/Path". */
+	static FString MakeIgnoreKey(const FAssetDoctorIssue& Issue);
+
+	/** Drops the findings listed under "Ignored Issues" and recounts the assets with issues. Scan and DeepScan call it. */
+	static void RemoveIgnoredIssues(FAssetDoctorReport& Report);
+
 	/** GatherAssets + Scan (+ DeepScan) in one call, for scripts and the commandlet. */
 	static FAssetDoctorReport ScanFolders(const TArray<FString>& Folders, bool bDeep);
 

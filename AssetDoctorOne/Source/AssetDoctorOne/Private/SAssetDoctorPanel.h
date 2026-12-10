@@ -114,6 +114,7 @@ private:
 	/** What a double-click does: issues to fix by hand open the asset, everything else is shown in the Content Browser. */
 	void OpenOrLocate(const FAssetDoctorItem& Item) const;
 	void IgnoreItem(FItemPtr Item);
+	void IgnoreIssue(FItemPtr Item);
 	void SetGroupChecked(FNodePtr Node, bool bChecked);
 	ECheckBoxState GetGroupCheckState(FNodePtr Node) const;
 

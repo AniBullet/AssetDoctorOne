@@ -193,7 +193,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>第一次打开</td><td>空面板中间就是两个按钮："扫描整个项目" / "扫描内容浏览器选中"，下面一行提示右键入口。</td><td>不用看文档就知道从哪开始。</td></tr>
     <tr><td>需手动的问题</td><td>分组头下面多一行"怎么修"，每行有"打开 / 定位"按钮，双击也一样：直接打开那个资产。</td><td>只说"有问题"不说"怎么办"，等于把成本丢给用户。</td></tr>
     <tr><td>修复后收尾</td><td>修完自动清理重定向器并重扫，结果条写明改了几个、清了几个。可在设置里关掉自动清理。</td><td>原来改完留下一堆重定向器要自己找菜单处理。</td></tr>
-    <tr><td>忽略</td><td>行悬停出现"定位 / 忽略"。忽略写入项目设置，团队共享。</td><td>第三方资产包不想改名时不用每次取消勾选。</td></tr>
+    <tr><td>忽略</td><td>行上的“忽略”只忽略这一条发现，这个资产的其他规则照查。右键还有“这个资产 / 文件夹什么都不查”。都写入项目设置，团队共享。</td><td>UI 贴图不是 2 的幂是有意的，但它的命名仍然该查；一刀切忽略会漏问题。</td></tr>
     <tr><td>速度</td><td>默认只读资产注册表，不加载资产。要加载资产的检查收在"深度检查"开关里，可中途取消。</td><td>原来逐个加载资产，大项目要等很久。</td></tr>
     <tr><td>新资产提示</td><td>新建 / 导入时命名不对就提示，带链接进面板。</td><td>问题在产生的时候最便宜。</td></tr>
     <tr><td>改设置的修复</td><td>和改名用同一种行：<code>资产 现状 → 要改成什么</code>，同一个勾选框、同一个"修复"按钮。</td><td>用户只需要学会一种操作。</td></tr>
@@ -379,7 +379,7 @@ $('list').addEventListener('click', e => {
   if (t.dataset.start) { started = true; $('scope').textContent = t.dataset.start; reset(); toast('扫描完成'); }
   else if (t.dataset.toggle !== undefined) { collapsed.has(t.dataset.toggle) ? collapsed.delete(t.dataset.toggle) : collapsed.add(t.dataset.toggle); render(); }
   else if (t.dataset.act) toast(t.dataset.act);
-  else if (t.dataset.ignore !== undefined) { items = items.filter(i => i.id != t.dataset.ignore); toast('已忽略，可在 规则 > 忽略列表 里恢复'); validate(); render(); }
+  else if (t.dataset.ignore !== undefined) { items = items.filter(i => i.id != t.dataset.ignore); toast('已忽略这一条，其他规则照查。可在 规则 > Scan > 忽略的单条问题 里恢复'); validate(); render(); }
   else if (t.closest('[data-edit]')) { const t2 = t.closest('[data-edit]');
     const it = items.find(i => i.id == t2.dataset.edit), inp = document.createElement('input');
     inp.type = 'text'; inp.value = it.name; inp.style.width = Math.max(140, it.name.length * 9) + 'px';
