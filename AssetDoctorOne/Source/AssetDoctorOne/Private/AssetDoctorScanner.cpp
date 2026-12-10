@@ -881,27 +881,88 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 {
 	const TArray<FAssetDoctorRuleInfo> Rules = GetRules();
 
-	FString Html;
-	Html += TEXT("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Asset Doctor Report</title><style>")
-		TEXT("body{font:14px/1.5 Segoe UI,Arial,sans-serif;margin:32px;color:#222}h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 4px}")
-		TEXT("p{color:#666;margin:4px 0 8px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left;font-size:13px}")
-		TEXT("th{background:#f3f3f3}.fix{color:#0a7a2f}.dim{color:#888}</style></head><body>");
-	Html += FString::Printf(TEXT("<h1>Asset Doctor Report</h1><p>%s &middot; %s</p><p>%s</p>"),
-		*EscapeHtml(ScopeLabel),
-		*FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M")),
-		*EscapeHtml(FText::Format(
-			Tr(TEXT("{0} assets checked, {1} issues, {2}% healthy"), TEXT("已检查 {0} 个资产，{1} 个问题，健康度 {2}%")),
-			Report.NumAssets, Report.Issues.Num(), FMath::FloorToInt(Report.GetHealth() * 100.f)).ToString()));
-
+	TMap<FName, int32> CountByRule;
+	int32 Counts[3] = { 0, 0, 0 };
+	int32 NumAutoFixable = 0;
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		++CountByRule.FindOrAdd(Issue.RuleId);
+		NumAutoFixable += Issue.CanAutoFix() ? 1 : 0;
+	}
 	for (const FAssetDoctorRuleInfo& Rule : Rules)
 	{
+		Counts[int32(Rule.Severity)] += CountByRule.FindRef(Rule.Id);
+	}
+	static const TCHAR* SeverityClass[] = { TEXT("e"), TEXT("w"), TEXT("i") };
+
+	// Plain literals, not Printf formats: the style sheet is full of percent signs.
+	FString Html;
+	Html += TEXT("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Asset Doctor Report</title><style>")
+		TEXT(":root{color-scheme:light dark;--bg:#fff;--fg:#222;--dim:#777;--line:#e2e2e2;--head:#f5f5f5;--good:#0a7a2f;--e:#d93025;--w:#d97706;--i:#1a73e8}")
+		TEXT("@media(prefers-color-scheme:dark){:root{--bg:#1b1b1b;--fg:#ddd;--dim:#999;--line:#333;--head:#262626;--good:#5fd97a;--e:#ff6b6b;--w:#ff9a4d;--i:#6fb3ff}}")
+		TEXT("body{font:14px/1.5 Segoe UI,PingFang SC,Microsoft YaHei,Arial,sans-serif;margin:32px auto;max-width:1100px;padding:0 20px;background:var(--bg);color:var(--fg)}")
+		TEXT("h1{font-size:22px;margin:0}h2{font-size:16px;margin:32px 0 4px}p{color:var(--dim);margin:4px 0 8px}")
+		TEXT(".cards{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.cards div{border:1px solid var(--line);border-radius:6px;padding:8px 16px;min-width:110px;color:var(--dim)}")
+		TEXT(".cards b{display:block;font-size:22px;color:var(--fg)}.cards .e b{color:var(--e)}.cards .w b{color:var(--w)}.cards .i b{color:var(--i)}.cards .g b{color:var(--good)}")
+		TEXT(".dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}.dot.e{background:var(--e)}.dot.w{background:var(--w)}.dot.i{background:var(--i)}")
+		TEXT(".n{color:var(--dim);font-weight:400;margin-left:6px}.tag{font-size:11px;font-weight:400;border:1px solid var(--line);border-radius:3px;padding:1px 6px;margin-left:8px;color:var(--w)}.tag.fix{color:var(--good)}")
+		TEXT(".how b{color:var(--fg)}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;font-size:13px;vertical-align:top;overflow-wrap:anywhere}")
+		TEXT("th{background:var(--head)}.fix{color:var(--good)}.dim{color:var(--dim)}.toc a{color:inherit;text-decoration:none;margin-right:14px;white-space:nowrap}.toc a:hover{text-decoration:underline}")
+		TEXT("th:nth-child(1){width:28%}th:nth-child(2){width:34%}th:nth-child(3){width:14%}")
+		TEXT("</style></head><body>");
+	Html += FString::Printf(TEXT("<h1>Asset Doctor Report</h1><p>%s &middot; %s</p>"),
+		*EscapeHtml(ScopeLabel), *FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M")));
+
+	auto AddCard = [&Html](const TCHAR* Class, int32 Number, const FText& Label)
+	{
+		Html += FString::Printf(TEXT("<div class=\"%s\"><b>%d</b>%s</div>"), Class, Number, *EscapeHtml(Label.ToString()));
+	};
+	Html += TEXT("<div class=\"cards\">");
+	AddCard(TEXT(""), Report.NumAssets, Tr(TEXT("assets checked"), TEXT("已检查资产")));
+	AddCard(TEXT("e"), Counts[0], Tr(TEXT("errors"), TEXT("错误")));
+	AddCard(TEXT("w"), Counts[1], Tr(TEXT("warnings"), TEXT("警告")));
+	AddCard(TEXT("i"), Counts[2], Tr(TEXT("infos"), TEXT("提示")));
+	AddCard(TEXT("g"), NumAutoFixable, Tr(TEXT("fixable in one click"), TEXT("可一键修复")));
+	Html += TEXT("</div>");
+
+	if (Report.Issues.Num() == 0)
+	{
+		Html += FString::Printf(TEXT("<p>%s</p>"), *EscapeHtml(Tr(TEXT("No issues found."), TEXT("没有发现问题。")).ToString()));
+	}
+
+	// Table of contents: one link per rule that has issues.
+	Html += TEXT("<p class=\"toc\">");
+	for (int32 RuleIndex = 0; RuleIndex < Rules.Num(); ++RuleIndex)
+	{
+		const FAssetDoctorRuleInfo& Rule = Rules[RuleIndex];
+		if (const int32 Count = CountByRule.FindRef(Rule.Id))
+		{
+			Html += FString::Printf(TEXT("<a href=\"#r%d\"><span class=\"dot %s\"></span>%s (%d)</a>"),
+				RuleIndex, SeverityClass[int32(Rule.Severity)], *EscapeHtml(Rule.Title.ToString()), Count);
+		}
+	}
+	Html += TEXT("</p>");
+
+	for (int32 RuleIndex = 0; RuleIndex < Rules.Num(); ++RuleIndex)
+	{
+		const FAssetDoctorRuleInfo& Rule = Rules[RuleIndex];
 		const TArray<FAssetDoctorIssue> Issues = Report.Issues.FilterByPredicate([&Rule](const FAssetDoctorIssue& Issue) { return Issue.RuleId == Rule.Id; });
 		if (Issues.Num() == 0)
 		{
 			continue;
 		}
-		Html += FString::Printf(TEXT("<h2>%s (%d)</h2><p>%s %s</p><table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"),
-			*EscapeHtml(Rule.Title.ToString()), Issues.Num(), *EscapeHtml(Rule.Why.ToString()), *EscapeHtml(Rule.HowToFix.ToString()),
+		const bool bAnyFixable = Issues.ContainsByPredicate([](const FAssetDoctorIssue& Issue) { return Issue.CanAutoFix(); });
+		Html += FString::Printf(TEXT("<h2 id=\"r%d\"><span class=\"dot %s\"></span>%s<span class=\"n\">%d</span><span class=\"tag%s\">%s</span></h2><p>%s</p>"),
+			RuleIndex, SeverityClass[int32(Rule.Severity)], *EscapeHtml(Rule.Title.ToString()), Issues.Num(),
+			bAnyFixable ? TEXT(" fix") : TEXT(""),
+			*EscapeHtml((bAnyFixable ? Tr(TEXT("Auto fix"), TEXT("可自动修复")) : Tr(TEXT("Manual"), TEXT("需手动"))).ToString()),
+			*EscapeHtml(Rule.Why.ToString()));
+		if (!bAnyFixable && !Rule.HowToFix.IsEmpty())
+		{
+			Html += FString::Printf(TEXT("<p class=\"how\"><b>%s</b> %s</p>"),
+				*EscapeHtml(Tr(TEXT("How to fix"), TEXT("怎么修")).ToString()), *EscapeHtml(Rule.HowToFix.ToString()));
+		}
+		Html += FString::Printf(TEXT("<table><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>"),
 			*Tr(TEXT("Name"), TEXT("名字")).ToString(), *Tr(TEXT("Suggestion / detail"), TEXT("建议 / 详情")).ToString(),
 			*Tr(TEXT("Type"), TEXT("类型")).ToString(), *Tr(TEXT("Folder"), TEXT("文件夹")).ToString());
 		for (const FAssetDoctorIssue& Issue : Issues)
