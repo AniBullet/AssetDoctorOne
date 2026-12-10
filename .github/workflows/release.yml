@@ -15,6 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # 仓库是 SHA-256 格式，checkout 按提交号拉取会失败，改成按分支拉
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - name: Detect version and collect release notes

@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 仓库是 SHA-256 格式，checkout 按提交号拉取会失败，改成按分支拉
+          ref: ${{ github.ref }}
       - name: Naming core tests
         run: ./Tests/run.sh
       - name: .uplugin is valid JSON
