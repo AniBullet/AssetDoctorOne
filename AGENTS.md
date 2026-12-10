@@ -31,3 +31,17 @@
 ## 发版
 
 见 `docs/RELEASING.md`。
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues（`AniBullet/asset-doctor-one`，公开仓库），用 `gh` 操作。见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+默认五个标签：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+单一领域：根目录 `GLOSSARY.md` + `docs/adr/`。见 `docs/agents/domain.md`。

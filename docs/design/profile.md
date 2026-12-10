@@ -1,0 +1,124 @@
+# 检查配置（Profile）设计与实施计划
+
+术语见 [GLOSSARY.md](../../GLOSSARY.md)，存放位置的决定见 [ADR 0001](../adr/0001-profile-as-json-in-config.md)。
+
+## 目标
+
+- 每个项目一份自己的检查配置：哪些资产按哪些规范、用什么参数查。
+- 人以**选择**为主完成配置，几乎不填写；AI 通过一份 JSON 和一份规范目录就能读写，不开编辑器也行。
+- 加规则 / 规范只动“规范描述 + 判断逻辑”，不再加设置字段、不改界面。
+- 不在 Content 或项目别处留东西，没改过就零文件。
+
+不做：同一项目内切换多套配置；用户自己定义新规范；表达式 / 脚本规则（第一版）。
+
+## 模型
+
+```
+检查配置 ── 条目[] ── 规范（内置） ── 规则[]（固定 id、默认严重级别）
+              │          └─ 参数（每个有选项列表，含“自定义”）
+              └─ 选择器：文件夹[]、资产类型[]（都可空 = 全部）
+           ── 排除的文件夹[]、忽略的资产[]、忽略的单条问题[]
+```
+
+### 内置规范
+
+规范 id 就是现有规则 id 的前缀，**规则 id 一个不改**，基线、忽略列表、JSON 报告的使用方都不受影响。
+
+| 规范 | 规则 | 主要参数（选项） |
+|:--|:--|:--|
+| Naming 命名 | Affix、Separators、Casing、Characters | 方案：Epic + Allar（默认）/ Epic 官方 / 自定义（展开前缀表）；旧前缀 |
+| Folder 文件夹 | Characters、Casing、Disallowed、Empty | 禁用名：常用（Assets、Meshes…）/ 无 / 自定义 |
+| Location 位置 | PathTooLong、TopLevel、Maps | 路径上限：100 / 140 / 180 / 自定义；关卡文件夹：Maps / 自定义 |
+| Texture 贴图 | PowerOfTwo、TooBig、Suffix、NormalMap、Linear | 最大尺寸：2048 / 4096 / 8192；后缀表：关 / 常用 / 自定义 |
+| StaticMesh 静态网格 | NoLODs、LightmapUVs（深度） | 无 LOD 面数上限：2 万 / 5 万 / 10 万 |
+| Usage 引用 | BrokenReference、Unreferenced | — |
+| Blueprint 蓝图（深度） | Compile、LooseNodes、FunctionSize、FunctionDescription、VariableTooltip | 函数节点上限：30 / 50 / 100 |
+| Sound 音频（深度） | SampleRate | 允许采样率：关 / 44.1k+48k / 自定义 |
+
+深度规则仍只在深度扫描时跑，“深度”是规则的属性，不影响配置怎么写。
+
+### 一个资产被多条条目管到时
+
+对每个资产、每个规范，挑**最具体**的那条条目，它说了算（整条替换，不合并参数）：
+
+1. 文件夹限定越深越具体；没限定文件夹最不具体。
+2. 文件夹一样深时，限定了资产类型的更具体。
+3. 还一样时，排在后面的优先。
+
+配置里没出现的规范用它的内置默认（开 / 关、默认参数），所以插件升级加了新规范，旧配置照常工作。
+
+### 文件
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "standard": "Naming", "params": { "scheme": "EpicAllar" } },
+    { "standard": "Naming", "folders": ["/Game/ThirdParty"], "enabled": false },
+    { "standard": "Texture", "params": { "maxSize": 4096 },
+      "rules": { "Texture.PowerOfTwo": "off", "Texture.TooBig": "error" } },
+    { "standard": "Texture", "folders": ["/Game/UI"], "rules": { "Texture.PowerOfTwo": "off" } }
+  ],
+  "excludedFolders": ["/Game/Developers"],
+  "ignoredAssets": [],
+  "ignoredIssues": ["Naming.Affix|/Game/Env/rock"]
+}
+```
+
+- 第一次改动时写出完整内容（默认条目全写进去），所见即所得；之后只按用户操作增删。
+- `rules` 里一条规则可设 `off` / `error` / `warning` / `info`，不写就是默认。
+- 读不懂的字段保留不丢、在面板和命令行里报出来，不静默忽略。
+
+## 界面（先改 `docs/design/ui-v2.html` 原型）
+
+面板加“规则”页：
+
+- 顶部一张总览表：每行“管哪些 → 规范 → 方案 / 关键参数 → N 条规则开着”，一眼看懂项目约定。
+- 点一行展开编辑：规范、参数都是下拉；严重级别下拉；规则用勾选框；文件夹用内容浏览器的路径选择器点选，类型用类选择器；只有选“自定义”才出现输入框。
+- “加一行”时先选规范再选范围；“恢复默认”删掉配置文件。
+- 结果页的“忽略”照旧，写进同一个文件（先签出，新文件标记添加）。
+
+界面按规范描述生成，所以新规范自动出现在下拉里。
+
+## 代码改动
+
+| 位置 | 改什么 |
+|:--|:--|
+| `Core/Standards.h`（新） | 规范描述：id、规则、默认严重级别、参数及选项、默认条目；纯 C++ |
+| `Core/Profile.h`（新） | 配置的数据结构、条目解析（上面的“最具体”规则）、参数取值；纯 C++，主机测 |
+| `Tests/CoreTests.cpp` | 解析优先级、默认补齐、未知字段、规则覆盖的用例，先写 |
+| `AssetDoctorProfileStore`（新） | 读写 `Profile.json`（UE 的 JSON 解析 → Core 结构）、签出 / 标记添加、零文件默认、从旧 ini 迁移 |
+| `AssetDoctorScanner.cpp` | `Settings->bXxx` 换成“对这个资产 / 文件夹解析出的条目”；`GetRules` 来自规范描述 |
+| `AssetDoctorDeepScan.cpp` | 同上 |
+| `AssetDoctorOneSettings` | 只剩个人偏好，改成每人自己的编辑器设置；其余字段删除 |
+| `SAssetDoctorPanel` | 规则页；忽略写配置文件 |
+| 命令行 / Python / MCP | 新增：列出规范目录（JSON）、校验配置文件；扫描可指定另一份配置文件（CI 试新约定用） |
+| `Tools/smoke_test.py` | 加：写一份配置 → 扫描 → 文件夹覆盖生效 → 删配置回默认 |
+| 文档 | `PLAN.md` 架构与取舍、`AGENT_USAGE.md` 改为指向 skill、`NAMING_RULES.md` 改为“方案”、`AGENTS.md` 的“加一条规则”流程 |
+
+### 迁移
+
+项目有 `DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，打开编辑器（或第一次扫描）把与默认不同的值转成配置文件，弹一次提示，提供“删除旧配置”按钮，不自动删。命令行遇到这种情况照旧值扫描并打一行警告。
+
+## 给 agent 的 skill
+
+放在插件里 `AssetDoctorOne/Skills/asset-doctor/`，随插件分发，用户复制到自己 agent 的 skills 目录。三层：
+
+1. `SKILL.md`（几十行）：这是什么；三件事——检查、修复、改检查配置；各给一条命令；遇到什么再读哪份参考。
+2. `references/profile.md`：配置文件结构、优先级规则、“从项目现有命名推出一份配置”的步骤（先扫一遍看哪些前缀占多数 → 选最接近的方案 → 只把差异写成覆盖 → 校验 → 再扫对比）。`references/automation.md`：命令行、Python、MCP、基线、退出码。
+3. 规范目录不写进文档，由工具现场输出（`-ListStandards` / Python / MCP），文档永远不会和代码对不上。
+
+## 实施顺序
+
+1. 原型：`ui-v2.html` 加规则页。
+2. Core：规范描述 + 配置解析 + 测试（`./Tests/run.sh`）。
+3. 存取与迁移；扫描器、深度扫描改用配置；删设置字段。
+4. 面板规则页。
+5. 命令行 / Python / MCP 新入口；skill；文档。
+6. 验证：`./Tests/run.sh`、`python3 Tools/preflight.py --strict`、`BuildAllEngines.ps1`、`Dev.ps1 smoke`。
+
+## 要确认的假设
+
+- `Config/` 下自建子目录里的 .json 不会被打包流程拷进包（插件是编辑器模块，即使拷了也无害）。
+- 内容浏览器的路径选择器（`SPathPicker`）和类选择器在 5.1–5.9 接口一致。
+- `FJsonSerializer` 写出的缩进格式稳定，保证 diff 只出现真改动的行。
