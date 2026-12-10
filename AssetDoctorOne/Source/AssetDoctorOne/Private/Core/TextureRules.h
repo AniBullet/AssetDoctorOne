@@ -114,7 +114,10 @@ namespace AssetDoctor
 		return Base.size() != Name.size() && Ends(Base);
 	}
 
-	/** True when the name ends with one of the suffixes (case-sensitive) and has something before it. An empty list allows everything. */
+	/**
+	 * True when the name ends with one of the suffixes (case-sensitive) and has something before it.
+	 * A variant number after the suffix is fine: "T_Rock_D_01". An empty list allows everything.
+	 */
 	template <class C>
 	bool HasAllowedSuffix(const std::basic_string<C>& Name, const std::vector<std::basic_string<C>>& Suffixes)
 	{
@@ -122,13 +125,17 @@ namespace AssetDoctor
 		{
 			return true;
 		}
-		for (const std::basic_string<C>& Suffix : Suffixes)
+		auto Ends = [&Suffixes](const std::basic_string<C>& Text)
 		{
-			if (!Suffix.empty() && Name.size() > Suffix.size() && Name.compare(Name.size() - Suffix.size(), Suffix.size(), Suffix) == 0)
+			for (const std::basic_string<C>& Suffix : Suffixes)
 			{
-				return true;
+				if (!Suffix.empty() && Text.size() > Suffix.size() && Text.compare(Text.size() - Suffix.size(), Suffix.size(), Suffix) == 0)
+				{
+					return true;
+				}
 			}
-		}
-		return false;
+			return false;
+		};
+		return Ends(Name) || Ends(StripVariant(Name));
 	}
 }
