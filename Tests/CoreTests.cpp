@@ -5,6 +5,7 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
 
 #include <cstdio>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -217,6 +218,38 @@ static void DiffTests()
 	DiffCase(Str(600, u'a'), u"b", ".");
 }
 
+// Property test: whatever the name, fixing it once must give a name that passes, and a passing name must not be changed.
+static void FuzzCases()
+{
+	const std::vector<Str> KnownPrefixes = { u"S_", u"T_", u"SM_", u"SK_", u"SKEL_", u"M_", u"MI_", u"BP_", u"A_", u"E_", u"TS_", u"TM_" };
+	const std::vector<Str> KnownSuffixes = { u"_Cue", u"_Inst" };
+	const std::vector<std::pair<Str, Str>> Affixes = { { u"SM_", u"" }, { u"T_", u"" }, { u"A_", u"_Cue" }, { u"", u"_Inst" }, { u"", u"" }, { u"E_", u"" } };
+	const Str Alphabet = u"abcXYZ019__--  .+SMsmT";
+	AssetDoctor::FBodyOptions Strict;
+	Strict.bPascalCase = true;
+	Strict.bCleanSeparators = true;
+
+	std::mt19937 Random(42);
+	for (int Round = 0; Round < 20000; ++Round)
+	{
+		Str Name;
+		for (unsigned Length = Random() % 12; Length > 0; --Length)
+		{
+			Name += Alphabet[Random() % Alphabet.size()];
+		}
+		const auto& Affix = Affixes[Random() % Affixes.size()];
+		const std::vector<Rule> Rules = { { u"/Script/Test.Asset", u"", Affix.first, Affix.second } };
+		for (const AssetDoctor::FBodyOptions& Options : { AssetDoctor::FBodyOptions(), Strict })
+		{
+			const auto First = AssetDoctor::CheckName<char16_t>(Name, Rules, { 0 }, KnownPrefixes, KnownSuffixes, Options);
+			const auto Second = AssetDoctor::CheckName<char16_t>(First.Suggested, Rules, { 0 }, KnownPrefixes, KnownSuffixes, Options);
+			Expect(Second.bCompliant && (!First.bCompliant || First.Suggested == Name),
+				"fuzz: '" + Narrow(Name) + "' -> '" + Narrow(First.Suggested) + "' -> '" + Narrow(Second.Suggested) + "' is not stable");
+			Expect(AssetDoctor::AddedMask(Name, First.Suggested).size() == First.Suggested.size(), "fuzz: diff mask size for '" + Narrow(Name) + "'");
+		}
+	}
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -230,6 +263,7 @@ int main()
 	PathCases();
 	TextureCases();
 	DiffTests();
+	FuzzCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
