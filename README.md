@@ -62,7 +62,9 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])            # 按建议改名
 
 ```bash
 ./Tests/run.sh          # 核心逻辑测试，不需要引擎
+.\Dev.ps1 build         # Windows：链接进项目后编译、测试、命令行扫描（见 docs/DEVELOPMENT.md）
 .\BuildAllEngines.ps1   # Windows：用本机装的 UE 5.1-5.9 逐个编译
+.\Package.ps1           # 按引擎版本打 Fab 用的 zip，并跑发版预检
 ```
 
 结构和约定见 [AGENTS.md](AGENTS.md)。

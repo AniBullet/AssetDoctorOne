@@ -1,5 +1,6 @@
 // Copyright Bullet.S. MIT License.
 
+#include "AssetDoctorLog.h"
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
@@ -8,6 +9,7 @@
 #include "Containers/Ticker.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Modules/ModuleManager.h"
 #include "SAssetDoctorPanel.h"
@@ -18,6 +20,48 @@
 #include "WorkspaceMenuStructureModule.h"
 
 using AssetDoctor::Tr;
+
+DEFINE_LOG_CATEGORY(LogAssetDoctor);
+
+namespace
+{
+	/** "AssetDoctor.Scan /Game/Env deep": the check without the panel, results in the Output Log. Handy when the UI is what is being debugged. */
+	void ScanFromConsole(const TArray<FString>& Args)
+	{
+		TArray<FString> Folders;
+		bool bDeep = false;
+		for (const FString& Arg : Args)
+		{
+			if (Arg.StartsWith(TEXT("/")))
+			{
+				Folders.Add(Arg);
+			}
+			else if (Arg.Equals(TEXT("deep"), ESearchCase::IgnoreCase))
+			{
+				bDeep = true;
+			}
+		}
+		if (Folders.Num() == 0)
+		{
+			Folders.Add(TEXT("/Game"));
+		}
+
+		const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Folders, bDeep);
+		for (const FAssetDoctorIssue& Issue : Report.Issues)
+		{
+			UE_LOG(LogAssetDoctor, Display, TEXT("%s  %s  %s"), *Issue.RuleId.ToString(),
+				Issue.IsFolderIssue() ? *Issue.FolderPath : *Issue.Asset.PackageName.ToString(),
+				Issue.IsRename() ? *(TEXT("-> ") + Issue.SuggestedName) : *Issue.Detail.ToString());
+		}
+		UE_LOG(LogAssetDoctor, Display, TEXT("%s: %d assets, %d issues, %d redirectors, %.2f s"),
+			*FString::Join(Folders, TEXT(", ")), Report.NumAssets, Report.Issues.Num(), Report.NumRedirectors, Report.Seconds);
+	}
+
+	FAutoConsoleCommand ScanCommand(
+		TEXT("AssetDoctor.Scan"),
+		TEXT("Checks content folders and prints the findings to the log. Usage: AssetDoctor.Scan [/Game/Folder ...] [deep]"),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&ScanFromConsole));
+}
 
 class FAssetDoctorOneModule : public IModuleInterface
 {

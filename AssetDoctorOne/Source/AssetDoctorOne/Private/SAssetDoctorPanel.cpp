@@ -13,6 +13,10 @@
 #include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
 #include "ISettingsModule.h"
+#include "Interfaces/IPluginManager.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/Culture.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -263,6 +267,11 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeExportMenu()
 		Tr(TEXT("Copy JSON"), TEXT("复制 JSON")),
 		Tr(TEXT("Copy the result to the clipboard, ready to paste into a chat with an AI assistant."), TEXT("把结果复制到剪贴板，可以直接贴给 AI 助手。")),
 		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::ExportJson, true)));
+	Menu.AddMenuSeparator();
+	Menu.AddMenuEntry(
+		Tr(TEXT("Copy Diagnostics"), TEXT("复制诊断信息")),
+		Tr(TEXT("Engine and plugin version, settings summary and the last result. Paste it into a bug report."), TEXT("引擎和插件版本、设置概况、上次结果。反馈问题时贴上它。")),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::CopyDiagnostics)));
 	return Menu.MakeWidget();
 }
 
@@ -1150,6 +1159,35 @@ void SAssetDoctorPanel::ExportHtml()
 		BannerText = FText::Format(Tr(TEXT("Report saved: {0}"), TEXT("报告已保存：{0}")), FText::FromString(FilePath));
 		FPlatformProcess::LaunchFileInDefaultExternalApplication(*FilePath);
 	}
+	RedirectorFolders.Reset();
+}
+
+void SAssetDoctorPanel::CopyDiagnostics()
+{
+	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("AssetDoctorOne"));
+
+	TMap<FName, int32> PerRule;
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		PerRule.FindOrAdd(Issue.RuleId)++;
+	}
+	FString Text = FString::Printf(
+		TEXT("AssetDoctorOne %s\nEngine %s\nLanguage %s\nScope %s%s\nAssets %d, with issues %d, issues %d, redirectors %d, %.2f s\n")
+		TEXT("Settings: %d naming rules, %d legacy prefixes, %d excluded folders, %d ignored assets, max path %d, max texture %d\n"),
+		Plugin.IsValid() ? *Plugin->GetDescriptor().VersionName : TEXT("?"),
+		*FEngineVersion::Current().ToString(),
+		*FInternationalization::Get().GetCurrentLanguage()->GetName(),
+		*GetScopeLabel(), bDeepScan ? TEXT(" (deep)") : TEXT(""),
+		Report.NumAssets, Report.NumAssetsWithIssues, Report.Issues.Num(), Report.NumRedirectors, Report.Seconds,
+		Settings->NamingRules.Num(), Settings->LegacyPrefixes.Num(), Settings->ExcludedFolders.Num(), Settings->IgnoredAssets.Num(),
+		Settings->MaxPathLength, Settings->MaxTextureSize);
+	for (const TPair<FName, int32>& Pair : PerRule)
+	{
+		Text += FString::Printf(TEXT("%s: %d\n"), *Pair.Key.ToString(), Pair.Value);
+	}
+	FPlatformApplicationMisc::ClipboardCopy(*Text);
+	BannerText = Tr(TEXT("Diagnostics copied to the clipboard."), TEXT("诊断信息已复制到剪贴板。"));
 	RedirectorFolders.Reset();
 }
 

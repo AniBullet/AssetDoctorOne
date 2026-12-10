@@ -2,14 +2,13 @@
 
 #include "AssetDoctorCommandlet.h"
 
+#include "AssetDoctorLog.h"
 #include "AssetDoctorScanner.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogAssetDoctor, Log, All);
 
 UAssetDoctorCommandlet::UAssetDoctorCommandlet()
 {

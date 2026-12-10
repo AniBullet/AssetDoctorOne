@@ -5,6 +5,8 @@
 - `AssetDoctorOne/` 插件本体（单个 Editor 模块）
 - `AssetDoctorOne/Source/AssetDoctorOne/Private/Core/` 判断逻辑，纯 C++，不能引入 UE 头文件
 - `Tests/` 核心逻辑的主机测试，`./Tests/run.sh`，不需要引擎
+- `docs/DEVELOPMENT.md` 开发循环、调试手段、查 bug 的顺序；`Dev.ps1` 是对应的脚本
+- `Tools/preflight.py` 发版预检（CI 也跑）
 - `docs/PLAN.md` 规划与架构，`docs/design/ui-v2.html` 界面交互原型，`docs/NAMING_RULES.md` 默认命名规则及来源
 
 ## 用它检查资产

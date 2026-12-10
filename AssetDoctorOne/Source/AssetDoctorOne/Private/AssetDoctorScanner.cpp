@@ -2,6 +2,7 @@
 
 #include "AssetDoctorScanner.h"
 
+#include "AssetDoctorLog.h"
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorText.h"
 #include "AssetRegistry/ARFilter.h"
@@ -683,6 +684,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 	}
 
 	Report.Seconds = FPlatformTime::Seconds() - StartTime;
+	UE_LOG(LogAssetDoctor, Log, TEXT("Scan: %d assets, %d issues, %d rule combinations, %.3f s"), Report.NumAssets, Report.Issues.Num(), MatchCache.Num(), Report.Seconds);
 	return Report;
 }
 
@@ -775,6 +777,7 @@ int32 FAssetDoctorScanner::RenameAssets(const TArray<FAssetDoctorRename>& Rename
 	}
 
 	// One batch: the editor handles source control checkout, redirectors and reference fix-up, and reports failures itself.
+	UE_LOG(LogAssetDoctor, Log, TEXT("Renaming %d assets"), RenameData.Num());
 	FAssetToolsModule::GetModule().Get().RenameAssets(RenameData);
 
 	int32 NumRenamed = 0;

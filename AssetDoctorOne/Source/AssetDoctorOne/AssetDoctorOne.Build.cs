@@ -26,6 +26,7 @@ public class AssetDoctorOne : ModuleRules
 			"ContentBrowserData",
 			"InputCore",
 			"Json",
+			"Projects",
 			"Settings",
 			"Slate",
 			"SlateCore",

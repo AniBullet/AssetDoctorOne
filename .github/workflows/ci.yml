@@ -21,5 +21,5 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Naming core tests
         run: ./Tests/run.sh
-      - name: .uplugin is valid JSON
-        run: python3 -c "import json; json.load(open('AssetDoctorOne/AssetDoctorOne.uplugin', encoding='utf-8-sig'))"
+      - name: Release pre-flight (descriptor, copyright notices, paths, changelog)
+        run: python3 Tools/preflight.py

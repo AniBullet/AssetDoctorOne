@@ -78,3 +78,7 @@ DerivedDataCache/*
 # Package output
 Packages/Release/*
 *.zip
+
+# Local
+Packages/
+.dev-project

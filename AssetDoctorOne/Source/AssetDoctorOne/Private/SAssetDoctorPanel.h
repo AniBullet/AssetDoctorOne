@@ -98,6 +98,8 @@ private:
 	void ExportHtml();
 	void ExportJson(bool bToClipboard);
 	void LoadLastScope();
+	/** Versions, settings summary and the last result as text, for bug reports. */
+	void CopyDiagnostics();
 	FReply OnOpenSettings();
 	void Locate(const FAssetDoctorItem& Item) const;
 	/** What a double-click does: issues to fix by hand open the asset, everything else is shown in the Content Browser. */
