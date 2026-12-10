@@ -143,6 +143,10 @@ void FAssetDoctorNaming::CheckAssets(const TArray<FAssetData>& Assets, TArray<FA
 		AddAffix(KnownPrefixes, Prefix);
 	}
 
+	AssetDoctor::FBodyOptions BodyOptions;
+	BodyOptions.bPascalCase = Settings->bEnforcePascalCase;
+	BodyOptions.bCleanSeparators = Settings->bCleanSeparators;
+
 	TMap<FTopLevelAssetPath, FChainRef> ChainCache;
 	TSet<FString> TakenTargets;
 	const FChainRef NoParent = MakeShared<const FClassChain>();
@@ -162,7 +166,7 @@ void FAssetDoctorNaming::CheckAssets(const TArray<FAssetData>& Assets, TArray<FA
 
 		const FString Name = Asset.AssetName.ToString();
 		const AssetDoctor::TNameCheck<TCHAR> Check = AssetDoctor::CheckName<TCHAR>(
-			ToCore(Name), Rules, AssetDoctor::MatchRules<TCHAR>(*AssetChain, *ParentChain, Rules), KnownPrefixes, KnownSuffixes);
+			ToCore(Name), Rules, AssetDoctor::MatchRules<TCHAR>(*AssetChain, *ParentChain, Rules), KnownPrefixes, KnownSuffixes, BodyOptions);
 		if (Check.bCompliant)
 		{
 			continue;

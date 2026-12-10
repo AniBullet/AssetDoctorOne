@@ -24,9 +24,21 @@ bool FAssetDoctorNameSolverTest::RunTest(const FString& Parameters)
 		TestEqual(*FString::Printf(TEXT("%s suggested"), Name), FString(Result.Suggested.c_str()), FString(Suggested));
 	};
 
+	auto RunBodyCase = [&](const TCHAR* Name, const TCHAR* Prefix, const TCHAR* Suffix, const TCHAR* Suggested)
+	{
+		const std::vector<AssetDoctor::TRule<TCHAR>> Rules = { { TEXT("/Script/Test.Asset"), TEXT(""), Prefix, Suffix } };
+		AssetDoctor::FBodyOptions Options;
+		Options.bPascalCase = true;
+		Options.bCleanSeparators = true;
+		const AssetDoctor::TNameCheck<TCHAR> Result = AssetDoctor::CheckName<TCHAR>(Name, Rules, { 0 }, KnownPrefixes, KnownSuffixes, Options);
+		TestEqual(*FString::Printf(TEXT("%s body"), Name), FString(Result.Suggested.c_str()), FString(Suggested));
+	};
+
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) RunCase(TEXT(Name), TEXT(Prefix), TEXT(Suffix), bCompliant, TEXT(Suggested));
+#define ADO_BODY_CASE(Name, Prefix, Suffix, Suggested) RunBodyCase(TEXT(Name), TEXT(Prefix), TEXT(Suffix), TEXT(Suggested));
 #include "NameSolverCases.inl"
 #undef ADO_NAME_CASE
+#undef ADO_BODY_CASE
 
 	return true;
 }

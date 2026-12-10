@@ -20,6 +20,13 @@ namespace AssetDoctor
 		std::basic_string<C> Suffix;
 	};
 
+	/** Checks on the part of the name between prefix and suffix. */
+	struct FBodyOptions
+	{
+		bool bPascalCase = false;      // every "_"-separated word starts with a capital: SM_rock_mossy -> SM_Rock_Mossy
+		bool bCleanSeparators = false; // "-", "+", spaces and doubled "_" become one "_": SM_Rock--01 -> SM_Rock_01
+	};
+
 	template <class C>
 	struct TNameCheck
 	{
@@ -129,6 +136,41 @@ namespace AssetDoctor
 			}
 			return Name.substr(0, Name.size() - Strip) + Suffix;
 		}
+
+		/** Non-ASCII characters (e.g. Chinese) are left untouched: there is no safe automatic fix for them. */
+		template <class C>
+		std::basic_string<C> CleanBody(const std::basic_string<C>& Body, const FBodyOptions& Options)
+		{
+			std::basic_string<C> Out;
+			bool bWordStart = true;
+			for (C Ch : Body)
+			{
+				const bool bAscii = static_cast<unsigned long>(Ch) < 128;
+				const bool bSeparator = Ch == C('_') || (Options.bCleanSeparators && bAscii && !IsUpper(Ch) && !IsLowerOrDigit(Ch));
+				if (bSeparator)
+				{
+					const bool bDoubled = !Out.empty() && Out.back() == C('_');
+					if (Options.bCleanSeparators ? (!Out.empty() && !bDoubled) : true)
+					{
+						Out.push_back(Options.bCleanSeparators ? C('_') : Ch);
+					}
+					bWordStart = true;
+					continue;
+				}
+				const bool bLower = Ch >= C('a') && Ch <= C('z');
+				Out.push_back(Options.bPascalCase && bWordStart && bLower ? C(Ch - C('a') + C('A')) : Ch);
+				bWordStart = false;
+			}
+			if (Options.bCleanSeparators)
+			{
+				while (!Out.empty() && Out.back() == C('_'))
+				{
+					Out.pop_back();
+				}
+			}
+			// Nothing left (the body was only separators): better an odd name than an empty one.
+			return Out.empty() ? Body : Out;
+		}
 	}
 
 	/**
@@ -190,7 +232,9 @@ namespace AssetDoctor
 	}
 
 	/**
-	 * Checks a name against the matched rules (alternatives) and builds a suggested name from the first one.
+	 * Checks a name against the matched rules (alternatives) and builds a suggested name.
+	 * Affixes: any alternative may pass, the first one drives the fix. No matched rule = no affix required.
+	 * Body: the part between prefix and suffix is checked per BodyOptions, with or without a rule.
 	 * KnownPrefixes / KnownSuffixes: affixes of other conventions that may be swapped out when fixing.
 	 */
 	template <class C>
@@ -199,24 +243,43 @@ namespace AssetDoctor
 		const std::vector<TRule<C>>& Rules,
 		const std::vector<std::size_t>& Matched,
 		const std::vector<std::basic_string<C>>& KnownPrefixes,
-		const std::vector<std::basic_string<C>>& KnownSuffixes)
+		const std::vector<std::basic_string<C>>& KnownSuffixes,
+		const FBodyOptions& BodyOptions = FBodyOptions())
 	{
-		TNameCheck<C> Result;
-		Result.Suggested = Name;
-		if (Matched.empty())
+		std::basic_string<C> Prefix;
+		std::basic_string<C> Suffix;
+		std::basic_string<C> Fixed = Name;
+		if (!Matched.empty())
 		{
-			return Result;
-		}
-		for (std::size_t Index : Matched)
-		{
-			if (Detail::StartsWith(Name, Rules[Index].Prefix) && Detail::EndsWith(Name, Rules[Index].Suffix))
+			std::size_t Chosen = Matched[0];
+			bool bAffixesOk = false;
+			for (std::size_t Index : Matched)
 			{
-				return Result;
+				if (Name.size() >= Rules[Index].Prefix.size() + Rules[Index].Suffix.size()
+					&& Detail::StartsWith(Name, Rules[Index].Prefix) && Detail::EndsWith(Name, Rules[Index].Suffix))
+				{
+					Chosen = Index;
+					bAffixesOk = true;
+					break;
+				}
+			}
+			Prefix = Rules[Chosen].Prefix;
+			Suffix = Rules[Chosen].Suffix;
+			if (!bAffixesOk)
+			{
+				Fixed = Detail::FixSuffix(Detail::FixPrefix(Name, Prefix, KnownPrefixes), Suffix, KnownSuffixes);
 			}
 		}
-		const TRule<C>& Preferred = Rules[Matched[0]];
-		Result.bCompliant = false;
-		Result.Suggested = Detail::FixSuffix(Detail::FixPrefix(Name, Preferred.Prefix, KnownPrefixes), Preferred.Suffix, KnownSuffixes);
+
+		if ((BodyOptions.bPascalCase || BodyOptions.bCleanSeparators) && Fixed.size() > Prefix.size() + Suffix.size())
+		{
+			const std::basic_string<C> Body = Fixed.substr(Prefix.size(), Fixed.size() - Prefix.size() - Suffix.size());
+			Fixed = Prefix + Detail::CleanBody(Body, BodyOptions) + Suffix;
+		}
+
+		TNameCheck<C> Result;
+		Result.bCompliant = Fixed == Name;
+		Result.Suggested = Fixed;
 		return Result;
 	}
 }

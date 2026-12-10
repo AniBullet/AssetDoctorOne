@@ -1,5 +1,5 @@
 // Shared by the host tests (Tests/NameSolverTests.cpp) and the editor automation test.
-// ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, SuggestedName)
+// ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, SuggestedName): affix checks only, body options off
 // Known prefixes in both runners: S_ T_ SM_ SK_ SKEL_ M_ MI_ BP_ A_ E_   Known suffixes: _Cue _Inst
 
 ADO_NAME_CASE("SM_Rock",        "SM_",  "",     true,  "SM_Rock")
@@ -27,3 +27,22 @@ ADO_NAME_CASE("A_Shot_Inst",    "A_",   "_Cue", false, "A_Shot_Cue")    // swap 
 ADO_NAME_CASE("Shot_Cue",       "A_",   "_Cue", false, "A_Shot_Cue")
 ADO_NAME_CASE("Anything",       "",     "",     true,  "Anything")      // empty rule = explicitly exempt
 ADO_NAME_CASE("MySound",        "",     "_SC",  false, "MySound_SC")
+
+// Body checks, both options on. ADO_BODY_CASE(Name, Prefix, Suffix, SuggestedName); compliant when the name is unchanged.
+ADO_BODY_CASE("SM_Rock_Mossy_01", "SM_", "",     "SM_Rock_Mossy_01")
+ADO_BODY_CASE("SM_rock_mossy",    "SM_", "",     "SM_Rock_Mossy")
+ADO_BODY_CASE("m_wall_inst",      "MI_", "",     "MI_Wall_Inst")     // prefix fix and body fix together
+ADO_BODY_CASE("rock",             "SM_", "",     "SM_Rock")
+ADO_BODY_CASE("SM_Rock-01",       "SM_", "",     "SM_Rock_01")
+ADO_BODY_CASE("SM_Rock - big+v2", "SM_", "",     "SM_Rock_Big_V2")
+ADO_BODY_CASE("SM__Rock__01_",    "SM_", "",     "SM_Rock_01")
+ADO_BODY_CASE("SM_rockWall",      "SM_", "",     "SM_RockWall")      // inner capitals are kept
+ADO_BODY_CASE("SM_ROCK",          "SM_", "",     "SM_ROCK")          // never lowercases
+ADO_BODY_CASE("T_Rock_d",         "T_",  "",     "T_Rock_D")
+ADO_BODY_CASE("SM_01_rock",       "SM_", "",     "SM_01_Rock")
+ADO_BODY_CASE("A_gun shot",       "A_",  "_Cue", "A_Gun_Shot_Cue")
+ADO_BODY_CASE("A_shot_Cue",       "A_",  "_Cue", "A_Shot_Cue")
+ADO_BODY_CASE("testMap",          "",    "",     "TestMap")          // no affix rule, body still checked
+ADO_BODY_CASE("SM_---",           "SM_", "",     "SM_---")           // nothing usable left: leave it alone
+ADO_BODY_CASE("SM_",              "SM_", "",     "SM_")
+ADO_BODY_CASE("SM_\u77f3\u5934_big", "SM_", "",  "SM_\u77f3\u5934_Big") // non-ASCII is left as is

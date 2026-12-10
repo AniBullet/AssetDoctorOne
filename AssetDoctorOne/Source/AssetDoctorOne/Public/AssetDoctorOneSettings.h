@@ -62,6 +62,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Naming")
 	TArray<FString> LegacyPrefixes;
 
+	/** Every "_"-separated word after the prefix must start with a capital letter (SM_rock_mossy -> SM_Rock_Mossy). Never lowercases anything. */
+	UPROPERTY(config, EditAnywhere, Category = "Naming")
+	bool bEnforcePascalCase = true;
+
+	/** Hyphens, plus signs, spaces and doubled underscores are replaced by a single underscore (SM_Rock--01 -> SM_Rock_01). */
+	UPROPERTY(config, EditAnywhere, Category = "Naming")
+	bool bCleanSeparators = true;
+
 	/** Content folders that are never checked, e.g. /Game/Developers or third-party packs. */
 	UPROPERTY(config, EditAnywhere, Category = "Scan", meta = (ContentDir, LongPackageName))
 	TArray<FDirectoryPath> ExcludedFolders;
