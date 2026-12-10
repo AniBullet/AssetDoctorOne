@@ -117,6 +117,8 @@ private:
 	TArray<FString> ScopeFolders;
 	TArray<FAssetData> ScopeAssets;
 	bool bHasScanned = false;
+	/** True while Scan runs, so progress dialogs pumping Slate cannot start a second one. */
+	bool bScanning = false;
 	bool bDeepScan = false;
 	bool bShowBulk = false;
 	/** The folders of the last folder scan in an earlier session, offered on the start screen. */

@@ -44,6 +44,7 @@ namespace
 	const FTopLevelAssetPath Texture2DClass(TEXT("/Script/Engine"), TEXT("Texture2D"));
 	const FTopLevelAssetPath WorldClass(TEXT("/Script/Engine"), TEXT("World"));
 	const FTopLevelAssetPath StaticMeshClass(TEXT("/Script/Engine"), TEXT("StaticMesh"));
+	const FTopLevelAssetPath MapBuildDataClass(TEXT("/Script/Engine"), TEXT("MapBuildDataRegistry"));
 	const FName DimensionsTag(TEXT("Dimensions"));
 	const FName CompressionTag(TEXT("CompressionSettings"));
 	const FName SRGBTag(TEXT("SRGB"));
@@ -464,6 +465,8 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		};
 
 		// ---- Naming ----
+		// The engine names a level's built data after the level ("Map_BuiltData") and finds it by that name.
+		if (Asset.AssetClassPath != MapBuildDataClass)
 		{
 			const FChainRef AssetChain = GetClassChain(Registry, Asset.AssetClassPath, ChainCache);
 
@@ -563,9 +566,9 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 
 			// Settings that must agree with what the name says the texture is. Only judged when the registry knows the setting.
 			FString Compression;
-			FString SRGB;
+			FString SRGBValue;
 			const bool bHasCompression = Asset.GetTagValue(CompressionTag, Compression);
-			const bool bSRGBOn = Asset.GetTagValue(SRGBTag, SRGB) && SRGB.Equals(TEXT("True"), ESearchCase::IgnoreCase);
+			const bool bSRGBOn = Asset.GetTagValue(SRGBTag, SRGBValue) && SRGBValue.Equals(TEXT("True"), ESearchCase::IgnoreCase);
 			const FCoreString CoreName = ToCore(Name);
 			if (AssetDoctor::EndsWithAny<TCHAR>(CoreName, NormalSuffixes))
 			{
@@ -607,11 +610,11 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		{
 			FString Triangles;
 			FString LODs;
-			FString Nanite;
+			FString NaniteValue;
 			if (Asset.GetTagValue(TrianglesTag, Triangles) && Asset.GetTagValue(LODsTag, LODs))
 			{
 				const int32 NumTriangles = FCString::Atoi(*Triangles);
-				const bool bNanite = Asset.GetTagValue(NaniteTag, Nanite) && Nanite.Equals(TEXT("True"), ESearchCase::IgnoreCase);
+				const bool bNanite = Asset.GetTagValue(NaniteTag, NaniteValue) && NaniteValue.Equals(TEXT("True"), ESearchCase::IgnoreCase);
 				if (NumTriangles > Settings->MaxTrianglesWithoutLODs && FCString::Atoi(*LODs) <= 1 && !bNanite)
 				{
 					AddAssetIssue(AssetDoctorRules::MeshNoLODs, FText::Format(

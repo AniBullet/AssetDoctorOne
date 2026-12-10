@@ -144,7 +144,8 @@ private:
 		}
 		NewAssets.Reset();
 
-		TArray<FAssetData> Misnamed;
+		// Kept as objects, not asset data: by the time the link is clicked they may have been renamed or deleted.
+		TArray<TWeakObjectPtr<UObject>> Misnamed;
 		FString Example;
 		for (const FAssetDoctorIssue& Issue : FAssetDoctorScanner::Scan(Assets).Issues)
 		{
@@ -154,7 +155,7 @@ private:
 				{
 					Example = Issue.Asset.AssetName.ToString() + TEXT(" → ") + Issue.SuggestedName;
 				}
-				Misnamed.Add(Issue.Asset);
+				Misnamed.Add(Issue.Asset.GetAsset());
 			}
 		}
 		if (Misnamed.Num() > 0)
@@ -164,7 +165,21 @@ private:
 				: FText::Format(Tr(TEXT("{0} new assets break the naming rules, e.g. {1}"), TEXT("{0} 个新资产命名不规范，如 {1}")), Misnamed.Num(), FText::FromString(Example)));
 			Info.ExpireDuration = 8.f;
 			Info.HyperlinkText = Tr(TEXT("Review and fix"), TEXT("查看并修复"));
-			Info.Hyperlink = FSimpleDelegate::CreateLambda([Misnamed] { ScanInTab({}, Misnamed); });
+			Info.Hyperlink = FSimpleDelegate::CreateLambda([Misnamed]
+			{
+				TArray<FAssetData> Current;
+				for (const TWeakObjectPtr<UObject>& Object : Misnamed)
+				{
+					if (Object.IsValid())
+					{
+						Current.Add(FAssetData(Object.Get()));
+					}
+				}
+				if (Current.Num() > 0)
+				{
+					ScanInTab({}, Current);
+				}
+			});
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
 		return false; // one shot

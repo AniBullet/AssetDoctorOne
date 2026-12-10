@@ -272,21 +272,21 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeScanMenu()
 	Menu.AddMenuEntry(
 		Tr(TEXT("Rescan"), TEXT("重新扫描")),
 		Tr(TEXT("Run the last scan again."), TEXT("按上次的范围再扫一遍。")),
-		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateLambda([this] { return bHasScanned; })));
+		FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::Rescan), FCanExecuteAction::CreateSPLambda(this, [this] { return bHasScanned; })));
 	Menu.AddMenuSeparator();
 	Menu.AddMenuEntry(
 		Tr(TEXT("Deep Scan (loads assets)"), TEXT("深度检查（会加载资产）")),
 		Tr(TEXT("Also check what can only be seen inside an asset: Blueprint compile state, loose nodes, oversized functions, missing descriptions, lightmap UVs, sound sample rates. Slower; you can cancel it."),
 			TEXT("同时检查要打开资产才看得到的问题：蓝图编译状态、游离节点、过大的函数、缺少的描述、光照 UV、音频采样率。较慢，可以中途取消。")),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateLambda([this]
+		FUIAction(FExecuteAction::CreateSPLambda(this, [this]
 		{
 			bDeepScan = !bDeepScan;
 			if (bHasScanned)
 			{
 				Rescan();
 			}
-		}), FCanExecuteAction(), FIsActionChecked::CreateLambda([this] { return bDeepScan; })),
+		}), FCanExecuteAction(), FIsActionChecked::CreateSPLambda(this, [this] { return bDeepScan; })),
 		NAME_None, EUserInterfaceActionType::ToggleButton);
 	return Menu.MakeWidget();
 }
@@ -576,7 +576,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeGroupRow(FNodePtr Node)
 	{
 		if (const FAssetDoctorRuleInfo* Rule = FindRule(Child->Item->Issue.RuleId))
 		{
-			Worst = FMath::Min(Worst, Rule->Severity);
+			Worst = Rule->Severity < Worst ? Rule->Severity : Worst;
 		}
 		bAnyFixable = bAnyFixable || Child->Item->Issue.CanAutoFix();
 	}
@@ -841,6 +841,14 @@ TSharedPtr<SWidget> SAssetDoctorPanel::MakeContextMenu()
 
 void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAssetData>& InAssets)
 {
+	// A scan shows progress dialogs, which pump Slate: ignore a second request and stay alive until this one is done.
+	if (bScanning)
+	{
+		return;
+	}
+	TGuardValue<bool> ScanGuard(bScanning, true);
+	const TSharedRef<SWidget> KeepAlive = AsShared();
+
 	// Copies first: callers may pass our own members.
 	const TArray<FString> Folders = InFolders;
 	const TArray<FAssetData> Picked = InAssets;

@@ -10,6 +10,8 @@ UAssetDoctorOneSettings::UAssetDoctorOneSettings()
 	AllowedSampleRates = { 22050, 44100, 48000 };
 	// Personal sandboxes are not held to the project's conventions.
 	ExcludedFolders.AddDefaulted_GetRef().Path = TEXT("/Game/Developers");
+	// Localized variants mirror the path and name of their source asset, and culture folders ("zh-Hans") are not ours to rename.
+	ExcludedFolders.AddDefaulted_GetRef().Path = TEXT("/Game/L10N");
 	NormalMapSuffixes = { TEXT("_N"), TEXT("_Normal") };
 	LinearTextureSuffixes = { TEXT("_ORM"), TEXT("_ARM"), TEXT("_MRA"), TEXT("_RMA"), TEXT("_R"), TEXT("_AO"), TEXT("_Mask"), TEXT("_Roughness"), TEXT("_Metallic"), TEXT("_Height") };
 }

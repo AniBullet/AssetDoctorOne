@@ -27,13 +27,14 @@
 #include "K2Node_VariableGet.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Sound/SoundWave.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/UObjectGlobals.h"
 
 using AssetDoctor::Tr;
 
 namespace
 {
-	/** "A, B, C and 4 more" */
+	/** "A, B, C and 4 more": 7 names show three and count the other four. */
 	FText ListNames(const TArray<FString>& Names)
 	{
 		const int32 NumShown = FMath::Min(Names.Num(), 3);
@@ -43,7 +44,7 @@ namespace
 			Shown += (Index > 0 ? TEXT(", ") : TEXT("")) + Names[Index];
 		}
 		return Names.Num() > NumShown
-			? FText::Format(Tr(TEXT("{0} and {1} more"), TEXT("{0} 等 {1} 个")), FText::FromString(Shown), Names.Num())
+			? FText::Format(Tr(TEXT("{0} and {1} more"), TEXT("{0}，另有 {1} 个")), FText::FromString(Shown), Names.Num() - NumShown)
 			: FText::FromString(Shown);
 	}
 
