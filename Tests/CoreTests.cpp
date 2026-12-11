@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <set>
 #include <random>
@@ -1360,6 +1361,75 @@ static void ProfileCheckCases()
 	Expect(!BoolOf(Member(&Broken, "valid"), true) && BoolOf(Member(&Broken, "unreadable"), false) && CountOf(Member(&Broken, "problems")) == 1, "check: a file that is not JSON is unreadable and not valid");
 }
 
+// ---- The agent skill: its examples are profile files the plugin reads without a complaint ----
+
+static const char* SkillDir = "../AssetDoctorOne/Skills/asset-doctor/";
+
+static std::string ReadWholeFile(const std::string& Path)
+{
+	std::ifstream In(Path, std::ios::binary);
+	std::string Text((std::istreambuf_iterator<char>(In)), std::istreambuf_iterator<char>());
+	Text.erase(std::remove(Text.begin(), Text.end(), '\r'), Text.end()); // a checkout with CRLF line ends
+	return Text;
+}
+
+/** The text of every ```json fence in a Markdown file. */
+static std::vector<std::string> JsonFences(const std::string& Markdown)
+{
+	std::vector<std::string> Out;
+	const std::string Open = "```json\n";
+	for (std::size_t At = Markdown.find(Open); At != std::string::npos; At = Markdown.find(Open, At))
+	{
+		const std::size_t Start = At + Open.size();
+		const std::size_t End = Markdown.find("```", Start);
+		if (End == std::string::npos)
+		{
+			break;
+		}
+		Out.push_back(Markdown.substr(Start, End - Start));
+		At = End + 3;
+	}
+	return Out;
+}
+
+static void SkillCases()
+{
+	using namespace AssetDoctor;
+	const std::vector<std::string> Documents = { "SKILL.md", "references/profile.md", "references/automation.md" };
+
+	// A project that follows the closest scheme except for one asset type writes that difference as one entry limited to the type.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1, "entries": [
+			{ "standard": "Naming", "types": ["/Script/Engine.Material"], "params": { "scheme": { "/Script/Engine.Material": "MAT_" }, "legacyPrefixes": ["M_"] } } ] })");
+		ExpectProblems(Read, {}, "skill: a difference written as an entry for one type");
+		const FResolver Resolver(Read.Profile);
+		const FStandardPlan Material = Resolver.Resolve("Naming", "/Game/Env", { "/Script/Engine.Material", "/Script/Engine.MaterialInterface", "/Script/CoreUObject.Object" });
+		const FStandardPlan Mesh = Resolver.Resolve("Naming", "/Game/Env", { "/Script/Engine.StaticMesh", "/Script/CoreUObject.Object" });
+		Expect(Material.IsCustom("scheme") && Material.NameTable().size() == 1 && Material.NameTable()[0].Prefix == "MAT_", "skill: materials follow the project's own prefix");
+		Expect((Material.List("legacyPrefixes") == std::vector<std::string>{ "M_" }) && Mesh.List("legacyPrefixes") != Material.List("legacyPrefixes"), "skill: the old prefix is told to that entry only");
+		Expect(!Mesh.IsCustom("scheme") && Mesh.Text("scheme") == "EpicAllar", "skill: every other type keeps the scheme");
+	}
+
+	// The documents exist, and every profile in them is a valid one.
+	std::size_t Examples = 0;
+	for (const std::string& Document : Documents)
+	{
+		const std::string Text = ReadWholeFile(std::string(SkillDir) + Document);
+		Expect(!Text.empty(), std::string("skill: ") + Document + " exists");
+		for (const std::string& Fence : JsonFences(Text))
+		{
+			if (Fence.find("\"entries\"") == std::string::npos && Fence.find("\"version\"") == std::string::npos)
+			{
+				continue; // output of a tool, not a profile
+			}
+			++Examples;
+			const FProfileRead Read = ReadText(Fence);
+			ExpectProblems(Read, {}, "skill: example profile #" + std::to_string(Examples) + " in " + Document);
+		}
+	}
+	Expect(Examples >= 2, "skill: the documents show at least two example profiles (found " + std::to_string(Examples) + ")");
+}
+
 // ---- Writing a profile file ----
 
 static std::string WriteText(const AssetDoctor::FProfile& Profile)
@@ -2119,6 +2189,7 @@ int main()
 	CatalogRoundTripCases();
 	EntryToNodeCases();
 	ProfileCheckCases();
+	SkillCases();
 	ProfileWriteCases();
 	ProfileEditCases();
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);

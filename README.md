@@ -10,7 +10,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 [![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.1%2B-313131?logo=unrealengine)](https://www.unrealengine.com/)
 [![License](https://img.shields.io/github/license/AniBullet/AssetDoctorOne)](#许可与声明)
 
-[规划](docs/PLAN.md) | [界面设计](docs/design/ui-v2.html) | [默认规则](docs/NAMING_RULES.md) | [给 Agent / CI 用](docs/AGENT_USAGE.md) | [更新日志](CHANGELOG.md) | [English](#english)
+[规划](docs/PLAN.md) | [界面设计](docs/design/ui-v2.html) | [命名方案](docs/NAMING_RULES.md) | [给 Agent / CI 用](docs/AGENT_USAGE.md) | [更新日志](CHANGELOG.md) | [English](#english)
 
 </div>
 
@@ -63,7 +63,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])            # 按建议改名
 
 UE 5.8+ 开着引擎自带的 MCP 插件（Unreal MCP）时，连上编辑器的 agent 会直接看到 `asset_doctor_scan`、`asset_doctor_fix`、`asset_doctor_suggest_name` 三个工具，不用额外配置；没开就没有，其他不受影响。
 
-参数、JSON 结构、规则 id 见 [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md)。
+插件自带一个给 agent 的 skill（`AssetDoctorOne/Skills/asset-doctor/`）：检查、修复、改检查配置三件事各一条命令，以及“从项目现有命名推出检查配置”的步骤；规范和规则清单由 `-run=AssetDoctor -ListStandards` 现场输出。参数、JSON 结构见 [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md)（指向 skill 的参考）。
 
 ## 开发
 
@@ -87,7 +87,7 @@ A health check for your project's assets: right-click a folder, see what breaks 
 - **Meshes and cleanup**: dense meshes without LODs or Nanite, empty folders (one-click delete), leftover redirectors, broken references (to assets that no longer exist), unreferenced assets (off by default).
 - **Deep scan (optional)**: Blueprint compile state, loose nodes, oversized functions, missing descriptions / tooltips, static mesh lightmap UVs, sound sample rates. Loads assets; tick it in the Scan menu.
 - **New asset notice**: a toast when a newly created or imported asset breaks the naming rules, one click to fix.
-- **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. See [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).
+- **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. The plugin ships a short agent skill (`AssetDoctorOne/Skills/asset-doctor/`); see [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).
 - **After the fix**: redirectors left by renames are fixed up automatically, HTML report export, ignore list. `F5` rescans, `Ctrl+F` searches.
 - **Fast**: reads the Asset Registry only, nothing gets loaded.
 - **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. They live in `Config/AssetDoctorOne/Profile.json` in the project (no file until something is changed), and settings from older versions are converted into it the first time the project opens. Personal preferences are in `Editor Preferences > Plugins > Asset Doctor One`.

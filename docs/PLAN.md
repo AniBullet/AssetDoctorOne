@@ -6,7 +6,7 @@
 体检                诊断                      治疗                   收尾
 选范围, 秒级扫描 ─► 按规则归组, 讲清为什么 ─► 预览 旧名→新名, 一键修 ─► 清理重定向器
    ▲                                             │
-规则(项目设置, 随项目入库)                  引用由编辑器更新
+检查配置(Config 里的 JSON, 入库)           引用由编辑器更新
 ```
 
 界面与交互设计（可点原型）：[docs/design/ui-v2.html](design/ui-v2.html)
@@ -25,7 +25,7 @@
 | 修完之后 | 留下重定向器自己处理 | 结果条上一键清理 |
 | 忽略 | 没有 | 行上“忽略”只忽略这一条（规则 + 路径），右键可整个资产 / 文件夹不查；写入检查配置文件 `Config/AssetDoctorOne/Profile.json`（首次写出完整内容） |
 | 扫描 | 逐个加载资产 | 只读 Asset Registry，不加载 |
-| 规则存放 | 插件里的 uasset + 3 个模块 | 项目设置（ini），可 diff、可入库 |
+| 规则存放 | 插件里的 uasset + 3 个模块 | 项目 `Config/AssetDoctorOne/Profile.json`（检查配置：规范 + 选择器），可 diff、可入库，见 [ADR 0001](adr/0001-profile-as-json-in-config.md) |
 | 改名算法 | 开头 3 字符内的 `_` 前内容直接砍 | 只替换已知前缀，不丢内容，有单元测试 |
 | 语言 | 英文 | 跟随编辑器语言，中 / 英 |
 
@@ -63,6 +63,7 @@
 | 自动化 | 新建 / 导入资产命名不对时弹提示，点一下进面板修 | | | v0.1 |
 | | 命令行检查（CI）、Python / 蓝图接口、JSON 报告，见 [AGENT_USAGE.md](AGENT_USAGE.md) | | | v0.1 |
 | | 旧项目设置（`DefaultAssetDoctorOne.ini`）自动迁移成检查配置，个人偏好改放编辑器偏好设置 | | | v0.2 |
+| | 给 agent 的 skill（`AssetDoctorOne/Skills/asset-doctor/`，随插件分发）：入口几十行讲检查、修复、改检查配置，参考讲检查配置结构与优先级、从项目现有命名推出检查配置的步骤、自动化入口与基线；规范目录由工具现场输出，不写进文档 | | | v0.2 |
 | | 规范目录（`-ListStandards` / `list_standards` / MCP）、校验检查配置文件（`-ValidateProfile` / `validate_profile`）、扫描时指定另一份检查配置（`-Profile=` / `scan_to_json_with_profile`） | | | v0.2 |
 | 以后 | 蓝图变量命名、粒子发射器命名；文件夹改名修复（牵连面大，先不做） | | | 待定 |
 
@@ -93,6 +94,10 @@ AssetDoctorOne (Editor 模块)
 ├─ SAssetDoctorPanel     面板 (Slate)：体检结果、规则两页
 ├─ SAssetDoctorRulesPage 规则页 (Slate)：总览表 + 展开编辑，按规范描述逐类生成控件（选项下拉、自定义输入框、规则勾选、文件夹 / 类选择器），没有逐个规范的代码
 └─ AssetDoctorOneModule  标签页 + 内容浏览器右键菜单 (UToolMenus)
+
+Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不是代码，预检和主机测试对着代码查它）
+├─ SKILL.md              入口：检查、修复、改检查配置，各一条命令；何时读哪份参考
+└─ references/           profile.md 检查配置与推导步骤；automation.md 命令行 / Python / MCP / 基线
 ```
 
 取舍：
@@ -101,6 +106,7 @@ AssetDoctorOne (Editor 模块)
 - **问题是数据，不是文本**：每个问题带规则 id、目标、建议名。面板、导出、以后的命令行都读同一份报告。
 - **规则用类路径字符串匹配**：Niagara、GAS 等插件没启用时规则自然不生效，不用硬依赖它们。
 - **检查配置放 Config 里的 JSON 而不是项目设置或数据资产**：团队共用一份、能 diff、能入库、AI 不开编辑器也能读写，见 [ADR 0001](adr/0001-profile-as-json-in-config.md)。代价是不能一键切换多套预设，规则页要自己写。取代了原先“规则放项目设置”的做法。
+- **给 agent 的说明做成渐进式 skill，不写进一份长文档**：入口几十行，agent 先读它，需要时再读参考；规范、规则、参数选项由 `-ListStandards` 现场输出，文档里不抄，所以不会和代码对不上。代价是 skill 里仍有命令和示例配置会随代码变，所以让预检（命令行选项、Python 函数、MCP 工具、入口长度、规则清单）和主机测试（示例配置能被读取且无问题）守着。
 - **旧项目设置只迁移一次、不自动删**：项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，编辑器打开后几秒把与默认不同的值写成 `Profile.json`，弹一次提示（“删除旧配置”“保留”）。之后有了 `Profile.json`，旧文件不再被读。命令行和 Python 在迁移前按旧值在内存里扫描，报告里带 `legacyIni`，命令行打一行警告。旧文件里与默认相同的值不迁移（不生成文件）。个人偏好不进共享文件，迁移时带给执行迁移的人自己的编辑器偏好。
 - **重命名、重定向器交给引擎**：版本控制签出、引用修复都由 `IAssetTools` 处理，不自己造。
 - **版本控制**：所有写操作都先签出。改名、清重定向器走 `IAssetTools`；改设置类修复走 `UEditorLoadingAndSavingUtils::SavePackages`（会先签出），保存后仍是脏的包算“没保存”，横幅如实报；“忽略”写 `Profile.json` 前用 `USourceControlHelpers` 签出，新文件写完后标记添加，写不进去（只读、不是合法 JSON）时横幅说明只在本次会话生效（改动存在内存里，直到编辑器关闭或“恢复默认”）；“恢复默认”删文件（版本控制下标记删除）。删空文件夹只删磁盘上没有任何文件的目录，Git 和 Perforce 都不跟踪空目录，不涉及签出。
@@ -126,6 +132,8 @@ AssetDoctorOne (Editor 模块)
 - 个人偏好类 `UAssetDoctorOneSettings` 用 `config = EditorPerProjectUserSettings`、`GetContainerName()` 返回 `Editor`，在编辑器偏好设置里出现，`SaveConfig()` 写到 `Saved/Config/<平台>/EditorPerProjectUserSettings.ini`（5.9 上冒烟验证了写入位置）
 - 迁移提示用 `FNotificationInfo::ButtonDetails` / `FNotificationButtonInfo(Text, ToolTip, Delegate, SNotificationItem::CS_Pending)`、`SubText`，`SNotificationItem::SetCompletionState` / `ExpireAndFadeout`（凭记忆，5.9 和 5.1 编译通过，提示本身没在带界面的编辑器里看过）
 - 检查配置文件用 `FJsonSerializer::Deserialize(Reader, TSharedPtr<FJsonValue>&)`（接受任意根类型）读取，出错信息取 `TJsonReader::GetErrorMessage()` / `GetLineNumber()`；5.1–5.9 里这几个接口的名字和签名凭记忆写
+- skill 的前置说明（`name` / `description`）按 Agent Skills 的通行格式写；目前只在 Claude Code 的 skill 目录里确认过会被识别，别的 agent 按各自的约定放。skill 里的 Python 统计脚本用 `unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(路径, recursive=True)`、`AssetData.asset_name`、`asset_class_path.package_name` / `asset_name`（5.9 冒烟测试里跑过，别的版本凭记忆）
+- `FilterPlugin.ini` 里 `/Skills/...` 让引擎打包（BuildPlugin 之外的流程）也带上 skill 文件夹；`Package.ps1` 本来就整个插件文件夹都打包
 - `FPaths::ProjectConfigDir()` 在编辑器和 Commandlet 里都指向项目的 `Config/`
 - 命令行 `-ValidateProfile=<文件>` / `-Profile=<文件>` 用 `ParseCommandLine` 取到的 `Values`（和 `-Baseline=` 同一套）；带盘符的 Windows 路径不会被它拆开
 - `TUniquePtr` / `MakeUnique`（`-Profile` 的作用域对象）、`IFileManager::FileExists` 在 5.1–5.9 都在

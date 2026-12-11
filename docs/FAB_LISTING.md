@@ -42,13 +42,14 @@ AssetDoctorOne is a health check for your Content folder. Right-click any folder
 - Issues without an automatic fix tell you how to fix them and open the asset from their row
 - Ignore a single finding, a whole asset or a folder; the list is shared with the team
 - A notice when a newly created or imported asset breaks the naming rules
-- Rules live in Project Settings and are saved with the project, so the team shares one set
+- The project's check profile is a plain JSON file in the project's Config folder, so the team shares one set and can review changes as a text diff
 - Defaults follow Epic's recommended naming conventions, filled in with the Gamemakin (Allar) style guide
 
 **For CI and AI agents**
 
 - Command line: `-run=AssetDoctor /Game -Json -FailOn=warning`, with an optional baseline so only new issues fail
 - Python / Blueprint API and a JSON report
+- A short skill for AI agents ships with the plugin: check, fix, and write or derive a check profile
 
 UI in English and Chinese, following the editor language. This plugin is AI-assisted.
 
@@ -60,7 +61,7 @@ AssetDoctorOne 给项目的 Content 目录做体检。右键任意文件夹，�
 
 检查范围：命名（类型前后缀、大小写、分隔符、非英文字符）、文件夹、路径位置、贴图尺寸与设置、高面数网格 LOD；可选的深度检查覆盖蓝图、光照 UV、音频采样率。
 
-默认只读资产注册表，不加载资产。规则在项目设置里改，随项目入库。支持命令行（可带基线，只拦新增问题）、Python / 蓝图接口和 JSON 报告，方便 CI 和 AI Agent 调用。
+默认只读资产注册表，不加载资产。检查配置是项目 Config 下的一个 JSON 文本文件，随项目入库、能看 diff。支持命令行（可带基线，只拦新增问题）、Python / 蓝图接口和 JSON 报告，方便 CI 和 AI Agent 调用。
 
 ## 技术信息（Technical Details）
 
@@ -82,7 +83,7 @@ AssetDoctorOne 给项目的 Content 目录做体检。右键任意文件夹，�
 1. 主面板：一次扫描的结果，能看到分组、`旧名 → 新名` 和高亮
 2. 修复后：结果条 + 剩下的手动问题和“怎么修”一行
 3. 内容浏览器右键菜单入口
-4. 项目设置里的规则表
+4. 检查配置（规则页或 Profile.json）
 5. 命令行 / JSON 输出
 
 可先用 `docs/design/ui-v2.html` 原型对照构图，正式截图必须来自真实编辑器。

@@ -13,6 +13,7 @@
 import glob
 import json
 import os
+import re
 import shutil
 import tempfile
 import stat
@@ -535,6 +536,112 @@ def migration_checks(expect, library):
             unreal.SystemLibrary.execute_console_command(world, "Set AssetDoctorOneSettings %s %s" % (name, "False" if was_off else "True"))
 
 
+SKILL_ROOT = "/Game/_AssetDoctorSmokeSkill"
+
+
+def skill_reference(name):
+    """The text of references/<name> of the agent skill shipped with the plugin, or None when the plugin folder cannot be found."""
+    bases = []
+    if "__file__" in globals():
+        bases.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "AssetDoctorOne"))
+    for plugins in (unreal.Paths.project_plugins_dir(), unreal.Paths.engine_plugins_dir()):
+        bases.append(os.path.join(unreal.Paths.convert_relative_path_to_full(plugins), "AssetDoctorOne"))
+    for base in bases:
+        path = os.path.join(base, "Skills", "asset-doctor", "references", name)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                return handle.read().replace("\r\n", "\n")
+    return None
+
+
+def skill_checks(expect, library):
+    """Follow references/profile.md of the agent skill on a sample project: its snippet and its example profile must work as written."""
+    api = unreal.AssetDoctorLibrary
+    text = skill_reference("profile.md")
+    expect(text is not None, "skill: references/profile.md is shipped with the plugin")
+    if text is None:
+        return
+    fences = re.findall(r"```(\w+)\n(.*?)```", text, re.S)
+    snippets = [code for language, code in fences if language == "python" and "get_assets_by_path" in code]
+    examples = [code for language, code in fences if language == "json" and "MAT_" in code]
+    expect(len(snippets) == 1 and len(examples) == 1, "skill: profile.md has the prefix-count snippet and the MAT_ example (got %d, %d)" % (len(snippets), len(examples)))
+    if len(snippets) != 1 or len(examples) != 1:
+        return
+
+    path = profile_path()
+    saved = None
+    if os.path.exists(path):
+        with open(path, "rb") as handle:
+            saved = handle.read()
+        os.remove(path)
+    if library.does_directory_exist(SKILL_ROOT):
+        library.delete_directory(SKILL_ROOT)
+    folder = tempfile.mkdtemp(prefix="adoskill")
+    try:
+        # a project that names its materials MAT_, plus a third-party folder it does not care about
+        for name in ("MAT_Brick", "MAT_Wood", "MAT_Metal", "M_Stone"):
+            make(name, SKILL_ROOT + "/Materials", unreal.Material, unreal.MaterialFactoryNew())
+        make("rock", SKILL_ROOT + "/ThirdParty", unreal.Material, unreal.MaterialFactoryNew())
+        blueprint_factory = unreal.BlueprintFactory()
+        blueprint_factory.set_editor_property("parent_class", unreal.Actor)
+        make("BP_Door", SKILL_ROOT + "/Materials", unreal.Blueprint, blueprint_factory)
+        library.save_directory(SKILL_ROOT)
+
+        def scan_with(profile_file):
+            return json.loads(api.scan_to_json_with_profile([SKILL_ROOT], False, profile_file))
+
+        def affix(report):
+            return sorted(issue["asset"] for issue in report["issues"] if issue["rule"] == "Naming.Affix")
+
+        # step 1: scan with the defaults and look at the prefixes (the document's own snippet)
+        before = scan_with("")
+        expect(affix(before) == [SKILL_ROOT + "/Materials/MAT_Brick", SKILL_ROOT + "/Materials/MAT_Metal", SKILL_ROOT + "/Materials/MAT_Wood",
+                                 SKILL_ROOT + "/ThirdParty/rock"],
+               "skill step 1: the default profile reports the MAT_ materials and the third-party one (got %s)" % affix(before))
+        namespace = {}
+        code = snippets[0].replace('"/Game"', '"%s"' % SKILL_ROOT)
+        exec(code, namespace)
+        counts = {key: number for key, number in namespace["count"].items()}
+        material = "/Script/Engine.Material"
+        expect(counts.get((material, "MAT_")) == 3 and counts.get((material, "M_")) == 1 and counts.get((material, "")) == 1,
+               "skill step 1: the snippet counts the prefixes per class (got %s)" % counts)
+
+        # step 2: the schemes come from the catalog
+        scheme = [param for item in json.loads(api.list_standards())["standards"] if item["id"] == "Naming" for param in item["params"] if param["id"] == "scheme"][0]
+        expect([option["value"] for option in scheme["options"]] == ["EpicAllar", "Epic"], "skill step 2: the catalog lists the naming schemes (got %s)" % scheme["options"])
+
+        # step 3 and 4: the example of the document, as written (its folder pointed at the sample), is valid
+        profile = os.path.join(folder, "Profile.json")
+        with open(profile, "w", encoding="utf-8") as handle:
+            handle.write(examples[0].replace("/Game/ThirdParty", SKILL_ROOT + "/ThirdParty"))
+        check = json.loads(api.validate_profile(profile))
+        expect(check["valid"] is True and check["entries"] == 2 and check["problems"] == [], "skill step 4: the example profile passes validation (got %s)" % check)
+
+        # step 5: scan again and compare
+        after = scan_with(profile)
+        expect(affix(after) == [SKILL_ROOT + "/Materials/M_Stone"], "skill step 5: only the minority material is left (got %s)" % affix(after))
+        stone = [issue for issue in after["issues"] if issue["rule"] == "Naming.Affix"]
+        expect(stone and stone[0].get("suggestedName") == "MAT_Stone", "skill step 5: the minority material is told to follow the project's prefix (got %s)" % stone)
+        others = lambda report: {rule: number for rule, number in report["byRule"].items() if rule != "Naming.Affix"}
+        expect(others(before) == others(after), "skill step 5: no other rule changed (%s vs %s)" % (others(before), others(after)))
+
+        # step 6: the file in the project is what the trial scan used
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(profile, "rb") as source, open(path, "wb") as target:
+            target.write(source.read())
+        in_project = json.loads(api.scan_to_json([SKILL_ROOT], False))
+        expect(issue_set(in_project) == issue_set(after), "skill step 6: the project's own scan gives the trial result")
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+        if saved is not None:
+            with open(path, "wb") as handle:
+                handle.write(saved)
+        shutil.rmtree(folder, ignore_errors=True)
+        if library.does_directory_exist(SKILL_ROOT):
+            library.delete_directory(SKILL_ROOT)
+
+
 def run():
     failures = []
 
@@ -579,6 +686,8 @@ def run():
 
     # --- automation entry points: standards catalog, profile check, scan with another file ---
     automation_checks(expect, library)
+    # --- the agent skill: follow its steps on a sample project ---
+    skill_checks(expect, library)
     # --- "Ignore" writes the profile file, "restore default" deletes it ---
     profile_write_checks(expect)
     # --- the old project settings file: scanned on, migrated once, deleted only when asked ---

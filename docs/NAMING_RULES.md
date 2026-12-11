@@ -1,6 +1,16 @@
-# 默认命名规则
+# 命名方案
 
-命名格式：`前缀_资产名_描述_变体`，例如 `SM_Rock_Mossy_01`。v0.1 检查前缀、后缀，以及名字主体的大小写和分隔符。
+命名规范（`Naming`）的“方案”参数决定类型前缀 / 后缀从哪张表来。检查配置里不写就用默认方案；要换方案或自己写表，见下面“怎么选方案”。
+
+| 方案（`scheme` 的值） | 说明 |
+|:---|:---|
+| `EpicAllar`（默认） | 本文档的表：Epic 官方推荐为主，官方没写的用 Gamemakin (Allar) 风格指南，两边都没有的用社区通行写法 |
+| `Epic` | Epic 官方。还没实现，选它与 `EpicAllar` 用同一张内置表 |
+| 自定义 | 项目自己的前缀表（整张替换内置表），写法见 `docs/design/profile.md` 和规范目录里该参数的 `custom` |
+
+下面的表是内置方案 `EpicAllar` 的内容，代码里是 `Core/NamingTable.h`，改表时两处同步。
+
+命名格式：`前缀_资产名_描述_变体`，例如 `SM_Rock_Mossy_01`。检查前缀、后缀，以及名字主体的大小写和分隔符。
 
 取值顺序：**Epic 官方推荐** → 官方没写的用 **Gamemakin (Allar) 风格指南**（原 Linter 的规则）→ 两边都没有的新类型用**社区通行写法**。
 
@@ -70,6 +80,12 @@
 | 其他 | Font / Slate Brush / Slate Style | `Font_` / `Brush_` / `Style_` | | Allar | |
 | | Force Feedback / Touch Interface | `FFE_` / `TI_` | | Allar | |
 | | OCIO Profile / Level Snapshot / Remote Control Preset | `OCIO_` / `SNAP_` / `RCP_` | | Epic | 新增 |
+
+## 怎么选方案
+
+- 项目大体照这张表，个别类型不同：只写差异，一条限定该类型的条目 + 只含该类型的自定义表，其余类型照常用 `EpicAllar`。例子和完整步骤在 skill 的 `references/profile.md`（`AssetDoctorOne/Skills/asset-doctor/`）。
+- 某个文件夹（第三方包）不查命名：一条限定文件夹的条目，`enabled: false`。
+- 项目改过前缀、旧资产还带老前缀：把老前缀放进 `legacyPrefixes`，建议名会把老前缀换成新前缀，而不是叠在一起。
 
 ## 规则怎么匹配
 
