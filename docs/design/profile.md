@@ -75,7 +75,7 @@
   - 条目的 `folders` / `types` 写错（非列表、不以 `/` 开头、空项）时，整条条目不生效，免得范围被悄悄放宽成“全部”。条目缺 `standard` 或规范 id 不存在，整条不生效。
   - 缺 `version` 或版本比插件认得的新，报出但仍按认得的部分读。
   - `excludedFolders` 没写 = 内置的（`/Game/Developers`、`/Game/L10N`）；写 `[]` = 什么都不排除。`entries`、`ignoredAssets`、`ignoredIssues` 没写 = 空。
-  - 文件不是合法 JSON（或根不是对象）时整份不生效，那次扫描改用内置默认（项目还有旧 `DefaultAssetDoctorOne.ini` 时按它）；命令行以退出码 2 结束。
+  - 文件不是合法 JSON（或根不是对象）时整份不生效：面板和 Python 那次扫描用插件内置默认，并在横幅 / JSON 报告的 `profile`（`unreadable: true` 和原因）里报出；命令行不扫描，以退出码 2 结束。项目只要有 `Profile.json`，旧 `DefaultAssetDoctorOne.ini` 就不会被拿来顶替，读不懂也一样。
   - 写文件（“忽略”）在读到的 JSON 上加一行，不重写整份，所以未知字段和成员顺序原样保留；文件不是合法 JSON、或要加的字段不是列表时不动文件，那次改动只在本次会话生效，并在横幅里说明。
 - 命名方案“自定义”的前缀表：键是完整类路径（`"/Script/Engine.StaticMesh"`，不是短名），值是前缀文本，或 `{ "prefix": "A_", "suffix": "_Cue", "parent": "/Script/Engine.ActorComponent" }`，同一个类要多个前缀时写成它们的数组（`"/Script/Engine.Material": ["M_", "PPM_"]`）。前缀和后缀至少有一个。
 - 选择器的两个字段叫 `folders` 和 `types`，都可省略（省略 = 全部）。
@@ -121,7 +121,10 @@
 
 项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时：
 
-- 打开编辑器几秒后，把与默认不同的值转成 `Profile.json`（`Core/LegacyIni.h` 读 ini 文本，`LegacySettings.h` 拼成配置，`ProfileWriter.h` 写出），弹一次提示，带“删除旧配置”和“保留”两个按钮，**不自动删**。提示出过之后项目有了 `Profile.json`，旧文件不再被读，所以只迁移一次；改旧文件也不会再迁移。
+- 打开编辑器几秒后，把与默认不同的值转成 `Profile.json`（`Core/LegacyIni.h` 读 ini 文本，`LegacySettings.h` 拼成配置，`ProfileWriter.h` 写出），弹一次提示，带“删除旧配置”和“保留”两个按钮，**不自动删**。
+- 写出 `Profile.json` 后，在旧文件自己的段里加一行标记 `MigratedToProfile=True`（上面一行注释说明，其余内容原样不动；`Core/LegacyIni.h` 的 `MarkLegacyIniMigrated`），和 `Profile.json` 一样先签出、新文件标记添加，提交后全队都有这个标记。带标记的旧文件不再被读、不再迁移，**`Profile.json` 被删掉（“恢复默认”或手动删）之后也一样**，所以“恢复默认”就是插件内置默认，“保留”按钮说的“不会再问”也成立。
+- 标记写不进去（只读等）：`Profile.json` 照样生效，提示如实说明旧文件没标记上、`Profile.json` 被删后它会重新生效、请删掉它。
+- “恢复默认”删 `Profile.json` 之前，如果旧文件还会生效（没有标记、与默认不同），先给它补上标记；补不上就不删，提示原因，免得删完旧设置回来。
 - 旧文件里的值与默认全都相同（或只有空的段）：不生成文件，不提示。
 - 写不进去（目录建不了、只读）：提示说明，旧值照常生效，下次打开编辑器再试。
 - 命令行和 Python 不写文件：遇到这种项目按旧值在内存里扫描，JSON 报告多一个顶层 `legacyIni`（旧文件路径），命令行打一行 `Warning`。Python 里可以调 `migrate_legacy_settings()` 代替编辑器做迁移，`delete_legacy_settings()` 删旧文件。

@@ -107,7 +107,7 @@ Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不�
 - **规则用类路径字符串匹配**：Niagara、GAS 等插件没启用时规则自然不生效，不用硬依赖它们。
 - **检查配置放 Config 里的 JSON 而不是项目设置或数据资产**：团队共用一份、能 diff、能入库、AI 不开编辑器也能读写，见 [ADR 0001](adr/0001-profile-as-json-in-config.md)。代价是不能一键切换多套预设，规则页要自己写。取代了原先“规则放项目设置”的做法。
 - **给 agent 的说明做成渐进式 skill，不写进一份长文档**：入口几十行，agent 先读它，需要时再读参考；规范、规则、参数选项由 `-ListStandards` 现场输出，文档里不抄，所以不会和代码对不上。代价是 skill 里仍有命令和示例配置会随代码变，所以让预检（命令行选项、Python 函数、MCP 工具、入口长度、规则清单）和主机测试（示例配置能被读取且无问题）守着。
-- **旧项目设置只迁移一次、不自动删**：项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，编辑器打开后几秒把与默认不同的值写成 `Profile.json`，弹一次提示（“删除旧配置”“保留”）。之后有了 `Profile.json`，旧文件不再被读。命令行和 Python 在迁移前按旧值在内存里扫描，报告里带 `legacyIni`，命令行打一行警告。旧文件里与默认相同的值不迁移（不生成文件）。个人偏好不进共享文件，迁移时带给执行迁移的人自己的编辑器偏好。
+- **旧项目设置只迁移一次、不自动删**：项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，编辑器打开后几秒把与默认不同的值写成 `Profile.json`，弹一次提示（“删除旧配置”“保留”）。之后有了 `Profile.json`，旧文件不再被读；迁移时还在旧文件的段里写一行 `MigratedToProfile=True`（同样签出 / 标记添加），带标记的旧文件即使 `Profile.json` 被删也不再被读或迁移，“恢复默认”因此回到插件内置默认。命令行和 Python 在迁移前按旧值在内存里扫描，报告里带 `legacyIni`，命令行打一行警告。旧文件里与默认相同的值不迁移（不生成文件）。个人偏好不进共享文件，迁移时带给执行迁移的人自己的编辑器偏好。
 - **重命名、重定向器交给引擎**：版本控制签出、引用修复都由 `IAssetTools` 处理，不自己造。
 - **版本控制**：所有写操作都先签出。改名、清重定向器走 `IAssetTools`；改设置类修复走 `UEditorLoadingAndSavingUtils::SavePackages`（会先签出），保存后仍是脏的包算“没保存”，横幅如实报；“忽略”写 `Profile.json` 前用 `USourceControlHelpers` 签出，新文件写完后标记添加，写不进去（只读、不是合法 JSON）时横幅说明只在本次会话生效（改动存在内存里，直到编辑器关闭或“恢复默认”）；“恢复默认”删文件（版本控制下标记删除）。删空文件夹只删磁盘上没有任何文件的目录，Git 和 Perforce 都不跟踪空目录，不涉及签出。
 - **界面文字不用 LOCTEXT**：`Tr(英文, 中文)` 按编辑器语言取，不需要编译 .locres 就能带两种语言。代价是不走引擎本地化流程，加第三种语言要改代码。
@@ -127,7 +127,9 @@ Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不�
 本地首次验证时要顺带确认的假设：
 
 - 条目解析里“没有任何条目管到这个资产的规范”也用内置默认条目（不只是“配置里没出现的规范”），所以只写一条“命名 · 关闭 · 第三方文件夹”不会让命名在别处也关掉
-- 命名方案“Epic 官方”还没实现，选它与“Epic + Allar”用同一张内置表
+- 命名方案“Epic 官方”（`Core/NamingTable.h` 的 `EpicNameRows`）照 Epic 文档页逐行写；nDisplay 配置的类路径 `/Script/DisplayCluster.DisplayClusterBlueprint` 凭记忆填写，写错时该行不生效；“Sequencer Edits”（`EDIT_`）页面没给资产类，没有收
+- 旧设置文件的“已迁移”标记用和 `Profile.json` 同一条写入路径（`USourceControlHelpers::CheckOutOrAddFile` 先签出再写）；`DefaultAssetDoctorOne.ini` 里多出的未知键（`MigratedToProfile`）引擎读配置时忽略，不会报错（凭记忆，个人偏好类已不读这个文件）
+- 扫描代码里写错的规范 / 规则 / 参数 id 由 `AssetDoctor::UnknownIdHook` 报出，编辑器模块在 `AssetDoctorPlanner.cpp` 里用命名空间级静态对象在模块加载时把它设成 `ensureMsgf(false, …)`（凭记忆：静态初始化时只赋函数指针，不调用引擎）
 - 迁移旧设置（`AssetDoctorProfileStore::MigrateLegacySettings`、`LegacyIni.h`）：旧 ini 的格式照 UE 5.7 实际写出的文件（数组 `+Key=` 一行一项、结构体 `(AssetClass="…",ParentClass=None,Prefix="…",Suffix="")`、空数组不写）；别的版本写出的格式没逐个核对，读不懂的值按没写处理（取默认）。同一个文件里重复的命名行读成一行（编辑器读 `+` 行当集合）
 - 个人偏好类 `UAssetDoctorOneSettings` 用 `config = EditorPerProjectUserSettings`、`GetContainerName()` 返回 `Editor`，在编辑器偏好设置里出现，`SaveConfig()` 写到 `Saved/Config/<平台>/EditorPerProjectUserSettings.ini`（5.9 上冒烟验证了写入位置）
 - 迁移提示用 `FNotificationInfo::ButtonDetails` / `FNotificationButtonInfo(Text, ToolTip, Delegate, SNotificationItem::CS_Pending)`、`SubText`，`SNotificationItem::SetCompletionState` / `ExpireAndFadeout`（凭记忆，5.9 和 5.1 编译通过，提示本身没在带界面的编辑器里看过）
@@ -136,7 +138,7 @@ Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不�
 - `FilterPlugin.ini` 里 `/Skills/...` 让引擎打包（BuildPlugin 之外的流程）也带上 skill 文件夹；`Package.ps1` 本来就整个插件文件夹都打包
 - `FPaths::ProjectConfigDir()` 在编辑器和 Commandlet 里都指向项目的 `Config/`
 - 命令行 `-ValidateProfile=<文件>` / `-Profile=<文件>` 用 `ParseCommandLine` 取到的 `Values`（和 `-Baseline=` 同一套）；带盘符的 Windows 路径不会被它拆开
-- `TUniquePtr` / `MakeUnique`（`-Profile` 的作用域对象）、`IFileManager::FileExists` 在 5.1–5.9 都在
+- `TOptional`（`LoadForCheck` 的返回值，`IsSet` / `GetValue`）、`IFileManager::FileExists` 在 5.1–5.9 都在；`-Profile=` / `scan_to_json_with_profile` 不再用全局的“当前文件”，读好的配置直接交给这次扫描的 `FAssetDoctorPlanner`
 - MCP 工具 `asset_doctor_list_standards` / `asset_doctor_validate_profile` 沿用现有工具的写法（`ObjectSchema({}, {})` 表示没有参数），只在 UE 5.8+ 编译
 - `FJsonObject::Values` 遍历顺序等于文件里的书写顺序（命名前缀表的行序靠它，只影响同类多个前缀时报改名建议用哪个）
 - 写检查配置文件（`AssetDoctorProfileStore`）：`FFileHelper::SaveStringToFile(String, File, EEncodingOptions::ForceUTF8WithoutBOM)` 对只读文件返回 false 而不是抛错；`IFileManager::IsReadOnly`、`IFileManager::Delete(File, false, EvenReadOnly = true, Quiet = true)`、`IFileManager::DeleteDirectory(Dir, false, false)`（只删空目录）；`USourceControlHelpers::CheckOutOrAddFile(File, bSilent)`、`MarkFileForDelete(File, bSilent)`、`LastErrorMsg()` 的名字和签名在 5.1–5.9 一致（凭记忆，由 `BuildAllEngines.ps1` 与带版本控制的项目确认；没有版本控制提供者的环境里签出 / 标记添加 / 标记删除这几条路没有跑过）
