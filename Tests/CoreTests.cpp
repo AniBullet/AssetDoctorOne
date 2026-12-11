@@ -2,9 +2,12 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameDiff.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Standards.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
 
 #include <cstdio>
+#include <map>
+#include <set>
 #include <random>
 #include <string>
 #include <vector>
@@ -250,6 +253,141 @@ static void FuzzCases()
 	}
 }
 
+// ---- Standards: the rule list is generated from the standard descriptions ----
+
+static void StandardsCases()
+{
+	using namespace AssetDoctor;
+	using S = ESeverity;
+
+	// The rule list as it was hard-coded before the descriptions existed: id, severity, auto fix, deep. In list order.
+	struct Legacy { const char* Id; S Severity; bool bAutoFix; bool bDeep; };
+	const std::vector<Legacy> Expected = {
+		{ "Naming.Affix", S::Warning, true, false },
+		{ "Naming.Separators", S::Warning, true, false },
+		{ "Naming.Casing", S::Warning, true, false },
+		{ "Naming.Characters", S::Error, false, false },
+		{ "Folder.Characters", S::Error, false, false },
+		{ "Folder.Casing", S::Warning, false, false },
+		{ "Folder.Disallowed", S::Warning, false, false },
+		{ "Location.PathTooLong", S::Error, false, false },
+		{ "Location.TopLevel", S::Warning, false, false },
+		{ "Location.Maps", S::Warning, false, false },
+		{ "Texture.PowerOfTwo", S::Info, false, false },
+		{ "Texture.TooBig", S::Warning, true, false },
+		{ "Texture.Suffix", S::Warning, false, false },
+		{ "Texture.NormalMap", S::Warning, true, false },
+		{ "Texture.Linear", S::Warning, true, false },
+		{ "StaticMesh.NoLODs", S::Warning, false, false },
+		{ "Folder.Empty", S::Info, true, false },
+		{ "Usage.Unreferenced", S::Info, false, false },
+		{ "Usage.BrokenReference", S::Error, false, false },
+		{ "Blueprint.Compile", S::Error, false, true },
+		{ "Blueprint.LooseNodes", S::Info, false, true },
+		{ "Blueprint.FunctionSize", S::Warning, false, true },
+		{ "Blueprint.FunctionDescription", S::Info, false, true },
+		{ "Blueprint.VariableTooltip", S::Info, false, true },
+		{ "StaticMesh.LightmapUVs", S::Warning, false, true },
+		{ "Sound.SampleRate", S::Warning, false, true },
+	};
+
+	const std::vector<const FRule*> Rules = RulesInListOrder();
+	Expect(Rules.size() == Expected.size(), "standards: " + std::to_string(Rules.size()) + " rules, expected " + std::to_string(Expected.size()));
+	for (std::size_t I = 0; I < Rules.size() && I < Expected.size(); ++I)
+	{
+		const FRule& Rule = *Rules[I];
+		const Legacy& Want = Expected[I];
+		Expect(std::string(Rule.Id) == Want.Id, "standards: rule " + std::to_string(I) + " is " + Rule.Id + ", expected " + Want.Id);
+		Expect(Rule.Severity == Want.Severity, std::string("standards: severity of ") + Want.Id);
+		Expect(Rule.bAutoFix == Want.bAutoFix, std::string("standards: auto fix flag of ") + Want.Id);
+		Expect(Rule.bDeep == Want.bDeep, std::string("standards: deep flag of ") + Want.Id);
+	}
+
+	// A standard's id is the prefix of every one of its rule ids, and each rule belongs to exactly one standard.
+	const std::vector<std::string> ExpectedStandards = { "Naming", "Folder", "Location", "Texture", "StaticMesh", "Usage", "Blueprint", "Sound" };
+	std::vector<std::string> Ids;
+	std::set<std::string> RuleIds;
+	std::size_t NumRules = 0;
+	for (const FStandard& Standard : GetStandards())
+	{
+		Ids.push_back(Standard.Id);
+		Expect(!Standard.Rules.empty(), std::string("standards: ") + Standard.Id + " has rules");
+		Expect(*Standard.Title.En && *Standard.Title.Zh, std::string("standards: ") + Standard.Id + " has both titles");
+		for (const FRule& Rule : Standard.Rules)
+		{
+			++NumRules;
+			RuleIds.insert(Rule.Id);
+			Expect(std::string(Rule.Id).rfind(std::string(Standard.Id) + ".", 0) == 0, std::string("standards: ") + Rule.Id + " starts with " + Standard.Id);
+			Expect(StandardIdOfRule(Rule.Id) == Standard.Id, std::string("standards: StandardIdOfRule ") + Rule.Id);
+			Expect(*Rule.Title.En && *Rule.Title.Zh && *Rule.Why.En && *Rule.Why.Zh, std::string("standards: ") + Rule.Id + " has title and reason in both languages");
+			Expect(Rule.bAutoFix || (*Rule.HowToFix.En && *Rule.HowToFix.Zh), std::string("standards: ") + Rule.Id + " without auto fix says how to fix it");
+		}
+	}
+	Expect(Ids == ExpectedStandards, "standards: the eight built-in standards in table order");
+	Expect(NumRules == RuleIds.size() && NumRules == Expected.size(), "standards: rule ids are unique and every rule is in a standard");
+
+	// Parameters: every default is one of the offered options, option values are unique.
+	for (const FStandard& Standard : GetStandards())
+	{
+		std::set<std::string> ParamIds;
+		for (const FParam& Param : Standard.Params)
+		{
+			const std::string Where = std::string("standards: ") + Standard.Id + "." + Param.Id;
+			Expect(ParamIds.insert(Param.Id).second, Where + " is declared once");
+			std::set<std::string> Values;
+			bool bDefaultOffered = false;
+			for (const FParamOption& Option : Param.Options)
+			{
+				Expect(Values.insert(Option.Value).second, Where + " option " + Option.Value + " is unique");
+				Expect(*Option.Title.En && *Option.Title.Zh, Where + " option " + Option.Value + " has both titles");
+				bDefaultOffered = bDefaultOffered || Option.Value == Param.Default;
+			}
+			Expect(bDefaultOffered, Where + " default " + Param.Default + " is one of its options");
+			Expect(*Param.Title.En && *Param.Title.Zh, Where + " has both titles");
+		}
+	}
+
+	// Default values of the parameters, as the project settings ship them today.
+	auto DefaultOf = [](const char* StandardId, const char* ParamId) -> std::string
+	{
+		const FStandard* Standard = FindStandard(StandardId);
+		if (!Standard)
+		{
+			return "<no standard>";
+		}
+		for (const auto& Pair : DefaultEntry(*Standard).Params)
+		{
+			if (Pair.first == ParamId)
+			{
+				return Pair.second;
+			}
+		}
+		return "<missing>";
+	};
+	Expect(DefaultOf("Naming", "scheme") == "EpicAllar", "standards: default naming scheme");
+	Expect(DefaultOf("Location", "maxPathLength") == "140", "standards: default max path length");
+	Expect(DefaultOf("Location", "mapsFolder") == "Maps", "standards: default maps folder");
+	Expect(DefaultOf("Texture", "maxSize") == "8192", "standards: default max texture size");
+	Expect(DefaultOf("StaticMesh", "maxTrianglesWithoutLODs") == "50000", "standards: default triangle limit");
+	Expect(DefaultOf("Blueprint", "maxFunctionNodes") == "50", "standards: default function node limit");
+
+	// Default entries: every standard is on, only the rules that are off by default are listed as off.
+	std::set<std::string> OffByDefault;
+	for (const FStandard& Standard : GetStandards())
+	{
+		const FEntry Entry = DefaultEntry(Standard);
+		Expect(Entry.Standard == Standard.Id && Entry.bEnabled && Entry.Folders.empty() && Entry.AssetClasses.empty(), std::string("standards: default entry of ") + Standard.Id + " is on and unscoped");
+		Expect(Entry.Params.size() == Standard.Params.size(), std::string("standards: default entry of ") + Standard.Id + " carries every parameter");
+		for (const auto& Pair : Entry.Rules)
+		{
+			Expect(Pair.second == ERuleLevel::Off, "standards: default entry only switches rules off");
+			OffByDefault.insert(Pair.first);
+		}
+	}
+	Expect((OffByDefault == std::set<std::string>{ "Usage.Unreferenced", "Texture.Suffix" }), "standards: rules off by default are Usage.Unreferenced and Texture.Suffix");
+	Expect(FindStandard("Nope") == nullptr, "standards: unknown standard is not found");
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -264,6 +402,7 @@ int main()
 	TextureCases();
 	DiffTests();
 	FuzzCases();
+	StandardsCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
