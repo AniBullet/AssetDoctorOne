@@ -66,6 +66,8 @@
 ```
 
 - 第一次改动时写出完整内容（默认条目全写进去），所见即所得；之后只按用户操作增删。
+- 写出的文本格式固定：2 空格缩进，列表一项一行，成员顺序固定（`version`、`entries`、`excludedFolders`、`ignoredAssets`、`ignoredIssues`；条目内 `standard`、`folders`、`types`、`enabled`、`params`、`rules`），所以 diff 只出现真改动的行。条目里与规则默认级别相同的 `rules` 项不写（读回来也会丢掉）；参数写出当前值，默认值也写。
+- 写之前先签出已有的文件，新文件写完后标记添加；“恢复默认”删除文件（版本控制下标记删除），并清掉本次会话里没写进文件的改动。
 - `rules` 里一条规则可设 `off` / `error` / `warning` / `info`，不写就是默认。
 - 读不懂的字段保留不丢、在面板和命令行里报出来，不静默忽略。读取规则（`Core/ProfileReader.h`）：
   - 不认识的字段名、参数名、规则 id、规范 id 是“未知字段”；认识的字段但值不合适是“无效值”。每一处报出位置（`entries[2].params.maxSize`）和中英说明。
@@ -74,7 +76,7 @@
   - 缺 `version` 或版本比插件认得的新，报出但仍按认得的部分读。
   - `excludedFolders` 没写 = 内置的（`/Game/Developers`、`/Game/L10N`）；写 `[]` = 什么都不排除。`entries`、`ignoredAssets`、`ignoredIssues` 没写 = 空。
   - 文件不是合法 JSON（或根不是对象）时整份不生效，那次扫描改用项目设置；命令行以退出码 2 结束。
-  - 解析出的未知内容目前不回写；写文件（工单 #6）要在读到的 JSON 上改，才能保留它们。
+  - 写文件（“忽略”）在读到的 JSON 上加一行，不重写整份，所以未知字段和成员顺序原样保留；文件不是合法 JSON、或要加的字段不是列表时不动文件，那次改动只在本次会话生效，并在横幅里说明。
 - 命名方案“自定义”的前缀表：键是完整类路径（`"/Script/Engine.StaticMesh"`，不是短名），值是前缀文本，或 `{ "prefix": "A_", "suffix": "_Cue", "parent": "/Script/Engine.ActorComponent" }`，同一个类要多个前缀时写成它们的数组（`"/Script/Engine.Material": ["M_", "PPM_"]`）。前缀和后缀至少有一个。
 - 选择器的两个字段叫 `folders` 和 `types`，都可省略（省略 = 全部）。
 - 参数值不在该参数的选项里就是自定义值：数字写数字，名称写字符串，列表写数组，命名前缀表写对象（`"scheme": { "/Script/Engine.StaticMesh": "SM_" }`，写法见下）。选项值写成字符串或数字（`"maxSize": 4096`、`"scheme": "epic"`）。

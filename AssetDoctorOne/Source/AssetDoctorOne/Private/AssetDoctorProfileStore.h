@@ -76,6 +76,37 @@ public:
 	 */
 	static void ParseText(const FString& Text, FLoaded& Out);
 
+	/** What became of a change to the profile file. */
+	struct FWriteResult
+	{
+		/** The change is in the file. False: it holds for this editor session only (see Notice). */
+		bool bSaved = false;
+		/** The file did not exist before this change. */
+		bool bCreated = false;
+		/** Full path of the profile file. */
+		FString File;
+		/** What the user must be told, in the editor's language; empty when there is nothing to say. */
+		FText Notice;
+	};
+
+	// "Ignore" in the results. The first write of a project without a profile file writes the whole profile in force
+	// (every standard's entry, the excluded folders) plus the change, so what the file says is what is checked.
+	// Later writes add one line to the file as it is: what the plugin does not know stays. Before writing, a file under
+	// source control is checked out, and a new file is marked for add. A change that cannot be written holds for this editor
+	// session only, and the result says so.
+
+	/** Stops reporting one finding. Key: "RuleId|/Game/Env/Rock" (FAssetDoctorScanner::MakeIgnoreKey). */
+	static FWriteResult IgnoreIssue(const FString& Key);
+
+	/** Stops checking one asset. PackageName: "/Game/Env/Rock". */
+	static FWriteResult IgnoreAsset(const FString& PackageName);
+
+	/** Stops checking everything in one folder. Folder: "/Game/ThirdParty". */
+	static FWriteResult ExcludeFolder(const FString& Folder);
+
+	/** Back to the built-in profile: the profile file is deleted (marked for delete under source control) and the session's own changes are dropped. */
+	static FWriteResult RestoreDefault();
+
 	/** The old project settings as plain values. The only place that reads them. */
 	static AssetDoctor::FLegacySettings ReadSettings(const UAssetDoctorOneSettings& Settings);
 

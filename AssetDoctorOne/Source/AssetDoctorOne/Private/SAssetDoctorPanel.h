@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorTypes.h"
 #include "Input/Reply.h"
 #include "Styling/SlateTypes.h"
@@ -89,8 +90,8 @@ private:
 
 	// State
 	void Rescan();
-	/** Writes the shared project settings to their Default*.ini, checking it out or adding it under source control. Sets the banner when it cannot. */
-	void SaveSharedSettings();
+	/** After "Ignore" changed the profile: scans again, then shows what the write has to say (file created, source control failed, this session only). */
+	void ApplyProfileChange(const FAssetDoctorProfileStore::FWriteResult& Result);
 	bool HasScanned() const { return bHasScanned; }
 	void ToggleDeepScan();
 	bool IsDeepScan() const { return bDeepScan; }

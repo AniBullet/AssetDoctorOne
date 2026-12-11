@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import tempfile
+import stat
 
 import unreal
 
@@ -260,6 +261,126 @@ def automation_checks(expect, library):
             with open(path, "wb") as handle:
                 handle.write(saved)
         shutil.rmtree(folder, ignore_errors=True)
+ALL_STANDARDS = ["Naming", "Folder", "Location", "Texture", "StaticMesh", "Usage", "Blueprint", "Sound"]
+
+
+def profile_write_checks(expect):
+    """'Ignore' writes into the profile file, 'restore default' deletes it. Runs between the scan and the fix of run()."""
+    path = profile_path()
+    saved = None
+    if os.path.exists(path):  # the project's own profile: put it back afterwards
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        with open(path, "rb") as handle:
+            saved = handle.read()
+        os.remove(path)
+    ignore = unreal.AssetDoctorLibrary
+
+    def write(text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def read():
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def raw():
+        with open(path, "rb") as handle:
+            return handle.read()
+
+    rock = ROOT + "/Env/rock"
+    old = ROOT + "/Env/M_wall-old"
+    lower = ROOT + "/lowercase"
+    try:
+        ignore.restore_default_profile()
+        report, found = scan()
+        base = len(report["issues"])
+        expect(not os.path.exists(path), "ignore: a project that changed nothing has no profile file")
+        expect(rock in found.get("Naming.Affix", []) and old in found.get("Naming.Separators", []) and lower in found.get("Folder.Casing", []),
+               "ignore: the three findings are there before they are ignored")
+
+        # the first Ignore writes the whole profile
+        expect(ignore.ignore_issue("Naming.Affix", rock) is True, "ignore: ignore_issue reports it is saved")
+        expect(os.path.exists(path), "ignore: the first Ignore creates the profile file")
+        data = read()
+        expect(sorted(entry["standard"] for entry in data["entries"]) == sorted(ALL_STANDARDS), "ignore: the new file has an entry for every standard (got %s)" % [e["standard"] for e in data["entries"]])
+        expect(data["ignoredIssues"] == ["Naming.Affix|" + rock], "ignore: the file holds the ignored issue (got %s)" % data["ignoredIssues"])
+        expect(data["excludedFolders"] == ["/Game/Developers", "/Game/L10N"], "ignore: the built-in excluded folders are written out (got %s)" % data["excludedFolders"])
+        expect(data["version"] == 1 and data["ignoredAssets"] == [], "ignore: version and the empty lists are written")
+        report, found = scan()
+        expect(rock not in found.get("Naming.Affix", []), "ignore: the ignored finding is gone")
+        expect(len(report["issues"]) == base - 1, "ignore: only that finding is gone (%d -> %d)" % (base, len(report["issues"])))
+        expect(report.get("profile", {}).get("problems") == [] and not report["profile"].get("unreadable"), "ignore: the written file reads back without a problem (got %s)" % report.get("profile"))
+        expect(severity_of(report, "Naming.Affix", ROOT + "/Env/Enemy") == "warning", "ignore: the written default entries scan like the built-in ones")
+        before = raw()
+        expect(ignore.ignore_issue("Naming.Affix", rock) is True and raw() == before, "ignore: ignoring the same finding again changes nothing")
+
+        # the second one adds one line to the file as it is
+        expect(ignore.ignore_asset(old) is True, "ignore: ignore_asset reports it is saved")
+        expect(ignore.exclude_folder(lower) is True, "ignore: exclude_folder reports it is saved")
+        data = read()
+        expect(data["ignoredAssets"] == [old], "ignore: the ignored asset is in the file (got %s)" % data["ignoredAssets"])
+        expect(data["excludedFolders"] == ["/Game/Developers", "/Game/L10N", lower], "ignore: the excluded folder is appended (got %s)" % data["excludedFolders"])
+        expect(data["ignoredIssues"] == ["Naming.Affix|" + rock], "ignore: earlier lines stay")
+        report, found = scan()
+        expect(not any(old in assets for assets in found.values()), "ignore: the ignored asset has no findings")
+        expect(lower not in found.get("Folder.Casing", []), "ignore: the excluded folder has no findings")
+        expect(len(report["issues"]) < base - 1, "ignore: the three ignores remove findings")
+
+        # restore default
+        expect(ignore.restore_default_profile() is True, "restore: restore_default_profile reports success")
+        expect(not os.path.exists(path), "restore: the profile file is deleted")
+        expect(not os.path.exists(os.path.dirname(path)), "restore: the empty Config/AssetDoctorOne folder is gone too")
+        report, found = scan()
+        expect(len(report["issues"]) == base and "profile" not in report, "restore: back to the defaults (%d findings, expected %d)" % (len(report["issues"]), base))
+        expect(rock in found.get("Naming.Affix", []) and lower in found.get("Folder.Casing", []), "restore: the findings are back")
+        expect(ignore.restore_default_profile() is True, "restore: restoring twice is fine")
+
+        # a file the user wrote by hand: what the plugin does not know stays, the built-in excluded folders do not vanish
+        write(json.dumps({"version": 1, "colour": "red",
+                          "entries": [{"standard": "Naming", "flavour": 3, "rules": {"Naming.Affix": "error"}}]}, indent=2))
+        expect(ignore.ignore_issue("Naming.Affix", rock) is True and ignore.exclude_folder(lower) is True, "hand-written: the changes are saved")
+        data = read()
+        expect(data.get("colour") == "red" and data["entries"] == [{"standard": "Naming", "flavour": 3, "rules": {"Naming.Affix": "error"}}],
+               "hand-written: unknown fields and the entries are untouched (got %s)" % data.get("entries"))
+        expect(list(data.keys())[:3] == ["version", "colour", "entries"], "hand-written: members keep their order (got %s)" % list(data.keys()))
+        expect(data["excludedFolders"] == ["/Game/Developers", "/Game/L10N", lower], "hand-written: the built-in excluded folders are kept (got %s)" % data["excludedFolders"])
+        report, found = scan()
+        expect(rock not in found.get("Naming.Affix", []) and severity_of(report, "Naming.Affix", ROOT + "/Env/Enemy") == "error", "hand-written: the entry and the ignore both apply")
+        ignore.restore_default_profile()
+
+        # a file that cannot be written: the change holds for this session, and says so
+        write(json.dumps({"version": 1}))
+        os.chmod(path, stat.S_IREAD)
+        before = raw()
+        expect(ignore.ignore_issue("Naming.Affix", rock) is False, "read-only: ignore_issue reports it is not saved")
+        expect(raw() == before, "read-only: the file is untouched")
+        report, found = scan()
+        expect(rock not in found.get("Naming.Affix", []), "read-only: the finding is ignored for this session")
+        expect(ignore.restore_default_profile() is True and not os.path.exists(path), "read-only: restore deletes the file anyway")
+        report, found = scan()
+        expect(rock in found.get("Naming.Affix", []), "read-only: restore also drops the session's ignore")
+
+        # a file that is not JSON is left alone
+        write('{ "version": 1, ')
+        before = raw()
+        expect(ignore.ignore_asset(old) is False and raw() == before, "broken file: not saved, not touched")
+        report, found = scan()
+        expect(not any(old in assets for assets in found.values()), "broken file: ignored for this session")
+        expect(ignore.restore_default_profile() is True, "broken file: restore deletes it")
+        report, found = scan()
+        expect(len(report["issues"]) == base, "broken file: back to the defaults (%d findings, expected %d)" % (len(report["issues"]), base))
+
+        # a bad argument is refused
+        expect(ignore.ignore_issue("No.Such.Rule", rock) is False and not os.path.exists(path), "arguments: an unknown rule id is refused")
+    finally:
+        if os.path.exists(path):
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        ignore.restore_default_profile()
+        if saved is not None:
+            write_back = open(path, "wb")
+            write_back.write(saved)
+            write_back.close()
 
 
 def run():
@@ -306,6 +427,8 @@ def run():
 
     # --- automation entry points: standards catalog, profile check, scan with another file ---
     automation_checks(expect, library)
+    # --- "Ignore" writes the profile file, "restore default" deletes it ---
+    profile_write_checks(expect)
 
     # --- fix ---
     changed = unreal.AssetDoctorLibrary.fix_all([ROOT])

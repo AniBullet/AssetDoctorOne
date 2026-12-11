@@ -65,4 +65,25 @@ public:
 	/** The name the naming rules want for one asset ("/Game/Env/rock"). Empty when the name is fine or the asset does not exist. */
 	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
 	static FString SuggestName(const FString& AssetPath);
+
+	// The calls below change the project's profile file, Config/AssetDoctorOne/Profile.json: the same as "Ignore" in the panel.
+	// The first change in a project without the file writes the whole default profile plus the change. A file under source control
+	// is checked out first, a new one is marked for add. They return true when the change is in the file, and false when it
+	// holds for this editor session only (read-only file, a file that is not valid JSON): the reason is in the Output Log.
+
+	/** Stops reporting one finding; the asset is still checked against every other rule. RuleId: "Naming.Affix". Path: the asset ("/Game/Env/rock") or, for a folder finding, the folder. */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static bool IgnoreIssue(const FString& RuleId, const FString& Path);
+
+	/** Stops checking one asset ("/Game/Env/rock"), whatever the rule. */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static bool IgnoreAsset(const FString& AssetPath);
+
+	/** Stops checking everything in a content folder ("/Game/ThirdParty"), subfolders included. */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static bool ExcludeFolder(const FString& Folder);
+
+	/** Back to the built-in profile: deletes the profile file (marks it for delete under source control) and drops this session's own changes. Returns false when the file could not be deleted. */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static bool RestoreDefaultProfile();
 };

@@ -24,7 +24,6 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "SourceControlHelpers.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -797,8 +796,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ContentPadding(FMargin(6.f, 1.f))
-			.ToolTipText(Tr(TEXT("Stop reporting this one finding; other rules still apply here. Saved to the project settings; undo it in Rules > Scan > Ignored Issues. Right-click for more."),
-				TEXT("以后不再报这一条，其他规则照常检查这里。写入项目设置，可在 规则 > Scan > 忽略的单条问题 里恢复。右键有更多选项。")))
+			.ToolTipText(Tr(TEXT("Stop reporting this one finding; other rules still apply here. Saved to the profile file (Config/AssetDoctorOne/Profile.json); undo it by deleting the line there. Right-click for more."),
+				TEXT("以后不再报这一条，其他规则照常检查这里。写入检查配置文件（Config/AssetDoctorOne/Profile.json），要恢复就删掉里面那一行。右键有更多选项。")))
 			.Text(Tr(TEXT("Ignore"), TEXT("忽略")))
 			.OnClicked_Lambda([this, Item] { IgnoreIssue(Item); return FReply::Handled(); })
 		];
@@ -855,13 +854,14 @@ TSharedPtr<SWidget> SAssetDoctorPanel::MakeContextMenu()
 	}
 	Menu.AddMenuEntry(
 		Tr(TEXT("Ignore Just This Issue"), TEXT("只忽略这一条")),
-		Tr(TEXT("Accept this one finding. Every other rule still applies here. Saved to the project settings (Rules > Scan > Ignored Issues), so the whole team shares it."),
-			TEXT("接受这一条发现，其他规则照常检查这里。写入项目设置（规则 > Scan > 忽略的单条问题），全队共享。")),
+		Tr(TEXT("Accept this one finding. Every other rule still applies here. Saved to the profile file (Config/AssetDoctorOne/Profile.json), so the whole team shares it."),
+			TEXT("接受这一条发现，其他规则照常检查这里。写入检查配置文件（Config/AssetDoctorOne/Profile.json），全队共享。")),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreIssue, Item)));
 	Menu.AddMenuEntry(
 		Item->Issue.IsFolderIssue() ? Tr(TEXT("Exclude This Folder from All Checks"), TEXT("这个文件夹里的东西都不查")) : Tr(TEXT("Ignore This Asset Entirely"), TEXT("这个资产什么都不查")),
-		Tr(TEXT("Saved to the project settings, so the whole team shares it. Undo it in Rules > Scan."), TEXT("写入项目设置，全队共享。可在 规则 > Scan 里恢复。")),
+		Tr(TEXT("Saved to the profile file (Config/AssetDoctorOne/Profile.json), so the whole team shares it. Undo it by deleting the line there."),
+			TEXT("写入检查配置文件（Config/AssetDoctorOne/Profile.json），全队共享。要恢复就删掉里面那一行。")),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreItem, Item)));
 	return Menu.MakeWidget();
@@ -1459,51 +1459,23 @@ void SAssetDoctorPanel::OpenOrLocate(const FAssetDoctorItem& Item) const
 
 void SAssetDoctorPanel::IgnoreIssue(FItemPtr Item)
 {
-	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
-	Settings->IgnoredIssues.AddUnique(FAssetDoctorScanner::MakeIgnoreKey(Item->Issue));
-	Rescan();
-	SaveSharedSettings();
+	ApplyProfileChange(FAssetDoctorProfileStore::IgnoreIssue(FAssetDoctorScanner::MakeIgnoreKey(Item->Issue)));
 }
 
 void SAssetDoctorPanel::IgnoreItem(FItemPtr Item)
 {
-	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
-	if (Item->Issue.IsFolderIssue())
-	{
-		FDirectoryPath Folder;
-		Folder.Path = Item->Issue.FolderPath;
-		Settings->ExcludedFolders.Add(Folder);
-	}
-	else
-	{
-		Settings->IgnoredAssets.AddUnique(Item->Issue.Asset.PackageName.ToString());
-	}
-	Rescan();
-	SaveSharedSettings();
+	ApplyProfileChange(Item->Issue.IsFolderIssue()
+		? FAssetDoctorProfileStore::ExcludeFolder(Item->Issue.FolderPath)
+		: FAssetDoctorProfileStore::IgnoreAsset(Item->Issue.Asset.PackageName.ToString()));
 }
 
-void SAssetDoctorPanel::SaveSharedSettings()
+void SAssetDoctorPanel::ApplyProfileChange(const FAssetDoctorProfileStore::FWriteResult& Result)
 {
-	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
-	const FString ConfigFile = FPaths::ConvertRelativePathToFull(Settings->GetDefaultConfigFilename());
-	const bool bExisted = FPaths::FileExists(ConfigFile);
-	const bool bSourceControl = USourceControlHelpers::IsEnabled();
-
-	// A file under source control is read-only until checked out; a new one is added once it exists.
-	if (bSourceControl && bExisted)
+	Rescan();
+	// The rescan starts with a clean banner: what the write has to say (file created, source control failed, session only) comes after it.
+	if (!Result.Notice.IsEmpty())
 	{
-		USourceControlHelpers::CheckOutOrAddFile(ConfigFile, true);
-	}
-	if (!Settings->TryUpdateDefaultConfigFile())
-	{
-		// Called after the rescan, which starts with a clean banner.
-		BannerText = FText::Format(Tr(TEXT("Ignored for this session only: {0} is read-only. Check it out and ignore again to share it with the team."),
-			TEXT("只在本次会话生效：{0} 是只读的。签出后再忽略一次，才会写进项目、全队共享。")), FText::FromString(FPaths::GetCleanFilename(ConfigFile)));
-		return;
-	}
-	if (bSourceControl && !bExisted)
-	{
-		USourceControlHelpers::CheckOutOrAddFile(ConfigFile, true);
+		BannerText = Result.Notice;
 	}
 }
 
