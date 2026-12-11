@@ -3,6 +3,7 @@
 #include "AssetDoctorLog.h"
 #include "AssetDoctorMcp.h"
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -86,6 +87,8 @@ public:
 		{
 			FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().OnInMemoryAssetCreated().AddRaw(this, &FAssetDoctorOneModule::OnAssetCreated);
 			AssetDoctorMcp::Register();
+			// A little later: source control and Slate are up by then, and opening the editor is not held back.
+			MigrationTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAssetDoctorOneModule::MigrateOldSettings), 3.f);
 		}
 	}
 
@@ -97,6 +100,7 @@ public:
 			Registry->Get().OnInMemoryAssetCreated().RemoveAll(this);
 		}
 		FTSTicker::GetCoreTicker().RemoveTicker(NewAssetsTicker);
+		FTSTicker::GetCoreTicker().RemoveTicker(MigrationTicker);
 
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);
@@ -144,6 +148,71 @@ private:
 			StaticCastSharedRef<SAssetDoctorPanel>(Tab->GetContent())->Scan(Folders, Assets);
 		}
 	}
+
+	// ---- A project that still has the old settings file and no profile file ----
+
+	/** Once per project: the old settings become the profile file, and the user is told, with a button to delete the old file. Never deletes by itself. */
+	bool MigrateOldSettings(float)
+	{
+		MigrationTicker.Reset();
+		const FAssetDoctorProfileStore::FMigrationResult Result = FAssetDoctorProfileStore::MigrateLegacySettings();
+		if (Result.Notice.IsEmpty())
+		{
+			return false;
+		}
+		UE_LOG(LogAssetDoctor, Log, TEXT("%s"), *Result.Notice.ToString());
+
+		FNotificationInfo Info(Result.bMigrated
+			? Tr(TEXT("Asset Doctor: old settings migrated"), TEXT("Asset Doctor：旧设置已迁移"))
+			: Tr(TEXT("Asset Doctor: old settings not migrated"), TEXT("Asset Doctor：旧设置没能迁移")));
+		Info.SubText = Result.Notice;
+		Info.Image = Style.IsValid() ? Style->GetBrush("AssetDoctor.Glyph") : nullptr;
+		if (!Result.bMigrated)
+		{
+			Info.ExpireDuration = 15.f;
+			FSlateNotificationManager::Get().AddNotification(Info);
+			return false;
+		}
+
+		// The buttons act on the notice they sit in, which does not exist yet when they are made.
+		const TSharedRef<TWeakPtr<SNotificationItem>> Item = MakeShared<TWeakPtr<SNotificationItem>>();
+		auto Close = [Item](SNotificationItem::ECompletionState State)
+		{
+			if (const TSharedPtr<SNotificationItem> Pinned = Item->Pin())
+			{
+				Pinned->SetCompletionState(State);
+				Pinned->ExpireAndFadeout();
+			}
+		};
+		Info.bFireAndForget = false;
+		Info.bUseLargeFont = false;
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			Tr(TEXT("Delete old settings"), TEXT("删除旧配置")),
+			Tr(TEXT("Delete Config/DefaultAssetDoctorOne.ini (marked for delete under source control). Nothing reads it any more."), TEXT("删除 Config/DefaultAssetDoctorOne.ini（版本控制下标记删除）。之后没有任何东西再读它。")),
+			FSimpleDelegate::CreateLambda([Close]
+			{
+				const FAssetDoctorProfileStore::FWriteResult Deleted = FAssetDoctorProfileStore::DeleteLegacySettings();
+				if (!Deleted.Notice.IsEmpty())
+				{
+					UE_LOG(LogAssetDoctor, Warning, TEXT("%s"), *Deleted.Notice.ToString());
+				}
+				Close(Deleted.bSaved ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+			}),
+			SNotificationItem::CS_Pending));
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			Tr(TEXT("Keep"), TEXT("保留")),
+			Tr(TEXT("Leave the old file where it is. You will not be asked again."), TEXT("旧文件原样留着，不会再问。")),
+			FSimpleDelegate::CreateLambda([Close] { Close(SNotificationItem::CS_None); }),
+			SNotificationItem::CS_Pending));
+		*Item = FSlateNotificationManager::Get().AddNotification(Info);
+		if (const TSharedPtr<SNotificationItem> Added = Item->Pin())
+		{
+			Added->SetCompletionState(SNotificationItem::CS_Pending);
+		}
+		return false; // one shot
+	}
+
+	FTSTicker::FDelegateHandle MigrationTicker;
 
 	// ---- Notice for new assets with a non-conforming name ----
 

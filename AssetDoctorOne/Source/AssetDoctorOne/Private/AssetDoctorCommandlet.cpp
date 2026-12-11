@@ -185,6 +185,11 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 		}
 	}
 
+	if (!Profile.LegacyIni.IsEmpty())
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("Asset Doctor: the project has no profile file, so the old project settings in %s were used. Open the project in the editor once to turn them into Config/AssetDoctorOne/Profile.json."), *Profile.LegacyIni);
+	}
+
 	UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: reading the asset registry..."));
 	FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().SearchAllAssets(true);
 

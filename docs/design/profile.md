@@ -75,7 +75,7 @@
   - 条目的 `folders` / `types` 写错（非列表、不以 `/` 开头、空项）时，整条条目不生效，免得范围被悄悄放宽成“全部”。条目缺 `standard` 或规范 id 不存在，整条不生效。
   - 缺 `version` 或版本比插件认得的新，报出但仍按认得的部分读。
   - `excludedFolders` 没写 = 内置的（`/Game/Developers`、`/Game/L10N`）；写 `[]` = 什么都不排除。`entries`、`ignoredAssets`、`ignoredIssues` 没写 = 空。
-  - 文件不是合法 JSON（或根不是对象）时整份不生效，那次扫描改用项目设置；命令行以退出码 2 结束。
+  - 文件不是合法 JSON（或根不是对象）时整份不生效，那次扫描改用内置默认（项目还有旧 `DefaultAssetDoctorOne.ini` 时按它）；命令行以退出码 2 结束。
   - 写文件（“忽略”）在读到的 JSON 上加一行，不重写整份，所以未知字段和成员顺序原样保留；文件不是合法 JSON、或要加的字段不是列表时不动文件，那次改动只在本次会话生效，并在横幅里说明。
 - 命名方案“自定义”的前缀表：键是完整类路径（`"/Script/Engine.StaticMesh"`，不是短名），值是前缀文本，或 `{ "prefix": "A_", "suffix": "_Cue", "parent": "/Script/Engine.ActorComponent" }`，同一个类要多个前缀时写成它们的数组（`"/Script/Engine.Material": ["M_", "PPM_"]`）。前缀和后缀至少有一个。
 - 选择器的两个字段叫 `folders` 和 `types`，都可省略（省略 = 全部）。
@@ -103,7 +103,7 @@
 | `AssetDoctorProfileStore`（新） | 读写 `Profile.json`（UE 的 JSON 解析 → Core 结构）、签出 / 标记添加、零文件默认、从旧 ini 迁移 |
 | `AssetDoctorScanner.cpp` | `Settings->bXxx` 换成“对这个资产 / 文件夹解析出的条目”；`GetRules` 来自规范描述 |
 | `AssetDoctorDeepScan.cpp` | 同上 |
-| `AssetDoctorOneSettings` | 只剩个人偏好，改成每人自己的编辑器设置；其余字段删除 |
+| `AssetDoctorOneSettings` | 只剩个人偏好（新资产命名提示、改名后清重定向器），改成每人自己的编辑器偏好设置；其余字段删除 |
 | `SAssetDoctorPanel` | 规则页；忽略写配置文件 |
 | 命令行 / Python / MCP | 新增：列出规范目录（JSON）、校验配置文件；扫描可指定另一份配置文件（CI 试新约定用） |
 | `Tools/smoke_test.py` | 加：写一份配置 → 扫描 → 文件夹覆盖生效 → 删配置回默认 |
@@ -111,7 +111,14 @@
 
 ### 迁移
 
-项目有 `DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，打开编辑器（或第一次扫描）把与默认不同的值转成配置文件，弹一次提示，提供“删除旧配置”按钮，不自动删。命令行遇到这种情况照旧值扫描并打一行警告。
+项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时：
+
+- 打开编辑器几秒后，把与默认不同的值转成 `Profile.json`（`Core/LegacyIni.h` 读 ini 文本，`LegacySettings.h` 拼成配置，`ProfileWriter.h` 写出），弹一次提示，带“删除旧配置”和“保留”两个按钮，**不自动删**。提示出过之后项目有了 `Profile.json`，旧文件不再被读，所以只迁移一次；改旧文件也不会再迁移。
+- 旧文件里的值与默认全都相同（或只有空的段）：不生成文件，不提示。
+- 写不进去（目录建不了、只读）：提示说明，旧值照常生效，下次打开编辑器再试。
+- 命令行和 Python 不写文件：遇到这种项目按旧值在内存里扫描，JSON 报告多一个顶层 `legacyIni`（旧文件路径），命令行打一行 `Warning`。Python 里可以调 `migrate_legacy_settings()` 代替编辑器做迁移，`delete_legacy_settings()` 删旧文件。
+- 旧 ini 是 UE 写的：数组每项一行 `+Key=`，没有的键取默认（编辑器不写空数组，读回来也是默认），结构体 `(AssetClass="…",ParentClass=None,Prefix="…",Suffix="")`。命名表与内置表相同（`/Script/Engine.UserDefinedStruct` 与 `/Script/CoreUObject.UserDefinedStruct` 算同一个类，重复的行算一行）就不写自定义表。
+- 个人偏好（`bNotifyOnNewAssets`、`bFixRedirectorsAfterRename`）不进 `Profile.json`；旧文件里不是默认值时，迁移时写进执行迁移的人自己的编辑器偏好（`Saved/Config/…/EditorPerProjectUserSettings.ini`）。别的队友不受影响。
 
 ## 给 agent 的 skill
 

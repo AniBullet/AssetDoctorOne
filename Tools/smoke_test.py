@@ -10,6 +10,7 @@
 # expected rules fire, runs the one-click fix, checks the names again, then deletes the folder.
 # Every line it prints starts with "[smoke]"; the last one says PASSED or FAILED. Paste that output into a bug report.
 
+import glob
 import json
 import os
 import shutil
@@ -385,6 +386,155 @@ def profile_write_checks(expect):
             write_back.close()
 
 
+def legacy_ini_path():
+    config = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_config_dir())
+    return os.path.join(config, "DefaultAssetDoctorOne.ini")
+
+
+def preferences_files():
+    """The user's own editor settings of this project: where the two personal preferences live now."""
+    saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
+    return glob.glob(os.path.join(saved, "Config", "*", "EditorPerProjectUserSettings.ini"))
+
+
+OLD_SECTION = "[/Script/AssetDoctorOne.AssetDoctorOneSettings]\n"
+
+
+def migration_checks(expect, library):
+    """A project with the old settings file and no profile file: scanned on the old values, migrated once, the old file only goes when asked. Runs between the scan and the fix of run()."""
+    api = unreal.AssetDoctorLibrary
+    profile = profile_path()
+    ini = legacy_ini_path()
+    kept = {}
+    for name, file in (("profile", profile), ("ini", ini)):
+        if os.path.exists(file):  # the project's own files: put them back afterwards
+            os.chmod(file, stat.S_IREAD | stat.S_IWRITE)
+            with open(file, "rb") as handle:
+                kept[name] = handle.read()
+            os.remove(file)
+    preferences = {file: open(file, "rb").read() for file in preferences_files()}
+
+    def write(file, text):
+        os.makedirs(os.path.dirname(file), exist_ok=True)
+        with open(file, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def read_profile():
+        with open(profile, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    rock = ROOT + "/Env/rock"
+    lower = ROOT + "/lowercase"
+    empty = ROOT + "/Empty"
+    try:
+        api.restore_default_profile()
+        report, found = scan()
+        base = issue_set(report)
+        expect("legacyIni" not in report, "migration: no old file, no mention of one in the report")
+        result = json.loads(api.migrate_legacy_settings())
+        expect(result["migrated"] is False and result["failed"] is False and not os.path.exists(profile), "migration: nothing to migrate without an old file")
+
+        # an old file that holds only what the defaults say: nothing to migrate, and it does not change the scan
+        write(ini, OLD_SECTION + "MaxPathLength=140\nbCheckEmptyFolders=True\nMapsFolderName=Maps\n+DisallowedFolderNames=Assets\n+DisallowedFolderNames=Asset\n")
+        report, found = scan()
+        expect(issue_set(report) == base and "legacyIni" not in report, "migration: an old file that holds the defaults changes nothing")
+        result = json.loads(api.migrate_legacy_settings())
+        expect(result["migrated"] is False and not os.path.exists(profile), "migration: and writes no profile file")
+
+        # the old file the way the editor writes it, with values that change the result
+        old = (OLD_SECTION + "bFixRedirectorsAfterRename=False\nbNotifyOnNewAssets=False\n" + "MaxPathLength=30\nbCheckEmptyFolders=False\n"
+               "+ExcludedFolders=(Path=\"/Game/Developers\")\n+ExcludedFolders=(Path=\"" + lower + "\")\n"
+               "+IgnoredIssues=Naming.Affix|" + rock + "\n")
+        write(ini, old)
+        before, found = scan()
+        expect(before.get("legacyIni", "").replace("\\", "/").endswith("Config/DefaultAssetDoctorOne.ini"), "migration: the report names the old file it ran on (got %s)" % before.get("legacyIni"))
+        expect("profile" not in before and not os.path.exists(profile), "migration: nothing is written by a scan")
+        expect(len(found.get("Location.PathTooLong", [])) > 0, "migration: before, the old path length limit is applied")
+        expect(lower not in found.get("Folder.Casing", []) and empty not in found.get("Folder.Empty", []), "migration: before, the old excluded folder and the empty-folder switch are applied")
+        expect(rock not in found.get("Naming.Affix", []), "migration: before, the old ignored issue is applied")
+
+        # migrate
+        result = json.loads(api.migrate_legacy_settings())
+        expect(result["migrated"] is True and result["failed"] is False, "migration: the profile file is written (got %s)" % result)
+        expect(os.path.exists(profile) and os.path.exists(ini), "migration: the old file is kept")
+        after, found = scan()
+        expect("legacyIni" not in after and after.get("profile", {}).get("problems") == [], "migration: after, the scan runs on the profile file with no problems")
+        expect(issue_set(after) == issue_set(before), "migration: the same findings before and after (%d and %d)" % (len(issue_set(before)), len(issue_set(after))))
+        expect(after["errors"] == before["errors"] and after["warnings"] == before["warnings"] and after["infos"] == before["infos"], "migration: and the same counts")
+        data = read_profile()
+        location = [entry for entry in data["entries"] if entry["standard"] == "Location"][0]
+        expect(location["params"]["maxPathLength"] == 30, "migration: the path length is a parameter of the Location entry (got %s)" % location["params"])
+        expect(data["excludedFolders"] == ["/Game/Developers", lower] and data["ignoredIssues"] == ["Naming.Affix|" + rock],
+               "migration: excluded folders and ignored issues came across (got %s, %s)" % (data["excludedFolders"], data["ignoredIssues"]))
+        with open(profile, encoding="utf-8") as handle:
+            text = handle.read()
+        expect("Redirector" not in text and "Notify" not in text, "migration: personal preferences are not in the shared file")
+        files = preferences_files()
+        mine = "".join(open(file, encoding="utf-8").read() for file in files)
+        expect("bFixRedirectorsAfterRename=False" in mine and "bNotifyOnNewAssets=False" in mine, "migration: the personal preferences went to this user's editor settings (%s)" % files)
+
+        # once: neither the file nor a changed old file migrates again
+        before_bytes = open(profile, "rb").read()
+        write(ini, old.replace("MaxPathLength=30", "MaxPathLength=20"))
+        result = json.loads(api.migrate_legacy_settings())
+        expect(result["migrated"] is False and open(profile, "rb").read() == before_bytes, "migration: it happens once, the profile file is not touched again")
+        report, found = scan()
+        expect(issue_set(report) == issue_set(after), "migration: and the old file no longer matters to the scan")
+
+        # the old file goes only when asked
+        expect(api.delete_legacy_settings() is True and not os.path.exists(ini), "migration: delete_legacy_settings deletes the old file")
+        report, found = scan()
+        expect(issue_set(report) == issue_set(after), "migration: the scan is the same without the old file")
+        expect(api.delete_legacy_settings() is True, "migration: deleting twice is fine")
+
+        # restoring the default does not bring the old values back
+        api.restore_default_profile()
+        report, found = scan()
+        expect(issue_set(report) == base and "legacyIni" not in report, "migration: restore default goes to the built-in default (%d findings, expected %d)" % (len(issue_set(report)), len(base)))
+
+        # a profile that cannot be written: the old values keep applying, and the report says so
+        write(ini, old)
+        blocker = os.path.dirname(profile)
+        with open(blocker, "w") as handle:  # a file where the profile's folder should be
+            handle.write("not a folder")
+        result = json.loads(api.migrate_legacy_settings())
+        expect(result["migrated"] is False and result["failed"] is True and os.path.exists(ini), "migration: a profile that cannot be written is reported as failed")
+        report, found = scan()
+        expect(issue_set(report) == issue_set(before) and "legacyIni" in report, "migration: the old values still apply then")
+        os.remove(blocker)
+
+        # a profile file wins over the old file, whatever the old file says
+        write(profile, json.dumps({"version": 1}))
+        report, found = scan()
+        expect("legacyIni" not in report and rock in found.get("Naming.Affix", []), "migration: with a profile file, the old file is not read")
+        expect(json.loads(api.migrate_legacy_settings())["migrated"] is False, "migration: and not migrated")
+    finally:
+        blocker = os.path.dirname(profile)
+        if os.path.isfile(blocker):
+            os.remove(blocker)
+        api.restore_default_profile()
+        for file in (ini,):
+            if os.path.exists(file):
+                os.chmod(file, stat.S_IREAD | stat.S_IWRITE)
+                os.remove(file)
+        for name, file in (("profile", profile), ("ini", ini)):
+            if name in kept:
+                os.makedirs(os.path.dirname(file), exist_ok=True)
+                with open(file, "wb") as handle:
+                    handle.write(kept[name])
+        # the preferences file as it was; the values in memory go back by console, they are all this test changed
+        for file in preferences_files():
+            if file not in preferences:
+                os.remove(file)
+        for file, content in preferences.items():
+            with open(file, "wb") as handle:
+                handle.write(content)
+        world = unreal.EditorLevelLibrary.get_editor_world()
+        for name in ("bFixRedirectorsAfterRename", "bNotifyOnNewAssets"):
+            was_off = any((name + "=False") in content.decode("utf-8", "replace") for content in preferences.values())
+            unreal.SystemLibrary.execute_console_command(world, "Set AssetDoctorOneSettings %s %s" % (name, "False" if was_off else "True"))
+
+
 def run():
     failures = []
 
@@ -431,6 +581,8 @@ def run():
     automation_checks(expect, library)
     # --- "Ignore" writes the profile file, "restore default" deletes it ---
     profile_write_checks(expect)
+    # --- the old project settings file: scanned on, migrated once, deleted only when asked ---
+    migration_checks(expect, library)
 
     # --- fix ---
     changed = unreal.AssetDoctorLibrary.fix_all([ROOT])

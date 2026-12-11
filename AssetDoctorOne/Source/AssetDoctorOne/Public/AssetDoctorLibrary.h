@@ -86,4 +86,16 @@ public:
 	/** Back to the built-in profile: deletes the profile file (marks it for delete under source control) and drops this session's own changes. Returns false when the file could not be deleted. */
 	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
 	static bool RestoreDefaultProfile();
+
+	/**
+	 * The editor does this once when it opens a project that still has the old settings file (Config/DefaultAssetDoctorOne.ini) and no profile file:
+	 * the values that differ from the defaults are written to the profile file. Does nothing when there is a profile file, no old file, or nothing different in it.
+	 * Returns JSON: {"migrated": bool, "failed": bool, "legacyFile": ..., "profileFile": ..., "notice": ...}. "failed" means the file could not be written.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static FString MigrateLegacySettings();
+
+	/** Deletes the old settings file, Config/DefaultAssetDoctorOne.ini (marks it for delete under source control). Returns false when it could not be deleted. */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static bool DeleteLegacySettings();
 };

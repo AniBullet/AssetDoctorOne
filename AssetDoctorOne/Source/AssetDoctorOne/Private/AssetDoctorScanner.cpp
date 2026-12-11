@@ -1079,6 +1079,11 @@ FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FStr
 	}
 	Root->SetObjectField(TEXT("byRule"), ByRule);
 	Root->SetArrayField(TEXT("issues"), Issues);
+	if (!Report.LegacyIniFile.IsEmpty())
+	{
+		// The project still has only the old settings file: this scan ran on its values. Open the project in the editor to migrate it.
+		Root->SetStringField(TEXT("legacyIni"), Report.LegacyIniFile);
+	}
 	if (!Report.ProfileFile.IsEmpty())
 	{
 		// Only when the project has a profile file: without one the report stays as it always was.
