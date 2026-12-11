@@ -226,7 +226,12 @@ namespace AssetDoctor
 		// The two settings that are personal preferences now: they never go into a profile.
 		bool bNotifyOnNewAssets = true;
 		bool bFixRedirectorsAfterRename = true;
+		/** The file carries the marker MarkLegacyIniMigrated writes: its settings were turned into a profile file once already. */
+		bool bMigrated = false;
 	};
+
+	/** The key that marks the old file as migrated, in its own section. */
+	inline const char* LegacyIniMigratedKey() { return "MigratedToProfile"; }
 
 	inline FLegacyIni ParseLegacyIni(const std::string& Text)
 	{
@@ -336,6 +341,7 @@ namespace AssetDoctor
 			}
 		};
 
+		Bool(LegacyIniMigratedKey(), Out.bMigrated);
 		FLegacySettings& S = Out.Settings;
 		Bool("bEnforcePascalCase", S.bEnforcePascalCase);
 		Bool("bCleanSeparators", S.bCleanSeparators);
@@ -422,6 +428,8 @@ namespace AssetDoctor
 		bool bDiffers = false; // it is not the built-in default: only then is a profile file worth writing
 		bool bNotifyOnNewAssets = true;
 		bool bFixRedirectorsAfterRename = true;
+		/** Migrated once already (MarkLegacyIniMigrated): nothing reads the file or migrates it again, whether or not a profile file exists. */
+		bool bAlreadyMigrated = false;
 	};
 
 	inline FMigration MigrateLegacyIni(const std::string& Text)
@@ -431,8 +439,43 @@ namespace AssetDoctor
 		Out.bFound = Ini.bFound;
 		Out.bNotifyOnNewAssets = Ini.bNotifyOnNewAssets;
 		Out.bFixRedirectorsAfterRename = Ini.bFixRedirectorsAfterRename;
+		Out.bAlreadyMigrated = Ini.bMigrated;
 		Out.Profile = ProfileFromLegacySettings(Ini.Settings);
 		Out.bDiffers = Out.bFound && ToProfileText(WriteProfile(Out.Profile)) != ToProfileText(WriteProfile(DefaultProfile()));
 		return Out;
+	}
+
+	/**
+	 * The old file's text with the migrated marker in its section, right below the section header (a section is added when there
+	 * is none). Every other line stays as it is, line ends included. A file that has the marker already comes back unchanged.
+	 */
+	inline std::string MarkLegacyIniMigrated(const std::string& Text)
+	{
+		using namespace LegacyIniDetail;
+		if (ParseLegacyIni(Text).bMigrated)
+		{
+			return Text;
+		}
+		const std::string Eol = Text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+		const std::string Marker = "; Turned into Config/AssetDoctorOne/Profile.json. Asset Doctor One no longer reads this file." + Eol
+			+ LegacyIniMigratedKey() + "=True" + Eol;
+		for (std::size_t At = 0; At < Text.size();)
+		{
+			const std::size_t Found = Text.find('\n', At);
+			const std::size_t End = Found == std::string::npos ? Text.size() : Found;
+			std::string Line = Trim(Text.substr(At, End - At));
+			if (Line.compare(0, 3, "\xEF\xBB\xBF") == 0)
+			{
+				Line = Trim(Line.substr(3));
+			}
+			const std::size_t Next = Found == std::string::npos ? Text.size() : Found + 1;
+			if (Lower(Line) == "[/script/assetdoctorone.assetdoctoronesettings]")
+			{
+				return Text.substr(0, Next) + (Found == std::string::npos ? Eol : std::string()) + Marker + Text.substr(Next);
+			}
+			At = Next;
+		}
+		const std::string Separator = Text.empty() || Text.back() == '\n' ? std::string() : Eol;
+		return Text + Separator + "[/Script/AssetDoctorOne.AssetDoctorOneSettings]" + Eol + Marker;
 	}
 }

@@ -184,6 +184,30 @@ namespace AssetDoctor
 		}
 	}
 
+	using FUnknownIdHook = void (*)(const std::string& StandardId, const std::string& Id);
+
+	/**
+	 * Called when the scan asks for a standard, or asks a standard's plan for a rule or parameter, that does not exist: a typo in the
+	 * code that asks (the id then reads as off, 0 or empty). Id is empty for an unknown standard. Null: nothing is called. The editor
+	 * module makes it an ensure; the host tests record the calls.
+	 */
+	inline FUnknownIdHook& UnknownIdHook()
+	{
+		static FUnknownIdHook Hook = nullptr;
+		return Hook;
+	}
+
+	namespace ProfileDetail
+	{
+		inline void ReportUnknownId(const std::string& StandardId, const std::string& Id)
+		{
+			if (UnknownIdHook())
+			{
+				UnknownIdHook()(StandardId, Id);
+			}
+		}
+	}
+
 	/** What one standard does for one asset or folder: the winning entry, read through the standard's defaults. */
 	class FStandardPlan
 	{
@@ -197,7 +221,8 @@ namespace AssetDoctor
 		/** Off, or the severity the rule is reported at: the entry's override, else the rule's default. A disabled standard runs nothing. */
 		ERuleLevel Level(const std::string& RuleId) const
 		{
-			if (!IsEnabled())
+			const FRule* Rule = FindOwnRule(RuleId);
+			if (!Rule || !IsEnabled())
 			{
 				return ERuleLevel::Off;
 			}
@@ -208,14 +233,7 @@ namespace AssetDoctor
 					return Pair.second;
 				}
 			}
-			for (const FRule& Rule : Standard->Rules)
-			{
-				if (RuleId == Rule.Id)
-				{
-					return DefaultLevel(Rule);
-				}
-			}
-			return ERuleLevel::Off;
+			return DefaultLevel(*Rule);
 		}
 
 		bool IsOn(const std::string& RuleId) const { return Level(RuleId) != ERuleLevel::Off; }
@@ -223,30 +241,16 @@ namespace AssetDoctor
 		/** The parameter's value as the profile writes it: an option value or a custom number / text. Unmentioned: the default. */
 		std::string Text(const std::string& ParamId) const
 		{
-			if (Entry)
-			{
-				for (const auto& Pair : Entry->Params)
-				{
-					if (Pair.first == ParamId)
-					{
-						return Pair.second;
-					}
-				}
-			}
 			const FParam* Param = FindParam(ParamId);
-			return Param ? Param->Default : "";
+			return Param ? TextOf(*Param) : "";
 		}
 
 		/** A number parameter. A value that is not a number reads as the default; an unknown parameter as 0. */
 		long long Number(const std::string& ParamId) const
 		{
-			long long Value = 0;
-			if (ProfileDetail::ParseNumber(Text(ParamId), Value))
-			{
-				return Value;
-			}
 			const FParam* Param = FindParam(ParamId);
-			if (Param)
+			long long Value = 0;
+			if (Param && !ProfileDetail::ParseNumber(TextOf(*Param), Value))
 			{
 				ProfileDetail::ParseNumber(Param->Default, Value);
 			}
@@ -256,16 +260,16 @@ namespace AssetDoctor
 		/** A list parameter: the custom list, or the items of the chosen option. */
 		std::vector<std::string> List(const std::string& ParamId) const
 		{
-			if (const std::vector<std::string>* Custom = FindCustomList(ParamId))
-			{
-				return *Custom;
-			}
 			const FParam* Param = FindParam(ParamId);
 			if (!Param)
 			{
 				return {};
 			}
-			const std::string Value = Text(ParamId);
+			if (const std::vector<std::string>* Custom = FindCustomList(ParamId))
+			{
+				return *Custom;
+			}
+			const std::string Value = TextOf(*Param);
 			for (const FParamOption& Option : Param->Options)
 			{
 				if (Value == Option.Value)
@@ -295,7 +299,7 @@ namespace AssetDoctor
 			{
 				return true;
 			}
-			const std::string Value = Text(ParamId);
+			const std::string Value = TextOf(*Param);
 			for (const FParamOption& Option : Param->Options)
 			{
 				if (Value == Option.Value)
@@ -314,19 +318,55 @@ namespace AssetDoctor
 		}
 
 	private:
+		/** The standard's rule with this id. Null without a standard (Resolve reported that), or for an id it does not have (reported here). */
+		const FRule* FindOwnRule(const std::string& RuleId) const
+		{
+			if (!Standard)
+			{
+				return nullptr;
+			}
+			for (const FRule& Rule : Standard->Rules)
+			{
+				if (RuleId == Rule.Id)
+				{
+					return &Rule;
+				}
+			}
+			ProfileDetail::ReportUnknownId(Standard->Id, RuleId);
+			return nullptr;
+		}
+
+		/** The standard's parameter with this id, like FindOwnRule. */
 		const FParam* FindParam(const std::string& ParamId) const
 		{
-			if (Standard)
+			if (!Standard)
 			{
-				for (const FParam& Param : Standard->Params)
+				return nullptr;
+			}
+			for (const FParam& Param : Standard->Params)
+			{
+				if (ParamId == Param.Id)
 				{
-					if (ParamId == Param.Id)
+					return &Param;
+				}
+			}
+			ProfileDetail::ReportUnknownId(Standard->Id, ParamId);
+			return nullptr;
+		}
+
+		std::string TextOf(const FParam& Param) const
+		{
+			if (Entry)
+			{
+				for (const auto& Pair : Entry->Params)
+				{
+					if (Pair.first == Param.Id)
 					{
-						return &Param;
+						return Pair.second;
 					}
 				}
 			}
-			return nullptr;
+			return Param.Default;
 		}
 
 		const std::vector<std::string>* FindCustomList(const std::string& ParamId) const
@@ -414,6 +454,7 @@ namespace AssetDoctor
 			const int StandardIndex = IndexOfStandard(StandardId);
 			if (StandardIndex < 0)
 			{
+				ProfileDetail::ReportUnknownId(StandardId, std::string());
 				return Plan;
 			}
 			Plan.Standard = &GetStandards()[std::size_t(StandardIndex)];

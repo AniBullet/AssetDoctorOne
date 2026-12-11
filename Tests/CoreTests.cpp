@@ -16,10 +16,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
 #include <random>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -265,6 +267,80 @@ static void FuzzCases()
 }
 
 // ---- Standards: the rule list is generated from the standard descriptions ----
+
+static std::string ReadWholeFile(const std::string& Path);
+
+static std::vector<std::string> UnknownIdsSeen;
+
+static void RecordUnknownId(const std::string& StandardId, const std::string& Id)
+{
+	UnknownIdsSeen.push_back(StandardId + "|" + Id);
+}
+
+// A typo in an id the scan asks about must not quietly read as "off": the plan reports it (the editor makes that an ensure).
+static void UnknownIdCases()
+{
+	using namespace AssetDoctor;
+	Expect(FindRule("Texture.TooBig") && std::string(FindRule("Texture.TooBig")->Id) == "Texture.TooBig", "find rule: by id");
+	Expect(!FindRule("texture.toobig") && !FindRule("Texture.Nope") && !FindRule(""), "find rule: exact id only");
+	Expect(FindRule("texture.toobig", true) && std::string(FindRule("texture.toobig", true)->Id) == "Texture.TooBig", "find rule: ignoring letter case when asked");
+
+	UnknownIdHook() = &RecordUnknownId;
+	FProfile Profile = DefaultProfile();
+	for (FEntry& Entry : Profile.Entries)
+	{
+		Entry.bEnabled = Entry.Standard != "Location"; // a switched-off standard still reports a typo
+	}
+	const FResolver Resolver(Profile);
+	const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/A", {});
+	const FStandardPlan Location = Resolver.Resolve("Location", "/Game/A", {});
+	UnknownIdsSeen.clear();
+	Expect(Naming.IsOn("Naming.Affix") && Naming.Text("scheme") == "EpicAllar" && Location.Number("maxPathLength") == 140 && !Location.IsOn("Location.Maps"), "unknown id: known ids work");
+	Expect(UnknownIdsSeen.empty(), "unknown id: known ids are not reported");
+	Expect(!Naming.IsOn("Naming.Afix") && !Location.IsOn("Location.Mapz"), "unknown id: an unknown rule is off");
+	Location.Number("maxPathLenght");
+	Naming.Text("schema");
+	Naming.List("legacyPrefix");
+	Naming.IsCustom("schemes");
+	Resolver.Resolve("Namming", "/Game/A", {});
+	const std::vector<std::string> Want = { "Naming|Naming.Afix", "Location|Location.Mapz", "Location|maxPathLenght", "Naming|schema", "Naming|legacyPrefix", "Naming|schemes", "Namming|" };
+	Expect(UnknownIdsSeen == Want, "unknown id: every unknown rule, parameter and standard is reported");
+	UnknownIdHook() = nullptr;
+
+	// Every id the engine code asks for by name exists: rule ids, parameter ids, standard ids.
+	namespace fs = std::filesystem;
+	const std::regex RuleCall(R"re(\.(?:IsOn|Level)\("([^"]*)"\))re");
+	const std::regex ParamCall(R"re(\.(?:Number|Text|List|IsCustom)\("([^"]*)"\))re");
+	const std::regex StandardCall(R"re((?:ForAsset|ForFolder)\("([^"]*)")re");
+	int Checked = 0;
+	for (const fs::directory_entry& File : fs::recursive_directory_iterator("../AssetDoctorOne/Source/AssetDoctorOne/Private"))
+	{
+		if (File.path().extension() != ".cpp")
+		{
+			continue;
+		}
+		const std::string Text = ReadWholeFile(File.path().string());
+		const std::string Name = File.path().filename().string();
+		for (std::sregex_iterator It(Text.begin(), Text.end(), RuleCall), End; It != End; ++It, ++Checked)
+		{
+			Expect(FindRule((*It)[1].str()) != nullptr, Name + ": no rule \"" + (*It)[1].str() + "\"");
+		}
+		for (std::sregex_iterator It(Text.begin(), Text.end(), ParamCall), End; It != End; ++It, ++Checked)
+		{
+			bool bKnown = false;
+			for (const FStandard& Standard : GetStandards())
+			{
+				bKnown = bKnown || std::any_of(Standard.Params.begin(), Standard.Params.end(), [&](const FParam& Param) { return (*It)[1].str() == Param.Id; });
+			}
+			Expect(bKnown, Name + ": no parameter \"" + (*It)[1].str() + "\"");
+		}
+		for (std::sregex_iterator It(Text.begin(), Text.end(), StandardCall), End; It != End; ++It, ++Checked)
+		{
+			Expect(FindStandard((*It)[1].str()) != nullptr, Name + ": no standard \"" + (*It)[1].str() + "\"");
+		}
+	}
+	Expect(Checked > 40, "ids in engine code: the scan found the calls (" + std::to_string(Checked) + ")");
+}
 
 static void StandardsCases()
 {
@@ -1702,6 +1778,8 @@ static std::string UeWrittenIni(const std::vector<std::string>& Overrides = {}, 
 	return Text;
 }
 
+static AssetDoctor::FStandardPlan PlanOfEntry(const AssetDoctor::FEntry& Entry);
+
 static std::string Resolver_Maps(const AssetDoctor::FProfile& Profile)
 {
 	return AssetDoctor::FResolver(Profile).Resolve("Location", "/Game/A", {}).Text("mapsFolder");
@@ -1860,6 +1938,82 @@ static void LegacyIniCases()
 		const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/A", {});
 		const std::vector<FNameRow>& Rows = Naming.NameTable();
 		Expect(Rows.size() == 1 && Rows[0].Prefix == "SM,\"_", "ini: a quoted value may hold a comma and an escaped quote");
+	}
+
+	// The naming scheme decides the table: "Epic" is Epic's own list (Recommended Asset Naming Conventions, UE 5.9 docs), nothing more.
+	{
+		auto PrefixesOf = [](const std::vector<FNameRow>& Rows, const std::string& Class, const std::string& Parent = "")
+		{
+			std::string Out;
+			for (const FNameRow& Row : Rows)
+			{
+				if (Row.AssetClass == Class && Row.ParentClass == Parent)
+				{
+					Out += "[" + Row.Prefix + "]";
+				}
+			}
+			return Out;
+		};
+		auto EntryWithScheme = [](const char* Scheme)
+		{
+			FEntry Entry = DefaultEntry(*FindStandard("Naming"));
+			if (Scheme)
+			{
+				SetParam(Entry, "scheme", Scheme);
+			}
+			return Entry;
+		};
+		const FEntry EpicEntry = EntryWithScheme("Epic");
+		const FEntry DefaultNaming = EntryWithScheme(nullptr);
+		const std::vector<FNameRow> Epic = NameRowsOf(PlanOfEntry(EpicEntry));
+		const std::vector<FNameRow> Default = NameRowsOf(PlanOfEntry(DefaultNaming));
+		Expect(PrefixesOf(Default, "/Script/Engine.MaterialFunction") == "[MF_]" && PrefixesOf(Default, "/Script/Engine.SoundWave") == "[A_]", "scheme: the default table has the Allar rows");
+		Expect(PrefixesOf(Epic, "/Script/Engine.MaterialFunction").empty() && PrefixesOf(Epic, "/Script/Engine.SoundWave").empty()
+			&& PrefixesOf(Epic, "/Script/Engine.Blueprint", "/Script/Engine.BlueprintFunctionLibrary").empty() && PrefixesOf(Epic, "/Script/Engine.ParticleSystem").empty(),
+			"scheme: Epic has no rows Epic does not list (material function, sound, function library, Cascade)");
+		Expect(PrefixesOf(Epic, "/Script/Engine.StaticMesh") == "[SM_]" && PrefixesOf(Epic, "/Script/Engine.SkeletalMesh") == "[SK_]" && PrefixesOf(Epic, "/Script/Engine.Material") == "[M_][PPM_]"
+			&& PrefixesOf(Epic, "/Script/Engine.MaterialInstanceConstant") == "[MI_]" && PrefixesOf(Epic, "/Script/Engine.TextureCube") == "[HDR_]"
+			&& PrefixesOf(Epic, "/Script/Engine.Texture2D") == "[T_]" && PrefixesOf(Epic, "/Script/PhysicsCore.PhysicalMaterial") == "[PM_]",
+			"scheme: Epic's general prefixes");
+		Expect(PrefixesOf(Epic, "/Script/Engine.Blueprint") == "[BP_]" && PrefixesOf(Epic, "/Script/Engine.Blueprint", "/Script/Engine.ActorComponent") == "[AC_]"
+			&& PrefixesOf(Epic, "/Script/Engine.Blueprint", "/Script/CoreUObject.Interface") == "[BI_]" && PrefixesOf(Epic, "/Script/Engine.CurveTable") == "[CT_]"
+			&& PrefixesOf(Epic, "/Script/Engine.UserDefinedEnum") == "[E_]" && PrefixesOf(Epic, "/Script/Engine.UserDefinedStruct") == "[F_]",
+			"scheme: Epic's Blueprint prefixes");
+		Expect(PrefixesOf(Epic, "/Script/Niagara.NiagaraSystem") == "[FXS_]" && PrefixesOf(Epic, "/Script/ControlRigDeveloper.ControlRigBlueprint") == "[Rig_]"
+			&& PrefixesOf(Epic, "/Script/Engine.AnimSequence") == "[AS_]" && PrefixesOf(Epic, "/Script/LevelSequence.LevelSequence") == "[LS_]"
+			&& PrefixesOf(Epic, "/Script/MediaFrameworkUtilities.MediaProfile") == "[MPR_]" && PrefixesOf(Epic, "/Script/RemoteControl.RemoteControlPreset") == "[RCP_]"
+			&& PrefixesOf(Epic, "/Script/DisplayCluster.DisplayClusterBlueprint") == "[NDC_]",
+			"scheme: Epic's effects, animation, media, ICVFX and other prefixes");
+		Expect(SchemeNameRows("Epic").size() == Epic.size() && SchemeNameRows("EpicAllar").size() == Default.size() && SchemeNameRows("something else").size() == Default.size(),
+			"scheme: a scheme name gives its table, an unknown one the default");
+
+		FEntry Custom = DefaultEntry(*FindStandard("Naming"));
+		SetNameTable(Custom, { { "/Script/Engine.StaticMesh", "", "Mesh_", "" } });
+		Expect(NameRowsOf(PlanOfEntry(Custom)).size() == 1 && NameRowsOf(PlanOfEntry(Custom))[0].Prefix == "Mesh_", "scheme: custom is the project's own table");
+	}
+
+	// Once migrated, the old file says so, for the whole team: it is never read or migrated again, even without a profile file.
+	{
+		const std::string Old = UeWrittenIni({ "MaxPathLength=30" });
+		const FMigration Before = MigrateLegacyIni(Old);
+		Expect(Before.bFound && Before.bDiffers && !Before.bAlreadyMigrated, "ini marker: an old file that was never migrated is not marked");
+		const std::string Marked = MarkLegacyIniMigrated(Old);
+		const FMigration After = MigrateLegacyIni(Marked);
+		Expect(After.bAlreadyMigrated, "ini marker: a marked file says it was migrated");
+		Expect(Contains(Marked, "MaxPathLength=30") && Contains(Marked, "[/Script/AssetDoctorOne.AssetDoctorOneSettings]"), "ini marker: the settings stay in the file");
+		Expect(Marked.size() > Old.size() && Marked.compare(Marked.size() - Old.size() + Old.find('\n') + 1, std::string::npos, Old, Old.find('\n') + 1, std::string::npos) == 0,
+			"ini marker: the lines after the section header are unchanged:\n" + Marked);
+		Expect(MarkLegacyIniMigrated(Marked) == Marked, "ini marker: marking twice changes nothing");
+
+		const std::string Crlf = "[/Script/AssetDoctorOne.AssetDoctorOneSettings]\r\nMaxPathLength=30\r\n";
+		const std::string MarkedCrlf = MarkLegacyIniMigrated(Crlf);
+		Expect(MigrateLegacyIni(MarkedCrlf).bAlreadyMigrated && MarkedCrlf.find("\r\n") != std::string::npos && MarkedCrlf.find("\n") == MarkedCrlf.find("\r\n") + 1,
+			"ini marker: a file with CRLF line ends keeps them");
+		Expect(MigrateLegacyIni("[/script/assetdoctorone.assetdoctoronesettings]\nmigratedtoprofile=true\n").bAlreadyMigrated, "ini marker: letter case does not matter");
+		Expect(!MigrateLegacyIni("[/Script/AssetDoctorOne.AssetDoctorOneSettings]\nMigratedToProfile=False\nMaxPathLength=30\n").bAlreadyMigrated, "ini marker: False is not migrated");
+		Expect(!MigrateLegacyIni("[/Script/Other.Thing]\nMigratedToProfile=True\n[/Script/AssetDoctorOne.AssetDoctorOneSettings]\nMaxPathLength=30\n").bAlreadyMigrated,
+			"ini marker: the key counts only in our section");
+		Expect(MigrateLegacyIni(MarkLegacyIniMigrated("")).bAlreadyMigrated, "ini marker: a file without the section gets one with the marker");
 	}
 }
 
@@ -2239,6 +2393,7 @@ int main()
 	DiffTests();
 	FuzzCases();
 	StandardsCases();
+	UnknownIdCases();
 	ProfileCases();
 	LegacySettingsCases();
 	LegacyIniCases();

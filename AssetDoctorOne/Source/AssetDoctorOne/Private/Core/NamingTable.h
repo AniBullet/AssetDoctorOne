@@ -1,12 +1,14 @@
 // Copyright Bullet.S. MIT License.
 //
-// The built-in naming table: Epic's recommended conventions first, the Gamemakin (Allar) style guide where Epic is silent.
+// The built-in naming tables, one per scheme of the Naming standard: "EpicAllar" (the default) takes Epic's recommended
+// conventions first and the Gamemakin (Allar) style guide where Epic is silent; "Epic" is Epic's own list and nothing else.
 // Sources and reasoning per row: docs/NAMING_RULES.md. Class paths are plain strings, so rows for plugin types
 // (Niagara, Enhanced Input, ...) cost nothing when that plugin is disabled.
 // Pure C++, no Unreal headers: compiled by the host tests and by the editor module.
 
 #pragma once
 
+#include "Profile.h"
 #include "Standards.h"
 
 #include <string>
@@ -145,5 +147,90 @@ namespace AssetDoctor
 			return R;
 		}();
 		return Rows;
+	}
+
+	/**
+	 * The table the Naming scheme "Epic" stands for: Epic's "Recommended Asset Naming Conventions" page (UE 5.9 documentation,
+	 * checked 2026-12) row by row, nothing added. Types the page does not list have no row, so their prefix is not checked.
+	 * "Sequencer Edits" (EDIT_) is left out: the page names no asset class for it.
+	 */
+	inline const std::vector<FNameRow>& EpicNameRows()
+	{
+		static const std::vector<FNameRow> Rows = []
+		{
+			std::vector<FNameRow> R;
+			auto Add = [&R](const char* Class, const char* Prefix, const char* Parent = "")
+			{
+				R.push_back({ Class, Parent, Prefix, "" });
+			};
+			const char* Blueprint = "/Script/Engine.Blueprint";
+
+			// General
+			Add("/Script/Engine.TextureCube", "HDR_"); // HDRI
+			Add("/Script/Engine.Material", "M_");
+			Add("/Script/Engine.Material", "PPM_"); // post process material
+			Add("/Script/Engine.MaterialInstanceConstant", "MI_");
+			Add("/Script/Engine.PhysicsAsset", "PHYS_");
+			Add("/Script/PhysicsCore.PhysicalMaterial", "PM_");
+			Add("/Script/Engine.SkeletalMesh", "SK_");
+			Add("/Script/Engine.StaticMesh", "SM_");
+			Add("/Script/Engine.Texture2D", "T_");
+			Add("/Script/OpenColorIO.OpenColorIOConfiguration", "OCIO_");
+
+			// Blueprints
+			Add(Blueprint, "BP_");
+			Add(Blueprint, "AC_", "/Script/Engine.ActorComponent");
+			Add(Blueprint, "BI_", "/Script/CoreUObject.Interface");
+			Add("/Script/Engine.AnimBlueprint", "ABP_");
+			Add("/Script/Engine.CurveTable", "CT_");
+			Add("/Script/Engine.DataTable", "DT_");
+			Add("/Script/Engine.UserDefinedEnum", "E_");
+			Add("/Script/Engine.UserDefinedStruct", "F_");
+			Add("/Script/CoreUObject.UserDefinedStruct", "F_"); // the class moved out of Engine in newer 5.x versions
+			Add("/Script/UMGEditor.WidgetBlueprint", "WBP_");
+
+			// Particle effects
+			Add("/Script/Niagara.NiagaraEmitter", "FXE_");
+			Add("/Script/Niagara.NiagaraSystem", "FXS_");
+			Add("/Script/Niagara.NiagaraScript", "FXF_");
+
+			// Skeletal mesh animations
+			Add("/Script/ControlRigDeveloper.ControlRigBlueprint", "Rig_");
+			Add("/Script/Engine.Skeleton", "SKEL_");
+			Add("/Script/Engine.AnimMontage", "AM_");
+			Add("/Script/Engine.AnimSequence", "AS_");
+			Add("/Script/Engine.BlendSpace", "BS_");
+
+			// ICVFX
+			Add("/Script/DisplayCluster.DisplayClusterBlueprint", "NDC_"); // nDisplay configuration
+
+			// Animation
+			Add("/Script/LevelSequence.LevelSequence", "LS_");
+
+			// Media
+			Add("/Script/MediaAssets.MediaSource", "MS_");
+			Add("/Script/MediaIOCore.MediaOutput", "MO_");
+			Add("/Script/MediaAssets.MediaPlayer", "MP_");
+			Add("/Script/MediaFrameworkUtilities.MediaProfile", "MPR_");
+
+			// Other
+			Add("/Script/LevelSnapshots.LevelSnapshot", "SNAP_");
+			Add("/Script/RemoteControl.RemoteControlPreset", "RCP_");
+
+			return R;
+		}();
+		return Rows;
+	}
+
+	/** The table of a built-in scheme ("EpicAllar", "Epic"). Anything else is the default scheme's table. */
+	inline const std::vector<FNameRow>& SchemeNameRows(const std::string& Scheme)
+	{
+		return Scheme == "Epic" ? EpicNameRows() : DefaultNameRows();
+	}
+
+	/** The table a Naming plan stands for: the project's own table for "custom", otherwise the table of the chosen scheme. */
+	inline const std::vector<FNameRow>& NameRowsOf(const FStandardPlan& Naming)
+	{
+		return Naming.IsCustom("scheme") ? Naming.NameTable() : SchemeNameRows(Naming.Text("scheme"));
 	}
 }
