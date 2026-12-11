@@ -27,13 +27,13 @@
 | 规范 | 规则 | 主要参数（选项） |
 |:--|:--|:--|
 | Naming 命名 | Affix、Separators、Casing、Characters | 方案：Epic + Allar（默认）/ Epic 官方 / 自定义（展开前缀表）；旧前缀 |
-| Folder 文件夹 | Characters、Casing、Disallowed、Empty | 禁用名：常用（Assets、Meshes…）/ 无 / 自定义 |
+| Folder 文件夹 | Characters、Casing、Disallowed、Empty | 禁用名：常用（Assets、Asset）/ 自定义 |
 | Location 位置 | PathTooLong、TopLevel、Maps | 路径上限：100 / 140 / 180 / 自定义；关卡文件夹：Maps / 自定义 |
-| Texture 贴图 | PowerOfTwo、TooBig、Suffix、NormalMap、Linear | 最大尺寸：2048 / 4096 / 8192；后缀表：关 / 常用 / 自定义 |
+| Texture 贴图 | PowerOfTwo、TooBig、Suffix、NormalMap、Linear | 最大尺寸：2048 / 4096 / 8192；后缀表：常用 / 自定义（规则默认关，查不查由规则勾选决定） |
 | StaticMesh 静态网格 | NoLODs、LightmapUVs（深度） | 无 LOD 面数上限：2 万 / 5 万 / 10 万 |
 | Usage 引用 | BrokenReference、Unreferenced | — |
 | Blueprint 蓝图（深度） | Compile、LooseNodes、FunctionSize、FunctionDescription、VariableTooltip | 函数节点上限：30 / 50 / 100 |
-| Sound 音频（深度） | SampleRate | 允许采样率：关 / 44.1k+48k / 自定义 |
+| Sound 音频（深度） | SampleRate | 允许采样率：22.05k+44.1k+48k（默认）/ 44.1k+48k / 自定义 |
 
 深度规则仍只在深度扫描时跑，“深度”是规则的属性，不影响配置怎么写。
 
@@ -68,6 +68,9 @@
 - 第一次改动时写出完整内容（默认条目全写进去），所见即所得；之后只按用户操作增删。
 - `rules` 里一条规则可设 `off` / `error` / `warning` / `info`，不写就是默认。
 - 读不懂的字段保留不丢、在面板和命令行里报出来，不静默忽略。
+- 选择器的两个字段叫 `folders` 和 `types`，都可省略（省略 = 全部）。
+- 参数值不在该参数的选项里就是自定义值：数字写数字，名称写字符串，列表写数组，命名前缀表写对象（`"scheme": { "StaticMesh": "SM_" }`）。选项值写成字符串或数字（`"maxSize": 4096`、`"scheme": "epic"`）。
+- 参数的选项里没有“关”：要关一项检查就取消对应规则的勾选（`rules` 里写 `off`）；默认关的规则（`Texture.Suffix`、`Usage.Unreferenced`）勾选后写成它的严重级别。
 
 ## 界面（先改 `docs/design/ui-v2.html` 原型）
 
