@@ -515,8 +515,8 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNotices()
 	{
 		constexpr int32 MaxListed = 6;
 		TArray<FText> Lines;
-		Lines.Add(FText::Format(Tr(TEXT("{0} has {1} thing(s) the plugin cannot read. The rest applies. Saving from this page keeps fields it does not know at the top level, but drops what it could not read:"),
-			TEXT("{0} 里有 {1} 处读不懂，其余部分照常生效。从这页保存会保留顶层不认识的字段，读不懂的部分会被丢掉：")), FText::FromString(ProfileName), Loaded.Problems.Num()));
+		Lines.Add(FText::Format(Tr(TEXT("{0} has {1} thing(s) the plugin cannot read. The rest applies. Saving from this page keeps them, except invalid values in a row you edit:"),
+			TEXT("{0} 里有 {1} 处读不懂，其余部分照常生效。从这页保存会保留它们，只有你改动的那一行里的无效值会换成页面上显示的值：")), FText::FromString(ProfileName), Loaded.Problems.Num()));
 		for (int32 Index = 0; Index < Loaded.Problems.Num() && Index < MaxListed; ++Index)
 		{
 			Lines.Add(FText::FromString(TEXT("  ") + Loaded.Problems[Index]));

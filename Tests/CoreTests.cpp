@@ -2163,6 +2163,65 @@ static void ProfileEditCases()
 		ApplyProfile(Newer, Profile);
 		Expect(Newer.Keys[0] == "version" && Newer.Items[0].Num == 7, "apply: the version of a newer file is not lowered");
 	}
+
+	// Saving from the rules page into a file with things the plugin cannot read: what the user did not edit stays as it is written.
+	{
+		const std::string File = R"({ "version": 1, "entries": [
+			{ "standard": "Naming", "flavour": 3, "rules": { "Naming.Affix": "fatal" } },
+			{ "standard": "Texture", "folders": "/Game/UI" },
+			{ "standard": "Folder", "note": "keep me", "params": { "colour": 1 }, "rules": { "Folder.Bogus": "off" } },
+			{ "standard": "Usage" } ] })";
+		FJsonNode Root = ParseText(File);
+		const FProfileRead Before = ReadProfile(Root);
+		FProfile Profile = Before.Profile;
+		Expect(Profile.Entries.size() == 3, "apply: the reader keeps Naming, Folder and Usage, not the Texture entry with a wrong scope");
+		SetRule(Profile.Entries[1], "Folder.Casing", L::Off); // the user edits the Folder row
+		Profile.Entries.pop_back();                           // and removes the Usage row
+		AddEntry(Profile, "Sound", {}, {});                  // and adds a row
+		Expect(ApplyProfile(Root, Profile), "apply: a file with unreadable parts takes the profile");
+		const std::string Text = ToProfileText(Root);
+		Expect(Contains(Text, "\"flavour\": 3") && Contains(Text, "\"Naming.Affix\": \"fatal\""), "apply: an entry the user did not edit stays exactly as written, invalid value included:\n" + Text);
+		Expect(Contains(Text, "\"folders\": \"/Game/UI\""), "apply: an entry the reader could not use stays in the file:\n" + Text);
+		Expect(Contains(Text, "\"note\": \"keep me\"") && Contains(Text, "\"colour\": 1") && Contains(Text, "\"Folder.Bogus\": \"off\""),
+			"apply: an edited entry keeps its unknown fields, parameters and rules:\n" + Text);
+		Expect(Contains(Text, "\"Folder.Casing\": \"off\""), "apply: the edit is in the file");
+		Expect(!Contains(Text, "\"Usage\"") && Contains(Text, "\"Sound\""), "apply: a removed row is gone, an added row is there");
+		Expect(Text.find("\"Naming\"") < Text.find("\"Texture\"") && Text.find("\"Texture\"") < Text.find("\"Folder\"") && Text.find("\"Folder\"") < Text.find("\"Sound\""),
+			"apply: rows keep their order, the unusable one where it stood:\n" + Text);
+		const FProfileRead After = ReadText(Text);
+		Expect(After.Problems.size() == Before.Problems.size(), "apply: the same problems are still reported after the save (" + std::to_string(After.Problems.size()) + " vs " + std::to_string(Before.Problems.size()) + ")");
+
+		// Editing the entry that holds an invalid value: the value the user sees (the default) is what gets written.
+		FJsonNode Again = ParseText(File);
+		FProfile Edited = ReadProfile(Again).Profile;
+		SetRule(Edited.Entries[0], "Naming.Casing", L::Off);
+		ApplyProfile(Again, Edited);
+		const std::string EditedText = ToProfileText(Again);
+		Expect(!Contains(EditedText, "fatal") && Contains(EditedText, "\"flavour\": 3") && Contains(EditedText, "\"Naming.Casing\": \"off\""),
+			"apply: an edited entry drops its invalid value, keeps its unknown field:\n" + EditedText);
+	}
+
+	// Saving one edit into a file the plugin wrote changes one line.
+	{
+		FJsonNode Root = ParseText(WriteText(DefaultProfile()));
+		const std::string Before = ToProfileText(Root);
+		FProfile Profile = ReadProfile(Root).Profile;
+		FEntry& Texture = *std::find_if(Profile.Entries.begin(), Profile.Entries.end(), [](const FEntry& E) { return E.Standard == "Texture"; });
+		ChooseOption(Texture, ParamOf("Texture", "maxSize"), 1);
+		ApplyProfile(Root, Profile);
+		const std::string After = ToProfileText(Root);
+		std::size_t Different = 0;
+		std::size_t Lines = 0;
+		for (std::size_t A = 0, B = 0; A < Before.size() && B < After.size(); ++Lines)
+		{
+			const std::size_t EndA = Before.find('\n', A);
+			const std::size_t EndB = After.find('\n', B);
+			Different += Before.compare(A, EndA - A, After, B, EndB - B) != 0 ? 1 : 0;
+			A = EndA + 1;
+			B = EndB + 1;
+		}
+		Expect(Different == 1 && std::count(Before.begin(), Before.end(), '\n') == std::count(After.begin(), After.end(), '\n'), "apply: one parameter changed in the file is one line changed:\n" + After);
+	}
 }
 
 int main()

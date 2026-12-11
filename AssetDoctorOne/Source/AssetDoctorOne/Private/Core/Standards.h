@@ -110,6 +110,8 @@ namespace AssetDoctor
 		std::vector<std::pair<std::string, std::vector<std::string>>> Lists; // parameter id -> custom list
 		std::vector<FNameRow> NameTable;                         // Naming "scheme" = "custom": the project's own table
 		std::vector<std::pair<std::string, ERuleLevel>> Rules;   // rule id -> override; absent = the rule's default
+		/** Position in the file's "entries" this entry was read from; -1 = not read from a file (a default or a new row). Saving uses it to keep what the plugin cannot read. */
+		int FileIndex = -1;
 	};
 
 	inline const std::vector<FStandard>& GetStandards()
