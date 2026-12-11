@@ -256,6 +256,22 @@ def automation_checks(expect, library):
         expect("error" in refused and "issues" not in refused and refused["profile"]["unreadable"] is True, "profile file argument: a missing file scans nothing and says why")
         same = json.loads(api.scan_to_json_with_profile([ROOT], False, ""))
         expect(issue_set(same) == normal, "profile file argument: an empty path is the project's own profile")
+
+        # "Ignore" writes the project's own profile file, never the file a scan was given
+        with open(trial, "rb") as handle:
+            trial_bytes = handle.read()
+        json.loads(api.scan_to_json_with_profile([ROOT], False, trial))
+        rock = ROOT + "/Env/rock"
+        expect(api.ignore_issue("Naming.Affix", rock) is True and os.path.exists(path), "profile file argument: ignore after it writes the project's profile file")
+        with open(path, encoding="utf-8") as handle:
+            written = json.load(handle)
+        with open(trial, "rb") as handle:
+            expect(handle.read() == trial_bytes, "profile file argument: the file the scan was given is untouched by ignore")
+        expect(sorted(entry["standard"] for entry in written["entries"]) == sorted(ALL_STANDARDS)
+               and not any(entry.get("rules") for entry in written["entries"] if entry["standard"] in ("Naming", "Folder")),
+               "profile file argument: the project's new file holds the project's defaults, not the other file's rules (got %s)" % written["entries"])
+        expect(written["ignoredIssues"] == ["Naming.Affix|" + rock], "profile file argument: and the ignored finding (got %s)" % written["ignoredIssues"])
+        api.restore_default_profile()
     finally:
         if os.path.exists(path):
             os.remove(path)
@@ -473,6 +489,20 @@ def migration_checks(expect, library):
         files = preferences_files()
         mine = "".join(open(file, encoding="utf-8").read() for file in files)
         expect("bFixRedirectorsAfterRename=False" in mine and "bNotifyOnNewAssets=False" in mine, "migration: the personal preferences went to this user's editor settings (%s)" % files)
+        with open(ini, encoding="utf-8") as handle:
+            marked = handle.read()
+        expect("MigratedToProfile=True" in marked and "MaxPathLength=30" in marked and "IgnoredIssues=Naming.Affix|" + rock in marked,
+               "migration: the old file is marked as migrated and keeps its settings")
+
+        # restoring the default with the old file kept: the built-in defaults, and the old file is not migrated again
+        with open(profile, "rb") as handle:
+            migrated_bytes = handle.read()
+        expect(api.restore_default_profile() is True and not os.path.exists(profile) and os.path.exists(ini), "migration: restore default with the old file kept deletes only the profile file")
+        report, found = scan()
+        expect(issue_set(report) == base and "legacyIni" not in report, "migration: restore with the old file kept gives the built-in defaults (%d findings, expected %d)" % (len(issue_set(report)), len(base)))
+        result = json.loads(api.migrate_legacy_settings())
+        expect(result["migrated"] is False and result["failed"] is False and not os.path.exists(profile), "migration: a marked old file is not migrated again (got %s)" % result)
+        write(profile, migrated_bytes.decode("utf-8"))
 
         # once: neither the file nor a changed old file migrates again
         before_bytes = open(profile, "rb").read()
@@ -504,11 +534,29 @@ def migration_checks(expect, library):
         expect(issue_set(report) == issue_set(before) and "legacyIni" in report, "migration: the old values still apply then")
         os.remove(blocker)
 
+        # a profile file that is not JSON: reported, and the built-in defaults apply, never the old file
+        write(profile, '{ "version": 1, "entries": [ ')
+        report, found = scan()
+        expect(report.get("profile", {}).get("unreadable") is True and "legacyIni" not in report, "migration: a broken profile file is reported and the old file is not used instead")
+        expect(issue_set(report) == base, "migration: the scan runs on the built-in defaults (%d findings, expected %d)" % (len(issue_set(report)), len(base)))
+        expect(json.loads(api.migrate_legacy_settings())["migrated"] is False, "migration: a broken profile file is not overwritten by a migration")
+        os.remove(profile)
+
         # a profile file wins over the old file, whatever the old file says
         write(profile, json.dumps({"version": 1}))
         report, found = scan()
         expect("legacyIni" not in report and rock in found.get("Naming.Affix", []), "migration: with a profile file, the old file is not read")
         expect(json.loads(api.migrate_legacy_settings())["migrated"] is False, "migration: and not migrated")
+
+        # restore default while the old file was never marked: refused when it cannot be marked, else marked first
+        os.chmod(ini, stat.S_IREAD)
+        expect(api.restore_default_profile() is False and os.path.exists(profile), "restore: an old file that cannot be marked keeps the profile file (no silent comeback of old settings)")
+        os.chmod(ini, stat.S_IREAD | stat.S_IWRITE)
+        expect(api.restore_default_profile() is True and not os.path.exists(profile), "restore: then the profile file is deleted")
+        with open(ini, encoding="utf-8") as handle:
+            expect("MigratedToProfile=True" in handle.read(), "restore: the old file was marked before the profile file went")
+        report, found = scan()
+        expect(issue_set(report) == base and "legacyIni" not in report, "restore: the built-in defaults apply, not the old file (%d findings, expected %d)" % (len(issue_set(report)), len(base)))
     finally:
         blocker = os.path.dirname(profile)
         if os.path.isfile(blocker):

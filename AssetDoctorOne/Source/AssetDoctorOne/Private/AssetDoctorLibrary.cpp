@@ -4,6 +4,7 @@
 
 #include "AssetDoctorLog.h"
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorPlanner.h"
 #include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
@@ -25,19 +26,20 @@ FString UAssetDoctorLibrary::ScanToJsonWithProfile(const TArray<FString>& Folder
 		return ScanToJson(Folders, bDeep);
 	}
 	const FString File = FAssetDoctorProfileStore::ResolveFile(ProfileFile);
-	const FAssetDoctorProfileStore::FLoaded Check = FAssetDoctorProfileStore::LoadFile(File);
-	if (Check.bUnreadable)
+	FAssetDoctorProfileStore::FLoaded Loaded = FAssetDoctorProfileStore::LoadFile(File);
+	if (Loaded.bUnreadable)
 	{
 		using namespace AssetDoctor;
 		return FromUtf8(ToJsonText(FJsonNode::Object({
 			{ "tool", FJsonNode::String("AssetDoctorOne") },
 			{ "schema", FJsonNode::Number(1) },
 			{ "error", FJsonNode::String("The profile file cannot be used, nothing was scanned: " + ToUtf8(File)) },
-			{ "profile", FAssetDoctorProfileStore::CheckNode(Check) },
+			{ "profile", FAssetDoctorProfileStore::CheckNode(Loaded) },
 		})));
 	}
-	const FAssetDoctorProfileStore::FScopedFile UseFile(File);
-	return ScanToJson(Folders, bDeep);
+	// The file goes to this scan only: nothing else (an "Ignore" while it runs included) sees it instead of the project's.
+	FAssetDoctorPlanner Planner(MoveTemp(Loaded));
+	return FAssetDoctorScanner::ToJson(FAssetDoctorScanner::ScanFolders(Planner, Folders, bDeep), FString::Join(Folders, TEXT(", ")));
 }
 
 FString UAssetDoctorLibrary::ListStandards()
@@ -48,13 +50,9 @@ FString UAssetDoctorLibrary::ListStandards()
 FString UAssetDoctorLibrary::ValidateProfile(const FString& ProfileFile)
 {
 	using namespace AssetDoctor;
-	const FString File = ProfileFile.IsEmpty() ? FAssetDoctorProfileStore::GetProfilePath() : FAssetDoctorProfileStore::ResolveFile(ProfileFile);
-	if (ProfileFile.IsEmpty() && !IFileManager::Get().FileExists(*File))
-	{
-		// No profile file in the project: nothing to be wrong in.
-		return FromUtf8(ToJsonText(ProfileCheckToNode(std::string(), false, {}, 0)));
-	}
-	return FromUtf8(ToJsonText(FAssetDoctorProfileStore::CheckNode(FAssetDoctorProfileStore::LoadFile(File))));
+	const TOptional<FAssetDoctorProfileStore::FLoaded> Checked = FAssetDoctorProfileStore::LoadForCheck(ProfileFile);
+	// No profile file in the project: nothing to be wrong in.
+	return FromUtf8(ToJsonText(Checked.IsSet() ? FAssetDoctorProfileStore::CheckNode(Checked.GetValue()) : ProfileCheckToNode(std::string(), false, {}, 0)));
 }
 
 int32 UAssetDoctorLibrary::FixNaming(const TArray<FString>& Folders)
@@ -106,20 +104,13 @@ namespace
 
 bool UAssetDoctorLibrary::IgnoreIssue(const FString& RuleId, const FString& Path)
 {
-	FString KnownRule;
-	for (const AssetDoctor::FRule* Rule : AssetDoctor::RulesInListOrder())
-	{
-		if (RuleId.Equals(FString(UTF8_TO_TCHAR(Rule->Id)), ESearchCase::IgnoreCase))
-		{
-			KnownRule = UTF8_TO_TCHAR(Rule->Id);
-		}
-	}
-	if (KnownRule.IsEmpty() || !IsContentPath(Path))
+	const AssetDoctor::FRule* Rule = AssetDoctor::FindRule(AssetDoctor::ToUtf8(RuleId), true);
+	if (!Rule || !IsContentPath(Path))
 	{
 		UE_LOG(LogAssetDoctor, Warning, TEXT("IgnoreIssue needs a rule id such as \"Naming.Affix\" and a content path such as \"/Game/Env/rock\"; got \"%s\" and \"%s\"."), *RuleId, *Path);
 		return false;
 	}
-	return Finish(FAssetDoctorProfileStore::IgnoreIssue(KnownRule + TEXT("|") + FPackageName::ObjectPathToPackageName(Path)));
+	return Finish(FAssetDoctorProfileStore::IgnoreIssue(AssetDoctor::FromUtf8(Rule->Id) + TEXT("|") + FPackageName::ObjectPathToPackageName(Path)));
 }
 
 bool UAssetDoctorLibrary::IgnoreAsset(const FString& AssetPath)

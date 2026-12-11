@@ -245,8 +245,13 @@ namespace
 
 void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDoctorReport& Report)
 {
-	const double StartTime = FPlatformTime::Seconds();
 	FAssetDoctorPlanner Planner;
+	DeepScan(Planner, Assets, Report);
+}
+
+void FAssetDoctorScanner::DeepScan(FAssetDoctorPlanner& Planner, const TArray<FAssetData>& Assets, FAssetDoctorReport& Report)
+{
+	const double StartTime = FPlatformTime::Seconds();
 	const UClass* BlueprintClass = UBlueprint::StaticClass();
 	const UClass* MeshClass = UStaticMesh::StaticClass();
 	const UClass* SoundClass = USoundWave::StaticClass();
@@ -303,16 +308,6 @@ void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDocto
 		}
 	}
 
-	TSet<FName> PackagesWithIssues;
-	for (const FAssetDoctorIssue& Issue : Report.Issues)
-	{
-		if (!Issue.IsFolderIssue())
-		{
-			PackagesWithIssues.Add(Issue.Asset.PackageName);
-		}
-	}
-	Report.NumAssetsWithIssues = PackagesWithIssues.Num();
-	RemoveIgnoredIssues(Report);
 	Planner.Apply(Report);
 	Report.bDeep = true;
 	Report.Seconds += FPlatformTime::Seconds() - StartTime;

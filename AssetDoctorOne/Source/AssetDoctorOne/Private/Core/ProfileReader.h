@@ -241,6 +241,7 @@ namespace AssetDoctor
 				for (std::size_t Index = 0; Index < Value.Items.size(); ++Index)
 				{
 					FEntry Entry;
+					Entry.FileIndex = static_cast<int>(Index);
 					if (ReadEntry(Value.Items[Index], Subscript("entries", Index), Entry))
 					{
 						Profile.Entries.push_back(std::move(Entry));

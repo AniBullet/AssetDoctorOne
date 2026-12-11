@@ -128,6 +128,154 @@ namespace AssetDoctor
 			List->Items.push_back(FJsonNode::String(Item));
 			return true;
 		}
+
+		inline const FJsonNode* FindMember(const FJsonNode& Object, const std::string& Key)
+		{
+			for (std::size_t Index = 0; Index < Object.Keys.size(); ++Index)
+			{
+				if (Object.Keys[Index] == Key)
+				{
+					return &Object.Items[Index];
+				}
+			}
+			return nullptr;
+		}
+
+		inline FJsonNode* FindMember(FJsonNode& Object, const std::string& Key)
+		{
+			return const_cast<FJsonNode*>(FindMember(static_cast<const FJsonNode&>(Object), Key));
+		}
+
+		inline bool SameRows(const std::vector<FNameRow>& A, const std::vector<FNameRow>& B)
+		{
+			return std::equal(A.begin(), A.end(), B.begin(), B.end(), [](const FNameRow& X, const FNameRow& Y)
+			{
+				return X.AssetClass == Y.AssetClass && X.ParentClass == Y.ParentClass && X.Prefix == Y.Prefix && X.Suffix == Y.Suffix;
+			});
+		}
+
+		/** The entry says the same as it did when it was read: the user did not edit it. */
+		inline bool SameEntry(const FEntry& A, const FEntry& B)
+		{
+			return A.Standard == B.Standard && A.Folders == B.Folders && A.AssetClasses == B.AssetClasses && A.bEnabled == B.bEnabled
+				&& A.Params == B.Params && A.Lists == B.Lists && SameRows(A.NameTable, B.NameTable) && A.Rules == B.Rules;
+		}
+
+		/** Copies into Object the members of Source that Known rejects and Object does not have yet, at the end. */
+		template <typename FIsKnown>
+		void KeepUnknownMembers(FJsonNode& Object, const FJsonNode& Source, FIsKnown IsKnown)
+		{
+			for (std::size_t Index = 0; Index < Source.Keys.size(); ++Index)
+			{
+				if (!IsKnown(Source.Keys[Index]) && !FindMember(Object, Source.Keys[Index]))
+				{
+					Object.Keys.push_back(Source.Keys[Index]);
+					Object.Items.push_back(Source.Items[Index]);
+				}
+			}
+		}
+
+		/** An edited entry as written from the profile, plus what the plugin did not know in the entry it was read from: fields, parameters, rules. */
+		inline FJsonNode EditedEntryNode(const FEntry& Entry, const FJsonNode& Source)
+		{
+			FJsonNode Node = EntryToNode(Entry);
+			KeepUnknownMembers(Node, Source, [](const std::string& Key)
+			{
+				return Key == "standard" || Key == "folders" || Key == "types" || Key == "enabled" || Key == "params" || Key == "rules";
+			});
+			const FStandard* Standard = FindStandard(Entry.Standard);
+			auto KeepInside = [&Node, &Source](const char* Field, auto IsKnown)
+			{
+				const FJsonNode* Old = FindMember(Source, Field);
+				if (!Old || !Old->IsObject())
+				{
+					return;
+				}
+				FJsonNode* New = FindMember(Node, Field);
+				if (!New)
+				{
+					Node.Keys.push_back(Field);
+					Node.Items.push_back(FJsonNode::Object({}));
+					New = &Node.Items.back();
+				}
+				KeepUnknownMembers(*New, *Old, IsKnown);
+				if (New->Items.empty())
+				{
+					Node.Keys.pop_back();
+					Node.Items.pop_back();
+				}
+			};
+			KeepInside("params", [Standard](const std::string& Key)
+			{
+				return Standard && std::any_of(Standard->Params.begin(), Standard->Params.end(), [&Key](const FParam& Param) { return Key == Param.Id; });
+			});
+			KeepInside("rules", [Standard](const std::string& Key)
+			{
+				return Standard && std::any_of(Standard->Rules.begin(), Standard->Rules.end(), [&Key](const FRule& Rule) { return Key == Rule.Id; });
+			});
+			return Node;
+		}
+
+		/**
+		 * The file's entries with the profile's in them. An entry the user did not edit stays as written, invalid values included; an edited
+		 * one is rewritten and keeps what the plugin did not know in it; an entry the reader could not use stays where it stood.
+		 */
+		inline FJsonNode MergeEntries(const FJsonNode* OldEntries, const std::vector<FEntry>& Entries)
+		{
+			const std::size_t NumOld = OldEntries && OldEntries->IsArray() ? OldEntries->Items.size() : 0;
+			std::vector<FEntry> AsRead(NumOld); // what the reader made of each old entry; Standard empty = it could not use it
+			if (NumOld > 0)
+			{
+				const FJsonNode Wrapper = FJsonNode::Object({ { "version", FJsonNode::Number(1) }, { "entries", *OldEntries } });
+				for (FEntry& Read : ReadProfile(Wrapper).Profile.Entries)
+				{
+					AsRead[std::size_t(Read.FileIndex)] = std::move(Read);
+				}
+			}
+			auto FromFile = [&](const FEntry& Entry)
+			{
+				return Entry.FileIndex >= 0 && std::size_t(Entry.FileIndex) < NumOld && AsRead[std::size_t(Entry.FileIndex)].Standard == Entry.Standard;
+			};
+
+			std::vector<FJsonNode> Out;
+			std::size_t NextOld = 0;
+			auto KeepUnusable = [&](std::size_t Until)
+			{
+				for (; NextOld < Until; ++NextOld)
+				{
+					if (AsRead[NextOld].Standard.empty())
+					{
+						Out.push_back(OldEntries->Items[NextOld]);
+					}
+				}
+			};
+			std::size_t LastFromFile = Entries.size();
+			for (std::size_t Index = 0; Index < Entries.size(); ++Index)
+			{
+				LastFromFile = FromFile(Entries[Index]) ? Index : LastFromFile;
+			}
+			if (LastFromFile == Entries.size())
+			{
+				KeepUnusable(NumOld);
+			}
+			for (std::size_t Index = 0; Index < Entries.size(); ++Index)
+			{
+				const FEntry& Entry = Entries[Index];
+				if (!FromFile(Entry))
+				{
+					Out.push_back(EntryToNode(Entry));
+					continue;
+				}
+				const std::size_t Source = std::size_t(Entry.FileIndex);
+				KeepUnusable(Source + 1);
+				Out.push_back(SameEntry(Entry, AsRead[Source]) ? OldEntries->Items[Source] : EditedEntryNode(Entry, OldEntries->Items[Source]));
+				if (Index == LastFromFile)
+				{
+					KeepUnusable(NumOld);
+				}
+			}
+			return FJsonNode::Array(std::move(Out));
+		}
 	}
 
 	/** The profile as a JSON tree: what ReadProfile reads back into the same profile. Always version 1, whatever version was read. */
@@ -150,7 +298,9 @@ namespace AssetDoctor
 	/**
 	 * Puts a profile into the JSON tree of a file that is already there. The members the plugin writes (entries, excluded
 	 * folders, ignored assets and issues) take the profile's content in the place they stand, or are added at the end; every
-	 * other member, and the version of a file, stays as it is. False, tree untouched: the root is not an object.
+	 * other member, and the version of a file, stays as it is. Entries are matched to the file by FEntry::FileIndex: one the
+	 * user did not edit stays as written, an edited one keeps the fields, parameters and rules the plugin does not know, and
+	 * one the reader could not use stays where it stood. False, tree untouched: the root is not an object.
 	 */
 	inline bool ApplyProfile(FJsonNode& Root, const FProfile& Profile)
 	{
@@ -158,23 +308,18 @@ namespace AssetDoctor
 		{
 			return false;
 		}
-		const FJsonNode Written = WriteProfile(Profile);
+		FJsonNode Written = WriteProfile(Profile);
+		*ProfileWriterDetail::FindMember(Written, "entries") = ProfileWriterDetail::MergeEntries(ProfileWriterDetail::FindMember(static_cast<const FJsonNode&>(Root), "entries"), Profile.Entries);
 		for (std::size_t Index = 0; Index < Written.Keys.size(); ++Index)
 		{
-			bool bFound = false;
-			for (std::size_t Existing = 0; Existing < Root.Keys.size(); ++Existing)
+			if (FJsonNode* Existing = ProfileWriterDetail::FindMember(Root, Written.Keys[Index]))
 			{
-				if (Root.Keys[Existing] == Written.Keys[Index])
+				if (Written.Keys[Index] != "version")
 				{
-					if (Written.Keys[Index] != "version")
-					{
-						Root.Items[Existing] = Written.Items[Index];
-					}
-					bFound = true;
-					break;
+					*Existing = Written.Items[Index];
 				}
 			}
-			if (!bFound)
+			else
 			{
 				Root.Keys.push_back(Written.Keys[Index]);
 				Root.Items.push_back(Written.Items[Index]);

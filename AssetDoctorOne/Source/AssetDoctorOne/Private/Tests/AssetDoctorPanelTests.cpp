@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "AssetDoctorProfileStore.h"
+#include "Core/NamingTable.h"
 #include "Core/ProfileEdit.h"
 #include "Core/ProfileWriter.h"
 #include "HAL/FileManager.h"
@@ -28,17 +29,6 @@ namespace PanelTestLocal
 		return std::size_t(-1);
 	}
 
-	const AssetDoctor::FRule* FindRule(const char* RuleId)
-	{
-		for (const AssetDoctor::FRule& Rule : AssetDoctor::FindStandard(AssetDoctor::StandardIdOfRule(RuleId))->Rules)
-		{
-			if (std::string(Rule.Id) == RuleId)
-			{
-				return &Rule;
-			}
-		}
-		return nullptr;
-	}
 }
 
 using namespace PanelTestLocal;
@@ -89,7 +79,7 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 			ChooseCustom(Profile.Entries[Row], *CatalogDetail::FindParam("Texture", "suffixes"), {});
 			SetCustomText(Profile.Entries[Row], *CatalogDetail::FindParam("Texture", "suffixes"), "_A, _B");
 			const std::size_t Naming = IndexOfStandard(Profile, "Naming");
-			ChooseCustom(Profile.Entries[Naming], *CatalogDetail::FindParam("Naming", "scheme"), FAssetDoctorProfileStore::BuiltInNameRows());
+			ChooseCustom(Profile.Entries[Naming], *CatalogDetail::FindParam("Naming", "scheme"), DefaultNameRows());
 			const std::size_t Sound = IndexOfStandard(Profile, "Sound");
 			ChooseCustom(Profile.Entries[Sound], *CatalogDetail::FindParam("Sound", "sampleRates"), {});
 			SetCustomText(Profile.Entries[Sound], *CatalogDetail::FindParam("Sound", "sampleRates"), "32000, 48000");

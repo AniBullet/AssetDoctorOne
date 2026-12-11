@@ -108,7 +108,7 @@ api.restore_default_profile()                        # 删除 Profile.json，回
 
 ## 旧版项目设置
 
-老版本把规则放在 `Config/DefaultAssetDoctorOne.ini`。项目有这个文件、没有 `Profile.json` 时：编辑器打开几秒后自动转成 `Profile.json` 并提示一次，旧文件由人决定删不删；命令行和 Python 不写文件，按旧值在内存里扫描，报告多 `legacyIni`，命令行打一行 `Warning`。要在没有界面的环境里迁移：`api.migrate_legacy_settings()`（返回 `{"migrated", "failed", "legacyFile", "profileFile", "notice"}`），之后 `api.delete_legacy_settings()` 删旧文件。
+老版本把规则放在 `Config/DefaultAssetDoctorOne.ini`。项目有这个文件、没有 `Profile.json` 时：编辑器打开几秒后自动转成 `Profile.json` 并提示一次，旧文件里加一行 `MigratedToProfile=True` 标记（之后谁都不再读它，删掉 `Profile.json` 也一样），删不删由人决定；命令行和 Python 不写文件，按旧值在内存里扫描，报告多 `legacyIni`，命令行打一行 `Warning`。要在没有界面的环境里迁移：`api.migrate_legacy_settings()`（返回 `{"migrated", "failed", "legacyFile", "profileFile", "notice"}`），之后 `api.delete_legacy_settings()` 删旧文件。
 
 ## 建议流程
 

@@ -9,9 +9,9 @@
 #include "Core/ProfileReader.h"
 
 /**
- * Where the profile in force comes from. The profile file in the project's Config folder when there is one; otherwise
- * the old project settings file (Config/DefaultAssetDoctorOne.ini) read as a profile in memory until it is migrated;
- * otherwise the built-in default. The scan only ever sees the profile.
+ * Where the profile in force comes from. The profile file in the project's Config folder when there is one (a file that is not
+ * JSON is reported and the built-in default applies); otherwise the old project settings file (Config/DefaultAssetDoctorOne.ini)
+ * read as a profile in memory, until it is migrated; otherwise the built-in default. The scan only ever sees the profile.
  */
 class FAssetDoctorProfileStore
 {
@@ -20,39 +20,26 @@ public:
 	struct FLoaded
 	{
 		AssetDoctor::FProfile Profile;
-		/** Full path of the profile file when it exists, empty when there is none and the project settings apply. */
+		/** Full path of the profile file when it exists, empty when there is none. */
 		FString File;
-		/** The file exists but is not JSON, or not a JSON object: it was not used. */
+		/** The file exists but is not JSON, or not a JSON object: it was not used, Profile is the built-in default. */
 		bool bUnreadable = false;
 		/** What in the file could not be understood, one text each in the editor's language ("entries[0].params.maxSize: ..."). */
 		TArray<FString> Problems;
 		/** The same problems with both languages and the place in the file, for the check result. A file that is not JSON has one, without a place. */
 		std::vector<AssetDoctor::FProfileProblem> Details;
-		/** Full path of the old project settings file when the profile is made from it (no profile file, an ini that differs from the defaults). Empty otherwise. */
+		/** Full path of the old project settings file when the profile is made from it (no profile file, an ini that was never migrated and differs from the defaults). Empty otherwise. */
 		FString LegacyIni;
-	};
-
-	/** While one of these lives, scans and loads use this profile file instead of the project's (-Profile=<file>). Not nestable across threads. */
-	class FScopedFile
-	{
-	public:
-		explicit FScopedFile(const FString& File);
-		~FScopedFile();
-		FScopedFile(const FScopedFile&) = delete;
-		FScopedFile& operator=(const FScopedFile&) = delete;
-
-	private:
-		FString Previous;
 	};
 
 	/** A path given by the user as a full path: relative paths are taken from the project folder, like the baseline's. Empty stays empty. */
 	static FString ResolveFile(const FString& Path);
 
-	/** Reads one profile file on its own: no project settings mixed in. A missing file or one that is not JSON is bUnreadable with the reason in Problems. */
+	/** Reads one profile file on its own: no project settings mixed in. A missing file or one that is not JSON is bUnreadable with the reason in Problems, and the built-in default. */
 	static FLoaded LoadFile(const FString& File);
 
-	/** The file scans run on: the one a FScopedFile names, otherwise the project's (which may not exist). */
-	static FString GetActiveFile();
+	/** The file a check is about: Given (-ValidateProfile=<file>, validate_profile(file)), or the project's when Given is empty. Unset: Given is empty and the project has no profile file, so there is nothing to check. */
+	static TOptional<FLoaded> LoadForCheck(const FString& Given);
 
 	/** The standards catalog (docs/AGENT_USAGE.md) as JSON text, built from the standard descriptions. */
 	static FString StandardsJson();
@@ -64,17 +51,8 @@ public:
 	/** Config/AssetDoctorOne/Profile.json of the project. The file may not exist. */
 	static FString GetProfilePath();
 
-	/** The profile every scan runs against, with what is known about where it came from. */
+	/** The project's profile in force, with what is known about where it came from. Every scan that is not given another file runs on it. */
 	static FLoaded LoadWithInfo();
-
-	/** The profile every scan runs against. */
-	static AssetDoctor::FProfile Load();
-
-	/**
-	 * Reads the text of a profile file into Out.Profile and Out.Problems. Text that is not JSON sets Out.bUnreadable
-	 * and adds the parse error to Out.Problems; Out.Profile is then left as it was.
-	 */
-	static void ParseText(const FString& Text, FLoaded& Out);
 
 	/** What became of a change to the profile file. */
 	struct FWriteResult
@@ -89,11 +67,11 @@ public:
 		FText Notice;
 	};
 
-	// "Ignore" in the results. The first write of a project without a profile file writes the whole profile in force
-	// (every standard's entry, the excluded folders) plus the change, so what the file says is what is checked.
-	// Later writes add one line to the file as it is: what the plugin does not know stays. Before writing, a file under
-	// source control is checked out, and a new file is marked for add. A change that cannot be written holds for this editor
-	// session only, and the result says so.
+	// "Ignore" in the results. Always edits the project's own profile file. The first write of a project without a profile file
+	// writes the whole profile in force (every standard's entry, the excluded folders) plus the change, so what the file says is
+	// what is checked. Later writes add one line to the file as it is: what the plugin does not know stays. Before writing, a
+	// file under source control is checked out, and a new file is marked for add. A change that cannot be written holds for this
+	// editor session only, and the result says so.
 
 	/** Stops reporting one finding. Key: "RuleId|/Game/Env/Rock" (FAssetDoctorScanner::MakeIgnoreKey). */
 	static FWriteResult IgnoreIssue(const FString& Key);
@@ -104,22 +82,25 @@ public:
 	/** Stops checking everything in one folder. Folder: "/Game/ThirdParty". */
 	static FWriteResult ExcludeFolder(const FString& Folder);
 
-	/** Back to the built-in profile: the profile file is deleted (marked for delete under source control) and the session's own changes are dropped. */
+	/**
+	 * Back to the built-in profile: the profile file is deleted (marked for delete under source control) and the session's own
+	 * changes are dropped. An old settings file that would apply again without the profile file is marked as migrated first; when
+	 * that cannot be written nothing is deleted, bSaved is false and Notice says why.
+	 */
 	static FWriteResult RestoreDefault();
 
 	/**
 	 * Writes a whole profile: the rules page's save. A project without a profile file gets a new one with this content; with one, the
-	 * entries, excluded folders and ignore lists in it are replaced and every member the plugin does not know stays. Before writing,
+	 * profile goes into the file as it is (Core/ProfileWriter.h ApplyProfile: what the plugin does not know stays). Before writing,
 	 * a file under source control is checked out and a new file is marked for add. Nothing is held back for the session: when this
 	 * cannot write (read-only, not valid JSON), bSaved is false and Notice says why, and the caller shows what is really in force.
 	 */
 	static FWriteResult SaveProfile(const AssetDoctor::FProfile& Profile);
 
-	/** The table of the built-in naming scheme: where a custom scheme starts from. */
-	static const std::vector<AssetDoctor::FNameRow>& BuiltInNameRows();
-
 	// Migration of the old project settings file. A project that has Config/DefaultAssetDoctorOne.ini and no profile file gets
-	// the profile written from it once, and is told once. The old file stays until the user deletes it; nothing reads it after that.
+	// the profile written from it once, and is told once. The old file is then marked as migrated (a line in its own section,
+	// written like the profile file, so the whole team has it): nothing reads or migrates it again, even after the profile file is
+	// deleted. It stays until the user deletes it.
 
 	/** Config/DefaultAssetDoctorOne.ini of the project. The file may not exist. */
 	static FString GetLegacyIniPath();
@@ -139,19 +120,16 @@ public:
 	};
 
 	/**
-	 * Writes the profile file from the old project settings when there is no profile file and the old values differ from the defaults.
-	 * Writes (and checks out or adds) the file, and moves the two personal preferences in the old file to this user's editor settings.
-	 * Does nothing when the profile file exists, when there is no old file, or when it only holds the defaults.
+	 * Writes the profile file from the old project settings when there is no profile file and the old values differ from the defaults,
+	 * then marks the old file as migrated. Writes (and checks out or adds) both files, and moves the two personal preferences in the
+	 * old file to this user's editor settings. Does nothing when the profile file exists, when there is no old file, when it only holds
+	 * the defaults, or when it was migrated before.
 	 */
 	static FMigrationResult MigrateLegacySettings();
 
 	/** Deletes the old project settings file (marked for delete under source control). */
 	static FWriteResult DeleteLegacySettings();
 
-	/** The naming table the Naming plan stands for: the project's own table, or the built-in one. */
+	/** The naming table the Naming plan stands for: the project's own table, or the table of the scheme it names. */
 	static std::vector<AssetDoctor::TRule<TCHAR>> GetNameRules(const AssetDoctor::FStandardPlan& Naming);
-
-private:
-	/** The file a FScopedFile asked for; empty = the project's. */
-	static FString OverrideFile;
 };

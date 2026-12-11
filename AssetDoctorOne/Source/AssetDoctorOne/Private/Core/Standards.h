@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -110,6 +111,8 @@ namespace AssetDoctor
 		std::vector<std::pair<std::string, std::vector<std::string>>> Lists; // parameter id -> custom list
 		std::vector<FNameRow> NameTable;                         // Naming "scheme" = "custom": the project's own table
 		std::vector<std::pair<std::string, ERuleLevel>> Rules;   // rule id -> override; absent = the rule's default
+		/** Position in the file's "entries" this entry was read from; -1 = not read from a file (a default or a new row). Saving uses it to keep what the plugin cannot read. */
+		int FileIndex = -1;
 	};
 
 	inline const std::vector<FStandard>& GetStandards()
@@ -304,6 +307,28 @@ namespace AssetDoctor
 			if (Id == Standard.Id)
 			{
 				return &Standard;
+			}
+		}
+		return nullptr;
+	}
+
+	/** The rule with this id; null when there is none. bIgnoreCase: "texture.toobig" finds "Texture.TooBig", for ids a person typed. */
+	inline const FRule* FindRule(const std::string& Id, bool bIgnoreCase = false)
+	{
+		auto Same = [bIgnoreCase](const std::string& A, const char* B)
+		{
+			return bIgnoreCase
+				? A.size() == std::strlen(B) && std::equal(A.begin(), A.end(), B, [](char X, char Y) { return std::tolower(static_cast<unsigned char>(X)) == std::tolower(static_cast<unsigned char>(Y)); })
+				: A == B;
+		};
+		for (const FStandard& Standard : GetStandards())
+		{
+			for (const FRule& Rule : Standard.Rules)
+			{
+				if (Same(Id, Rule.Id))
+				{
+					return &Rule;
+				}
 			}
 		}
 		return nullptr;

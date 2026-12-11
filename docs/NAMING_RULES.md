@@ -5,7 +5,7 @@
 | 方案（`scheme` 的值） | 说明 |
 |:---|:---|
 | `EpicAllar`（默认） | 本文档的表：Epic 官方推荐为主，官方没写的用 Gamemakin (Allar) 风格指南，两边都没有的用社区通行写法 |
-| `Epic` | Epic 官方。还没实现，选它与 `EpicAllar` 用同一张内置表 |
+| `Epic` | 只用 Epic 官方页面上列出的前缀，官方没列的类型不查前后缀；表见下面“`Epic` 方案的表” |
 | 自定义 | 项目自己的前缀表（整张替换内置表），写法见 `docs/design/profile.md` 和规范目录里该参数的 `custom` |
 
 下面的表是内置方案 `EpicAllar` 的内容，代码里是 `Core/NamingTable.h`，改表时两处同步。
@@ -65,7 +65,7 @@
 | | String Table | `ST_` | | 社区 | 新增 |
 | 输入 | Input Action / Mapping Context | `IA_` / `IMC_` | | 社区（Lyra） | 新增 |
 | 特效 | Niagara System / Emitter / Function | `FXS_` / `FXE_` / `FXF_` | | Epic | 新增 |
-| | Cascade Particle System | `PS_` | | Epic | |
+| | Cascade Particle System | `PS_` | | Allar | |
 | 音频 | Sound Wave | `A_` | | Allar | |
 | | Sound Cue | `A_` | `_Cue` | Allar | |
 | | Sound Attenuation / Mix / Reverb | `ATT_` / `Mix_` / `Reverb_` | | Allar | |
@@ -80,6 +80,30 @@
 | 其他 | Font / Slate Brush / Slate Style | `Font_` / `Brush_` / `Style_` | | Allar | |
 | | Force Feedback / Touch Interface | `FFE_` / `TI_` | | Allar | |
 | | OCIO Profile / Level Snapshot / Remote Control Preset | `OCIO_` / `SNAP_` / `RCP_` | | Epic | 新增 |
+
+## `Epic` 方案的表
+
+来源：Epic 文档 “Recommended Asset Naming Conventions”（UE 5.9 文档，2026-12-11 查阅，36 行）：
+https://dev.epicgames.com/documentation/en-us/unreal-engine/recommended-asset-naming-conventions-in-unreal-engine-projects
+
+代码里是 `Core/NamingTable.h` 的 `EpicNameRows()`，改表时两处同步。页面上的每一行对应一行（结构体两个类路径算一行），不加别的：
+
+| 页面分组 | 资产类型 | 前缀 |
+|:---|:---|:---|
+| General | HDRI（Texture Cube） / Material / Post Process Material / Material Instance | `HDR_` / `M_` / `PPM_` / `MI_` |
+| | Physics Asset / Physics Material / Skeletal Mesh / Static Mesh / Texture（Texture 2D） / OCIO Profile | `PHYS_` / `PM_` / `SK_` / `SM_` / `T_` / `OCIO_` |
+| Blueprints | Blueprint / Actor Component / Blueprint Interface / Animation Blueprint | `BP_` / `AC_` / `BI_` / `ABP_` |
+| | Curve Table / Data Table / Enum / Structure / Widget Blueprint | `CT_` / `DT_` / `E_` / `F_` / `WBP_` |
+| Particle Effects | Niagara Emitter / System / Function | `FXE_` / `FXS_` / `FXF_` |
+| Skeletal Mesh Animations | Rig（Control Rig） / Skeleton / Montage / Animation Sequence / Blend Space | `Rig_` / `SKEL_` / `AM_` / `AS_` / `BS_` |
+| ICVFX | nDisplay Configuration | `NDC_` |
+| Animation | Level Sequence | `LS_` |
+| Media | Media Source / Output / Player / Profile | `MS_` / `MO_` / `MP_` / `MPR_` |
+| Other | Level Snapshot / Remote Control Preset | `SNAP_` / `RCP_` |
+
+- 页面上的 “Sequencer Edits”（`EDIT_`）没有收：页面没说是哪种资产类。
+- nDisplay 配置的类路径（`/Script/DisplayCluster.DisplayClusterBlueprint`）凭记忆填写，需在引擎里核对。
+- 与 `EpicAllar` 的差别：`TC_`、`CR_` 这类备选前缀没有；材质函数、音频、AI、GAS、输入、Cascade、2D、字体等官方没列的类型都不查前后缀。`NDC_` 只在 `Epic` 里有。
 
 ## 怎么选方案
 

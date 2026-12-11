@@ -3,6 +3,7 @@
 #include "AssetDoctorCommandlet.h"
 
 #include "AssetDoctorLog.h"
+#include "AssetDoctorPlanner.h"
 #include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
@@ -110,14 +111,14 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	// Exit code 0 = valid, 1 = the file has problems, 2 = the file is missing or is not JSON.
 	if (HasSwitch(TEXT("ValidateProfile")))
 	{
-		const FString Given = Values.FindRef(TEXT("ValidateProfile"));
-		const FString File = Given.IsEmpty() ? FAssetDoctorProfileStore::GetProfilePath() : FAssetDoctorProfileStore::ResolveFile(Given);
-		if (Given.IsEmpty() && !IFileManager::Get().FileExists(*File))
+		const TOptional<FAssetDoctorProfileStore::FLoaded> Found = FAssetDoctorProfileStore::LoadForCheck(Values.FindRef(TEXT("ValidateProfile")));
+		if (!Found.IsSet())
 		{
-			UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: the project has no profile file (%s); nothing to check."), *File);
+			UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: the project has no profile file (%s); nothing to check."), *FAssetDoctorProfileStore::GetProfilePath());
 			return 0;
 		}
-		const FAssetDoctorProfileStore::FLoaded Checked = FAssetDoctorProfileStore::LoadFile(File);
+		const FAssetDoctorProfileStore::FLoaded& Checked = Found.GetValue();
+		const FString& File = Checked.File;
 		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: checking profile file %s"), *File);
 		for (const FString& Problem : Checked.Problems)
 		{
@@ -146,7 +147,7 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	}
 
 	// -Profile=<file>: scan with this profile file instead of the project's, to try a new convention before it goes live.
-	TUniquePtr<FAssetDoctorProfileStore::FScopedFile> UseProfile;
+	FString ProfileFile;
 	if (HasSwitch(TEXT("Profile")))
 	{
 		const FString Given = Values.FindRef(TEXT("Profile"));
@@ -161,12 +162,12 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: the profile file given with -Profile does not exist: %s"), *File);
 			return 2;
 		}
-		UseProfile = MakeUnique<FAssetDoctorProfileStore::FScopedFile>(File);
+		ProfileFile = File;
 		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: using the profile file given with -Profile instead of the project's."));
 	}
 
 	// The profile file in force, if there is one: what is wrong in it is said before the scan, so it cannot be missed in a CI log.
-	const FAssetDoctorProfileStore::FLoaded Profile = FAssetDoctorProfileStore::LoadWithInfo();
+	FAssetDoctorProfileStore::FLoaded Profile = ProfileFile.IsEmpty() ? FAssetDoctorProfileStore::LoadWithInfo() : FAssetDoctorProfileStore::LoadFile(ProfileFile);
 	if (!Profile.File.IsEmpty())
 	{
 		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: profile file %s"), *Profile.File);
@@ -194,7 +195,8 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().SearchAllAssets(true);
 
 	UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: checking %s%s"), *Scope, bDeep ? TEXT(" (deep)") : TEXT(""));
-	const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Folders, bDeep);
+	FAssetDoctorPlanner Planner(MoveTemp(Profile));
+	const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Planner, Folders, bDeep);
 
 	// -Baseline=file: issues already in that earlier report are accepted as known, only new ones are listed and counted.
 	// -UpdateBaseline rewrites the file from this run. This is how a project with old content starts gating new content.

@@ -94,20 +94,6 @@ namespace
 		return Planner.IsExcluded(Asset.PackagePath.ToString());
 	}
 
-	/** Drops the findings the profile lists as ignored, then recounts the assets with issues. */
-	void DropIgnoredIssues(FAssetDoctorReport& Report, const FAssetDoctorPlanner& Planner)
-	{
-		if (Planner.GetResolver().GetProfile().IgnoredIssues.empty())
-		{
-			return;
-		}
-		Report.Issues.RemoveAll([&Planner](const FAssetDoctorIssue& Issue)
-		{
-			return Planner.IsIssueIgnored(Issue.RuleId, Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString());
-		});
-		FAssetDoctorScanner::RecountAssetsWithIssues(Report);
-	}
-
 	/** The naming rules and body options of one Naming entry. */
 	struct FNamingSetup
 	{
@@ -216,8 +202,7 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 		{
 			Info.HowToFix = Tr(Rule->HowToFix);
 		}
-		Info.Severity = Rule->Severity == AssetDoctor::ESeverity::Error ? EAssetDoctorSeverity::Error
-			: Rule->Severity == AssetDoctor::ESeverity::Warning ? EAssetDoctorSeverity::Warning : EAssetDoctorSeverity::Info;
+		Info.Severity = ToReportSeverity(AssetDoctor::LevelOf(Rule->Severity));
 		Info.bAutoFix = Rule->bAutoFix;
 		Info.bDeep = Rule->bDeep;
 	}
@@ -225,6 +210,11 @@ TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 }
 
 void FAssetDoctorScanner::GatherAssets(const TArray<FString>& Folders, TArray<FAssetData>& OutAssets)
+{
+	GatherAssets(FAssetDoctorPlanner(), Folders, OutAssets);
+}
+
+void FAssetDoctorScanner::GatherAssets(const FAssetDoctorPlanner& Planner, const TArray<FString>& Folders, TArray<FAssetData>& OutAssets)
 {
 	if (Folders.Num() == 0)
 	{
@@ -241,7 +231,6 @@ void FAssetDoctorScanner::GatherAssets(const TArray<FString>& Folders, TArray<FA
 	TArray<FAssetData> Found;
 	GetRegistry().GetAssets(Filter, Found);
 
-	const FAssetDoctorPlanner Planner;
 	for (FAssetData& Asset : Found)
 	{
 		if (!IsSkipped(Asset, Planner))
@@ -253,8 +242,13 @@ void FAssetDoctorScanner::GatherAssets(const TArray<FString>& Folders, TArray<FA
 
 FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, const TArray<FString>& Folders)
 {
-	const double StartTime = FPlatformTime::Seconds();
 	FAssetDoctorPlanner Planner;
+	return Scan(Planner, Assets, Folders);
+}
+
+FAssetDoctorReport FAssetDoctorScanner::Scan(FAssetDoctorPlanner& Planner, const TArray<FAssetData>& Assets, const TArray<FString>& Folders)
+{
+	const double StartTime = FPlatformTime::Seconds();
 	IAssetRegistry& Registry = GetRegistry();
 
 	// What each entry stands for is worked out once per entry, not once per asset.
@@ -290,7 +284,6 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			continue;
 		}
 		++Report.NumAssets;
-		const int32 IssuesBefore = Report.Issues.Num();
 		const FString Name = Asset.AssetName.ToString();
 		const FString PackagePath = Asset.PackagePath.ToString();
 
@@ -568,16 +561,6 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 				AddAssetIssue(AssetDoctorRules::BrokenReference, FText::FromString(MissingNames));
 			}
 		}
-
-		// Folder issues are not counted against the asset that happened to reveal them.
-		for (int32 Index = IssuesBefore; Index < Report.Issues.Num(); ++Index)
-		{
-			if (!Report.Issues[Index].IsFolderIssue())
-			{
-				++Report.NumAssetsWithIssues;
-				break;
-			}
-		}
 	}
 
 	for (int32 Index : FolderIssueIndices)
@@ -621,7 +604,6 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		Report.NumRedirectors = Redirectors.Num();
 	}
 
-	DropIgnoredIssues(Report, Planner);
 	Planner.Apply(Report);
 
 	Report.Seconds = FPlatformTime::Seconds() - StartTime;
@@ -632,11 +614,6 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 FString FAssetDoctorScanner::MakeIgnoreKey(const FAssetDoctorIssue& Issue)
 {
 	return Issue.RuleId.ToString() + TEXT("|") + (Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString());
-}
-
-void FAssetDoctorScanner::RemoveIgnoredIssues(FAssetDoctorReport& Report)
-{
-	DropIgnoredIssues(Report, FAssetDoctorPlanner());
 }
 
 void FAssetDoctorScanner::RecountAssetsWithIssues(FAssetDoctorReport& Report)
@@ -654,12 +631,18 @@ void FAssetDoctorScanner::RecountAssetsWithIssues(FAssetDoctorReport& Report)
 
 FAssetDoctorReport FAssetDoctorScanner::ScanFolders(const TArray<FString>& Folders, bool bDeep)
 {
+	FAssetDoctorPlanner Planner;
+	return ScanFolders(Planner, Folders, bDeep);
+}
+
+FAssetDoctorReport FAssetDoctorScanner::ScanFolders(FAssetDoctorPlanner& Planner, const TArray<FString>& Folders, bool bDeep)
+{
 	TArray<FAssetData> Assets;
-	GatherAssets(Folders, Assets);
-	FAssetDoctorReport Report = Scan(Assets, Folders);
+	GatherAssets(Planner, Folders, Assets);
+	FAssetDoctorReport Report = Scan(Planner, Assets, Folders);
 	if (bDeep)
 	{
-		DeepScan(Assets, Report);
+		DeepScan(Planner, Assets, Report);
 	}
 	return Report;
 }
