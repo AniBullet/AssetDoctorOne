@@ -155,7 +155,7 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 
 `kind` 是 `unknownField`（不认识的字段、参数、规则、规范）或 `invalidValue`（认识但值不对）；`path` 是问题在文件里的位置；`unreadable` 为 `true` 是文件不存在或不是合法 JSON（`problems` 里写原因）。`valid` 为 `false` 时命令行 `-ValidateProfile` 以非零退出码结束：`1` 文件有问题，`2` 文件不存在或不是合法 JSON；每个问题打一行 `Error` 日志。没有项目自己的检查配置文件时 `-ValidateProfile` 说一声没有、退出码 `0`；Python / MCP 返回 `valid: true`、`file: ""`。
 
-**用另一份配置扫描**：结果和“把那个文件当作项目的检查配置再扫描”一致，JSON 报告的 `profile.file` 写的是那个文件，其余照常（基线、`-FailOn`、`-Json` 都能同时用）。项目自己的文件不会被改动。文件不存在或不是合法 JSON 时什么都不扫：命令行报 `Error` 退出码 `2`，Python / MCP 返回 `{"error": "...", "profile": {校验结果}}`（MCP 里是错误结果）。
+**用另一份配置扫描**：结果和“把那个文件当作项目的检查配置再扫描”一致，JSON 报告的 `profile.file` 写的是那个文件，其余照常（基线、`-FailOn`、`-Json` 都能同时用）。项目自己的文件不会被改动。文件里有读不懂的字段时和项目自己的文件一样：每处打一行 `Warning`，其余照常扫描；想让写错的配置直接失败，先跑一次 `-ValidateProfile` 看退出码。文件不存在或不是合法 JSON 时什么都不扫：命令行报 `Error` 退出码 `2`，Python / MCP 返回 `{"error": "...", "profile": {校验结果}}`（MCP 里是错误结果）。
 
 ## 忽略
 
