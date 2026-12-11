@@ -1,12 +1,12 @@
 // Copyright Bullet.S. MIT License.
 //
-// The rule switches and thresholds of the old project settings (UAssetDoctorOneSettings), as plain values, and the
-// profile that is equal to them. Until the profile file exists the scan runs on this in-memory profile, so projects
-// that never heard of profiles are scanned exactly as before. The migration of an old ini reuses it.
+// The rule switches and thresholds of the old project settings (the removed UAssetDoctorOneSettings fields), as plain values,
+// and the profile that is equal to them. LegacyIni.h fills it from the old Config/DefaultAssetDoctorOne.ini: that is the
+// migration of a project that has the old file and no profile file, and what the command line scans on until it is migrated.
 // Pure C++, no Unreal headers: compiled by the host tests and by the editor module.
 //
 // The old settings meant "check off" in several ways: a threshold of 0, an empty list. Each becomes a rule that is off.
-// A default of this struct equals the default of the setting it mirrors.
+// A default of this struct equals the default the old setting had.
 
 #pragma once
 

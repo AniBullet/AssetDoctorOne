@@ -250,8 +250,9 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakePageBar()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 6.f)
 		[
 			SNew(SButton)
-			.Text(Tr(TEXT("Settings"), TEXT("设置")))
-			.ToolTipText(Tr(TEXT("Open Project Settings > Plugins > Asset Doctor One."), TEXT("打开 项目设置 > 插件 > Asset Doctor One。")))
+			.Text(Tr(TEXT("Preferences"), TEXT("偏好")))
+			.ToolTipText(Tr(TEXT("Open Editor Preferences > Plugins > Asset Doctor One: your own settings. What the project checks is in Config/AssetDoctorOne/Profile.json."),
+				TEXT("打开 编辑器偏好设置 > 插件 > Asset Doctor One：只影响你自己。项目检查什么写在 Config/AssetDoctorOne/Profile.json。")))
 			.OnClicked(this, &SAssetDoctorPanel::OnOpenSettings)
 		];
 }
@@ -968,8 +969,8 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 		constexpr int32 MaxListed = 6;
 		TArray<FText> Lines;
 		Lines.Add(Report.bProfileUnreadable
-			? FText::Format(Tr(TEXT("{0} is not valid JSON, so it was not used (the project settings applied instead):"),
-				TEXT("{0} 不是合法的 JSON，没有生效（改用项目设置）：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)))
+			? FText::Format(Tr(TEXT("{0} is not valid JSON, so it was not used:"),
+				TEXT("{0} 不是合法的 JSON，没有生效：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)))
 			: FText::Format(Tr(TEXT("{0} has {1} problem(s). The rest of it applies:"),
 				TEXT("{0} 里有 {1} 处读不懂。其余部分照常生效：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)), Report.ProfileProblems.Num()));
 		for (int32 Index = 0; Index < Report.ProfileProblems.Num() && Index < MaxListed; ++Index)
@@ -981,6 +982,13 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 			Lines.Add(FText::Format(Tr(TEXT("  ... and {0} more"), TEXT("  ……另有 {0} 处")), Report.ProfileProblems.Num() - MaxListed));
 		}
 		ProfileNotice = FText::Join(FText::FromString(TEXT("\n")), Lines);
+	}
+	if (!Report.LegacyIniFile.IsEmpty())
+	{
+		// The editor turns the old settings file into the profile file when it opens the project; this is what is left when that did not work.
+		const FText Legacy = FText::Format(Tr(TEXT("This scan used the old project settings in {0}: the project has no Config/AssetDoctorOne/Profile.json yet, and it could not be written from them."),
+			TEXT("这次检查用的是 {0} 里的旧项目设置：项目还没有 Config/AssetDoctorOne/Profile.json，也没能由旧设置生成。")), FText::FromString(FPaths::GetCleanFilename(Report.LegacyIniFile)));
+		ProfileNotice = ProfileNotice.IsEmpty() ? Legacy : FText::Join(FText::FromString(TEXT("\n")), TArray<FText>{ ProfileNotice, Legacy });
 	}
 
 	// Things the user should know about this result, most important first. A message from the action that led here (a fix) stays.
@@ -1434,7 +1442,6 @@ void SAssetDoctorPanel::ExportHtml()
 
 void SAssetDoctorPanel::CopyDiagnostics()
 {
-	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("AssetDoctorOne"));
 
 	TMap<FName, int32> PerRule;
@@ -1444,14 +1451,13 @@ void SAssetDoctorPanel::CopyDiagnostics()
 	}
 	FString Text = FString::Printf(
 		TEXT("AssetDoctorOne %s\nEngine %s\nLanguage %s\nScope %s%s\nAssets %d, with issues %d, issues %d, redirectors %d, %.2f s\n")
-		TEXT("Settings: %d naming rules, %d legacy prefixes, %d excluded folders, %d ignored assets, max path %d, max texture %d\n"),
+		TEXT("Profile: %s\n"),
 		Plugin.IsValid() ? *Plugin->GetDescriptor().VersionName : TEXT("?"),
 		*FEngineVersion::Current().ToString(),
 		*FInternationalization::Get().GetCurrentLanguage()->GetName(),
 		*GetScopeLabel(), bDeepScan ? TEXT(" (deep)") : TEXT(""),
 		Report.NumAssets, Report.NumAssetsWithIssues, Report.Issues.Num(), Report.NumRedirectors, Report.Seconds,
-		Settings->NamingRules.Num(), Settings->LegacyPrefixes.Num(), Settings->ExcludedFolders.Num(), Settings->IgnoredAssets.Num(),
-		Settings->MaxPathLength, Settings->MaxTextureSize);
+		!Report.ProfileFile.IsEmpty() ? *Report.ProfileFile : !Report.LegacyIniFile.IsEmpty() ? *Report.LegacyIniFile : TEXT("built-in defaults"));
 	for (const TPair<FName, int32>& Pair : PerRule)
 	{
 		Text += FString::Printf(TEXT("%s: %d\n"), *Pair.Key.ToString(), Pair.Value);

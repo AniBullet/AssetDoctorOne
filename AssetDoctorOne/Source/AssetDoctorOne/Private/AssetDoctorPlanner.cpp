@@ -59,6 +59,7 @@ void FAssetDoctorPlanner::Apply(FAssetDoctorReport& Report)
 	Report.ProfileFile = Loaded.File;
 	Report.ProfileProblems = Loaded.Problems;
 	Report.bProfileUnreadable = Loaded.bUnreadable;
+	Report.LegacyIniFile = Loaded.LegacyIni;
 }
 
 FAssetDoctorPlanner::FChainRef FAssetDoctorPlanner::GetClassChain(const FTopLevelAssetPath& ClassPath)

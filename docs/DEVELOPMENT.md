@@ -39,7 +39,7 @@
 | 每一条发现 | 启动参数 `-LogCmds="LogAssetDoctor Verbose"`，或控制台 `Log LogAssetDoctor Verbose` |
 | 怀疑是界面的问题还是扫描的问题 | 控制台 `AssetDoctor.Scan /Game/Env`（加 `deep` 跑深度检查）：不经过面板，结果直接进日志 |
 | 某个资产为什么报 / 不报 | Python：`unreal.AssetDoctorLibrary.suggest_name("/Game/Env/rock")`；规则匹配看 `Core/NameSolver.h` 的 `MatchRules` |
-| 用户反馈的问题怎么复现 | 让对方在面板 `导出 → 复制诊断信息` 贴过来（引擎 / 插件版本、设置概况、各规则命中数），再要一份 `导出 → JSON 文件` |
+| 用户反馈的问题怎么复现 | 让对方在面板 `导出 → 复制诊断信息` 贴过来（引擎 / 插件版本、生效的检查配置文件、各规则命中数），再要一份 `导出 → JSON 文件` |
 | 判断逻辑的 bug | 先在 `Tests/CoreTests.cpp` 或 `NameSolverCases.inl` 写一条会失败的用例，再改 `Core/` |
 
 ## 查 bug 的顺序

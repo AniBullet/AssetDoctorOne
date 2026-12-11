@@ -2,7 +2,9 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameDiff.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Catalog.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/LegacyIni.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/LegacySettings.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NamingTable.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileEdit.h"
@@ -1576,6 +1578,221 @@ static void ProfileWriteCases()
 	}
 }
 
+// ---- Old project settings ini: what it holds becomes a profile (migration) ----
+
+// A DefaultAssetDoctorOne.ini the way the editor writes it (taken from a real save): every property, arrays as "+Key=" lines,
+// strings unquoted, structs with quoted strings, a null class as "None". An empty array is not written at all.
+static std::string UeWrittenIni(const std::vector<std::string>& Overrides = {}, bool bDefaultNameRows = true)
+{
+	std::string Text = "[/Script/AssetDoctorOne.AssetDoctorOneSettings]\n";
+	if (bDefaultNameRows)
+	{
+		for (const AssetDoctor::FNameRow& Row : AssetDoctor::DefaultNameRows())
+		{
+			Text += "+NamingRules=(AssetClass=\"" + Row.AssetClass + "\",ParentClass=" + (Row.ParentClass.empty() ? std::string("None") : "\"" + Row.ParentClass + "\"")
+				+ ",Prefix=\"" + Row.Prefix + "\",Suffix=\"" + Row.Suffix + "\")\n";
+		}
+	}
+	const std::vector<std::string> Lines = {
+		"+LegacyPrefixes=S_", "+LegacyPrefixes=SKM_", "+LegacyPrefixes=BPI_", "+LegacyPrefixes=TBP_", "+LegacyPrefixes=NS_", "+LegacyPrefixes=NE_",
+		"+LegacyPrefixes=SW_", "+LegacyPrefixes=TEX_", "+LegacyPrefixes=MAT_",
+		"bEnforcePascalCase=True", "bCleanSeparators=True", "bCheckAssetNameCharacters=True", "bFixRedirectorsAfterRename=True",
+		"bCheckFolderCharacters=True", "bCheckFolderPascalCase=True", "+DisallowedFolderNames=Assets", "+DisallowedFolderNames=Asset",
+		"MaxPathLength=140", "bNoTopLevelAssets=True", "MapsFolderName=Maps", "bCheckTexturePowerOfTwo=True", "MaxTextureSize=8192",
+		"+NormalMapSuffixes=_N", "+NormalMapSuffixes=_Normal",
+		"+LinearTextureSuffixes=_ORM", "+LinearTextureSuffixes=_ARM", "+LinearTextureSuffixes=_MRA", "+LinearTextureSuffixes=_RMA", "+LinearTextureSuffixes=_R",
+		"+LinearTextureSuffixes=_AO", "+LinearTextureSuffixes=_Mask", "+LinearTextureSuffixes=_Roughness", "+LinearTextureSuffixes=_Metallic", "+LinearTextureSuffixes=_Height",
+		"MaxTrianglesWithoutLODs=50000", "bCheckEmptyFolders=True", "bCheckUnreferenced=False", "bCheckBrokenReferences=True",
+		"bCheckBlueprintCompile=True", "bCheckBlueprintLooseNodes=True", "MaxFunctionNodes=50", "bCheckFunctionDescriptions=True", "bCheckVariableTooltips=True",
+		"bCheckLightmapUVs=True", "+AllowedSampleRates=22050", "+AllowedSampleRates=44100", "+AllowedSampleRates=48000", "bNotifyOnNewAssets=True",
+		"+ExcludedFolders=(Path=\"/Game/Developers\")", "+ExcludedFolders=(Path=\"/Game/L10N\")",
+	};
+	// An override replaces every line of the same key (its "+" lines too), so a test names only what differs.
+	auto KeyOf = [](const std::string& Line)
+	{
+		const std::size_t Start = (Line[0] == '+' || Line[0] == '-' || Line[0] == '.' || Line[0] == '!') ? 1 : 0;
+		return Line.substr(Start, Line.find('=') - Start);
+	};
+	std::set<std::string> Replaced;
+	for (const std::string& Override : Overrides)
+	{
+		Replaced.insert(KeyOf(Override));
+	}
+	for (const std::string& Line : Lines)
+	{
+		if (Replaced.count(KeyOf(Line)) == 0)
+		{
+			Text += Line + "\n";
+		}
+	}
+	for (const std::string& Override : Overrides)
+	{
+		Text += Override + "\n";
+	}
+	return Text;
+}
+
+static std::string Resolver_Maps(const AssetDoctor::FProfile& Profile)
+{
+	return AssetDoctor::FResolver(Profile).Resolve("Location", "/Game/A", {}).Text("mapsFolder");
+}
+
+static void LegacyIniCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+
+	// The built-in naming table, as a table.
+	{
+		const std::vector<FNameRow>& Rows = DefaultNameRows();
+		Expect(Rows.size() > 80, "name table: the built-in table is there (" + std::to_string(Rows.size()) + " rows)");
+		std::set<std::string> Seen;
+		bool bAllHaveAffix = true;
+		bool bDuplicate = false;
+		for (const FNameRow& Row : Rows)
+		{
+			bAllHaveAffix = bAllHaveAffix && (!Row.Prefix.empty() || !Row.Suffix.empty()) && Row.AssetClass.rfind("/Script/", 0) == 0;
+			bDuplicate = !Seen.insert(Row.AssetClass + "|" + Row.ParentClass + "|" + Row.Prefix + "|" + Row.Suffix).second || bDuplicate;
+		}
+		Expect(bAllHaveAffix, "name table: every row names a class and has a prefix or a suffix");
+		Expect(!bDuplicate, "name table: no row twice");
+	}
+
+	// An untouched file: nothing to migrate, personal preferences at their defaults.
+	{
+		const FMigration Migration = MigrateLegacyIni(UeWrittenIni());
+		Expect(Migration.bFound, "ini: the section is found");
+		Expect(!Migration.bDiffers, "ini: values equal to the defaults make no profile worth writing");
+		Expect(Migration.bNotifyOnNewAssets && Migration.bFixRedirectorsAfterRename, "ini: personal preferences stay on");
+		const FResolver Resolver(Migration.Profile);
+		Expect(!Resolver.Resolve("Naming", "/Game/A", {}).IsCustom("scheme"), "ini: the written default table is not a custom table");
+	}
+
+	// A file with changes, written the way the editor does.
+	{
+		const FMigration Migration = MigrateLegacyIni(UeWrittenIni({
+			"MaxPathLength=99", "MapsFolderName=Levels", "+AllowedTextureSuffixes=_D", "+AllowedTextureSuffixes=_N", "+AllowedSampleRates=44100",
+			"bCheckUnreferenced=True", "bFixRedirectorsAfterRename=False", "bNotifyOnNewAssets=False", "MaxTextureSize=0", "bCheckFolderPascalCase=False",
+			"+ExcludedFolders=(Path=\"/Game/Foo\")", "+ExcludedFolders=(Path=\"/Game/L10N\")", "+IgnoredIssues=Naming.Affix|/Game/A", "+IgnoredAssets=/Game/B",
+			"+DisallowedFolderNames=Stuff", "+DisallowedFolderNames=Assets" }));
+		Expect(Migration.bFound && Migration.bDiffers, "ini: changes are found");
+		Expect(!Migration.bFixRedirectorsAfterRename && !Migration.bNotifyOnNewAssets, "ini: the two personal preferences are read, they are not part of the profile");
+		const FResolver Resolver(Migration.Profile);
+		const FStandardPlan Location = Resolver.Resolve("Location", "/Game/A", {});
+		Expect(Location.Number("maxPathLength") == 99 && Location.IsCustom("maxPathLength"), "ini: path length 99 is a custom value");
+		Expect(Location.Text("mapsFolder") == "Levels", "ini: maps folder name");
+		const FStandardPlan Texture = Resolver.Resolve("Texture", "/Game/A", {});
+		ExpectLevel(Texture, "Texture.TooBig", L::Off, "ini: texture size 0 is off");
+		ExpectLevel(Texture, "Texture.Suffix", L::Warning, "ini: a suffix list switches the default-off rule on at its own level");
+		Expect(Texture.List("suffixes") == std::vector<std::string>({ "_D", "_N" }), "ini: texture suffixes");
+		ExpectLevel(Resolver.Resolve("Usage", "/Game/A", {}), "Usage.Unreferenced", L::Info, "ini: unreferenced check on");
+		ExpectLevel(Resolver.Resolve("Folder", "/Game/A", {}), "Folder.Casing", L::Off, "ini: folder casing off");
+		Expect(Resolver.Resolve("Folder", "/Game/A", {}).List("disallowedNames") == std::vector<std::string>({ "Stuff", "Assets" }), "ini: disallowed folder names keep their order");
+		Expect(Resolver.Resolve("Sound", "/Game/A", {}).List("sampleRates") == std::vector<std::string>({ "44100" }), "ini: sample rates");
+		Expect(Resolver.IsExcluded("/Game/Foo/X") && Resolver.IsExcluded("/Game/L10N/zh") && !Resolver.IsExcluded("/Game/Developers/X"), "ini: excluded folders are the ones in the file");
+		Expect(Resolver.IsIssueIgnored("Naming.Affix", "/Game/A") && Resolver.IsAssetIgnored("/Game/B"), "ini: ignored issues and assets");
+	}
+
+	// The profile the ini stands for is the one the old values stand for: same thing as filling the old struct by hand.
+	{
+		FLegacySettings S;
+		S.MaxPathLength = 99;
+		S.MapsFolderName = "Levels";
+		S.AllowedTextureSuffixes = { "_D", "_N" };
+		S.bCheckUnreferenced = true;
+		S.MaxTextureSize = 0;
+		S.bCheckFolderPascalCase = false;
+		S.ExcludedFolders = { "/Game/Foo" };
+		const FMigration Migration = MigrateLegacyIni(UeWrittenIni({ "MaxPathLength=99", "MapsFolderName=Levels", "+AllowedTextureSuffixes=_D", "+AllowedTextureSuffixes=_N",
+			"bCheckUnreferenced=True", "MaxTextureSize=0", "bCheckFolderPascalCase=False", "+ExcludedFolders=(Path=\"/Game/Foo\")" }));
+		Expect(ToProfileText(WriteProfile(Migration.Profile)) == ToProfileText(WriteProfile(ProfileFromLegacySettings(S))), "ini: the same profile as the old struct would give");
+	}
+
+	// Not there, or not ours.
+	{
+		Expect(!MigrateLegacyIni("").bFound, "ini: an empty file has no section");
+		Expect(!MigrateLegacyIni("[/Script/Engine.Engine]\nMaxPathLength=5\n").bFound, "ini: another section is not ours");
+		const FMigration Other = MigrateLegacyIni("[/Script/Other.Thing]\nMaxPathLength=5\n[/Script/AssetDoctorOne.AssetDoctorOneSettings]\nMapsFolderName=Levels\n");
+		Expect(Other.bFound && Other.bDiffers, "ini: the section is found after another one");
+		Expect(Resolver_Maps(Other.Profile) == "Levels", "ini: and only its own lines count, got " + Resolver_Maps(Other.Profile));
+		const FMigration OnlySection = MigrateLegacyIni("[/Script/AssetDoctorOne.AssetDoctorOneSettings]\n");
+		Expect(OnlySection.bFound && !OnlySection.bDiffers, "ini: a section with nothing in it changes nothing");
+	}
+
+	// A key that is missing keeps the default, whatever it is (the editor does not write empty arrays, and reads them back as the default).
+	{
+		const FMigration Migration = MigrateLegacyIni("[/Script/AssetDoctorOne.AssetDoctorOneSettings]\nMaxPathLength=99\n");
+		const FResolver Resolver(Migration.Profile);
+		Expect(Resolver.Resolve("Texture", "/Game/A", {}).List("normalSuffixes") == std::vector<std::string>({ "_N", "_Normal" }), "ini: a missing list is the default");
+		Expect(Resolver.IsExcluded("/Game/Developers/X"), "ini: missing excluded folders are the default ones");
+		Expect(Resolver.Resolve("Texture", "/Game/A", {}).Number("maxSize") == 8192, "ini: a missing number is the default");
+	}
+
+	// Array operators, comments, line ends, a byte order mark.
+	{
+		const std::string Text = "\xEF\xBB\xBF; a comment\r\n[/Script/AssetDoctorOne.AssetDoctorOneSettings]\r\n"
+			"!DisallowedFolderNames=ClearArray\r\n+DisallowedFolderNames=Misc\r\n+DisallowedFolderNames=Misc\r\n.DisallowedFolderNames=Stuff\r\n.DisallowedFolderNames=Stuff\r\n-DisallowedFolderNames=Misc\r\n"
+			"MaxPathLength=100\r\nMaxPathLength=180\r\n\r\n";
+		const FResolver Resolver(MigrateLegacyIni(Text).Profile);
+		const FStandardPlan Folder = Resolver.Resolve("Folder", "/Game/A", {});
+		Expect(Folder.List("disallowedNames") == std::vector<std::string>({ "Stuff", "Stuff" }), "ini: clear, add unique, add, remove");
+		Expect(Resolver.Resolve("Location", "/Game/A", {}).Number("maxPathLength") == 180, "ini: the last value of a scalar wins");
+	}
+
+	// Values that are not what they should be read as not written.
+	{
+		const FMigration Migration = MigrateLegacyIni("[/Script/AssetDoctorOne.AssetDoctorOneSettings]\nMaxPathLength=long\nbCheckFolderCharacters=maybe\n+AllowedSampleRates=high\n+AllowedSampleRates=44100\nbCheckEmptyFolders=false\n");
+		const FResolver Resolver(Migration.Profile);
+		Expect(Resolver.Resolve("Location", "/Game/A", {}).Number("maxPathLength") == 140, "ini: a number that is not one is the default");
+		ExpectLevel(Resolver.Resolve("Folder", "/Game/A", {}), "Folder.Characters", L::Error, "ini: a switch that is neither true nor false is the default");
+		ExpectLevel(Resolver.Resolve("Folder", "/Game/A", {}), "Folder.Empty", L::Off, "ini: lower-case false is false");
+		Expect(Resolver.Resolve("Sound", "/Game/A", {}).List("sampleRates") == std::vector<std::string>({ "44100" }), "ini: a sample rate that is not a number is left out");
+	}
+
+	// A table of the project's own.
+	{
+		const FMigration Migration = MigrateLegacyIni(UeWrittenIni({
+			"+NamingRules=(AssetClass=\"/Script/Engine.StaticMesh\",ParentClass=None,Prefix=\"Mesh_\",Suffix=\"\")",
+			"+NamingRules=(AssetClass=/Script/Engine.Blueprint,ParentClass=\"/Script/Engine.Actor\",Prefix=\"BP_\",Suffix=\"_Act\")",
+			"+NamingRules=(AssetClass=\"/Script/Engine.SoundCue\",Prefix=\"A_\",Suffix=\"_Cue\")",
+			"+NamingRules=(AssetClass=None,Prefix=\"X_\")" }, false));
+		Expect(Migration.bDiffers, "ini: an own table is a difference");
+		const FResolver Resolver(Migration.Profile); // the plan points into the resolver, so it must outlive the plan
+		const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/A", {});
+		Expect(Naming.IsCustom("scheme"), "ini: an own table makes the scheme custom");
+		const std::vector<FNameRow>& Rows = Naming.NameTable();
+		Expect(Rows.size() == 3, "ini: a row without a class is left out, got " + std::to_string(Rows.size()));
+		if (Rows.size() == 3)
+		{
+			Expect(Rows[0].AssetClass == "/Script/Engine.StaticMesh" && Rows[0].ParentClass.empty() && Rows[0].Prefix == "Mesh_" && Rows[0].Suffix.empty(), "ini: row 1");
+			Expect(Rows[1].AssetClass == "/Script/Engine.Blueprint" && Rows[1].ParentClass == "/Script/Engine.Actor" && Rows[1].Prefix == "BP_" && Rows[1].Suffix == "_Act", "ini: row 2 (unquoted class), got " + Rows[1].AssetClass + "|" + Rows[1].ParentClass + "|" + Rows[1].Prefix + "|" + Rows[1].Suffix);
+			Expect(Rows[2].AssetClass == "/Script/Engine.SoundCue" && Rows[2].ParentClass.empty() && Rows[2].Suffix == "_Cue", "ini: row 3 (a field that is not written is empty)");
+		}
+	}
+
+	// The default table, with the UserDefinedStruct class under the other engine path, is still the default table.
+	{
+		std::string Text = UeWrittenIni();
+		const std::string Engine = "/Script/Engine.UserDefinedStruct";
+		const std::string Core = "/Script/CoreUObject.UserDefinedStruct";
+		for (std::size_t At = Text.find(Core); At != std::string::npos; At = Text.find(Core, At + Engine.size()))
+		{
+			Text.replace(At, Core.size(), Engine);
+		}
+		Expect(Text.find(Core) == std::string::npos && Text.find(Engine) != std::string::npos, "ini: test file uses the engine path");
+		Expect(!MigrateLegacyIni(Text).bDiffers, "ini: UserDefinedStruct under Engine or CoreUObject is the same row");
+	}
+
+	// A prefix with a quote or a comma in it.
+	{
+		const FMigration Migration = MigrateLegacyIni(UeWrittenIni({ "+NamingRules=(AssetClass=\"/Script/Engine.StaticMesh\",ParentClass=None,Prefix=\"SM,\\\"_\",Suffix=\"\")" }, false));
+		const FResolver Resolver(Migration.Profile);
+		const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/A", {});
+		const std::vector<FNameRow>& Rows = Naming.NameTable();
+		Expect(Rows.size() == 1 && Rows[0].Prefix == "SM,\"_", "ini: a quoted value may hold a comma and an escaped quote");
+	}
+}
+
 // ---- Editing a profile from the rules page ----
 
 /** The entry as the rules page sees it after it was saved and read back. */
@@ -1895,6 +2112,7 @@ int main()
 	StandardsCases();
 	ProfileCases();
 	LegacySettingsCases();
+	LegacyIniCases();
 	ProfileReadCases();
 	JsonTextCases();
 	CatalogCases();
@@ -1903,7 +2121,6 @@ int main()
 	ProfileCheckCases();
 	ProfileWriteCases();
 	ProfileEditCases();
-
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }

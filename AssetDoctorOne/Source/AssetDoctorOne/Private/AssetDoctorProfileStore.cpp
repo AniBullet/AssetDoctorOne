@@ -4,6 +4,8 @@
 
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorText.h"
+#include "Core/LegacyIni.h"
+#include "Core/NamingTable.h"
 #include "Core/ProfileWriter.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -20,108 +22,6 @@ namespace
 {
 	using AssetDoctor::FromUtf8;
 	using AssetDoctor::ToUtf8;
-
-	std::vector<std::string> ToUtf8List(const TArray<FString>& In)
-	{
-		std::vector<std::string> Out;
-		for (const FString& Item : In)
-		{
-			Out.push_back(ToUtf8(Item));
-		}
-		return Out;
-	}
-
-	/** Rules without an asset class cannot match anything and are left out. */
-	std::vector<AssetDoctor::FNameRow> ToRows(const TArray<FAssetDoctorNamingRule>& Rules)
-	{
-		std::vector<AssetDoctor::FNameRow> Rows;
-		for (const FAssetDoctorNamingRule& Rule : Rules)
-		{
-			if (!Rule.AssetClass.IsNull())
-			{
-				Rows.push_back({ ToUtf8(Rule.AssetClass.ToString()), ToUtf8(Rule.ParentClass.ToString()), ToUtf8(Rule.Prefix), ToUtf8(Rule.Suffix) });
-			}
-		}
-		return Rows;
-	}
-
-	const std::vector<AssetDoctor::FNameRow>& BuiltInRows()
-	{
-		static const std::vector<AssetDoctor::FNameRow> Rows = ToRows(UAssetDoctorOneSettings::MakeDefaultRules());
-		return Rows;
-	}
-
-	bool SameRows(const std::vector<AssetDoctor::FNameRow>& A, const std::vector<AssetDoctor::FNameRow>& B)
-	{
-		if (A.size() != B.size())
-		{
-			return false;
-		}
-		for (std::size_t Index = 0; Index < A.size(); ++Index)
-		{
-			if (A[Index].AssetClass != B[Index].AssetClass || A[Index].ParentClass != B[Index].ParentClass
-				|| A[Index].Prefix != B[Index].Prefix || A[Index].Suffix != B[Index].Suffix)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-}
-
-AssetDoctor::FLegacySettings FAssetDoctorProfileStore::ReadSettings(const UAssetDoctorOneSettings& Settings)
-{
-	AssetDoctor::FLegacySettings Out;
-
-	std::vector<AssetDoctor::FNameRow> Table = ToRows(Settings.NamingRules);
-	Out.bCustomNamingTable = !SameRows(Table, BuiltInRows());
-	if (Out.bCustomNamingTable)
-	{
-		Out.NamingTable = MoveTemp(Table);
-	}
-	Out.LegacyPrefixes = ToUtf8List(Settings.LegacyPrefixes);
-	Out.bEnforcePascalCase = Settings.bEnforcePascalCase;
-	Out.bCleanSeparators = Settings.bCleanSeparators;
-	Out.bCheckAssetNameCharacters = Settings.bCheckAssetNameCharacters;
-
-	Out.bCheckFolderCharacters = Settings.bCheckFolderCharacters;
-	Out.bCheckFolderPascalCase = Settings.bCheckFolderPascalCase;
-	Out.DisallowedFolderNames = ToUtf8List(Settings.DisallowedFolderNames);
-	Out.MaxPathLength = Settings.MaxPathLength;
-	Out.bNoTopLevelAssets = Settings.bNoTopLevelAssets;
-	Out.MapsFolderName = ToUtf8(Settings.MapsFolderName);
-	Out.bCheckEmptyFolders = Settings.bCheckEmptyFolders;
-
-	Out.bCheckTexturePowerOfTwo = Settings.bCheckTexturePowerOfTwo;
-	Out.MaxTextureSize = Settings.MaxTextureSize;
-	Out.AllowedTextureSuffixes = ToUtf8List(Settings.AllowedTextureSuffixes);
-	Out.NormalMapSuffixes = ToUtf8List(Settings.NormalMapSuffixes);
-	Out.LinearTextureSuffixes = ToUtf8List(Settings.LinearTextureSuffixes);
-
-	Out.MaxTrianglesWithoutLODs = Settings.MaxTrianglesWithoutLODs;
-	Out.bCheckUnreferenced = Settings.bCheckUnreferenced;
-	Out.bCheckBrokenReferences = Settings.bCheckBrokenReferences;
-
-	Out.bCheckBlueprintCompile = Settings.bCheckBlueprintCompile;
-	Out.bCheckBlueprintLooseNodes = Settings.bCheckBlueprintLooseNodes;
-	Out.MaxFunctionNodes = Settings.MaxFunctionNodes;
-	Out.bCheckFunctionDescriptions = Settings.bCheckFunctionDescriptions;
-	Out.bCheckVariableTooltips = Settings.bCheckVariableTooltips;
-	Out.bCheckLightmapUVs = Settings.bCheckLightmapUVs;
-	Out.AllowedSampleRates.clear();
-	for (const int32 Rate : Settings.AllowedSampleRates)
-	{
-		Out.AllowedSampleRates.push_back(Rate);
-	}
-
-	Out.ExcludedFolders.clear();
-	for (const FDirectoryPath& Folder : Settings.ExcludedFolders)
-	{
-		Out.ExcludedFolders.push_back(ToUtf8(Folder.Path));
-	}
-	Out.IgnoredAssets = ToUtf8List(Settings.IgnoredAssets);
-	Out.IgnoredIssues = ToUtf8List(Settings.IgnoredIssues);
-	return Out;
 }
 
 FString FAssetDoctorProfileStore::GetProfilePath()
@@ -312,11 +212,29 @@ namespace
 	}
 }
 
+namespace
+{
+	/** The old project settings file, read as the migration reads it. False: there is no such file, or it has no settings in it. */
+	bool ReadLegacyIni(AssetDoctor::FMigration& Out)
+	{
+		FString Text;
+		if (!IFileManager::Get().FileExists(*FAssetDoctorProfileStore::GetLegacyIniPath()) || !FFileHelper::LoadFileToString(Text, *FAssetDoctorProfileStore::GetLegacyIniPath()))
+		{
+			return false;
+		}
+		Out = AssetDoctor::MigrateLegacyIni(ToUtf8(Text));
+		return Out.bFound;
+	}
+}
+
+FString FAssetDoctorProfileStore::GetLegacyIniPath()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir() / TEXT("DefaultAssetDoctorOne.ini"));
+}
+
 FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadWithInfo()
 {
 	FLoaded Loaded;
-	const UAssetDoctorOneSettings& Settings = *GetDefault<UAssetDoctorOneSettings>();
-	AssetDoctor::FLegacySettings Legacy = ReadSettings(Settings);
 
 	// A file asked for by name is read even when it is missing, so the problem is reported instead of quietly using the project's.
 	const FString File = GetActiveFile();
@@ -329,7 +247,15 @@ FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadWithInfo()
 			return Loaded;
 		}
 	}
-	Loaded.Profile = AssetDoctor::ProfileFromLegacySettings(Legacy);
+
+	// No profile file to go by: the old settings file of a project that was never migrated, or the built-in default.
+	Loaded.Profile = AssetDoctor::DefaultProfile();
+	AssetDoctor::FMigration Old;
+	if (ReadLegacyIni(Old) && Old.bDiffers)
+	{
+		Loaded.Profile = MoveTemp(Old.Profile);
+		Loaded.LegacyIni = GetLegacyIniPath();
+	}
 	AddSessionChanges(Loaded.Profile);
 	return Loaded;
 }
@@ -391,16 +317,15 @@ namespace
 	}
 
 	/**
-	 * Writes the tree as the profile file: a file under source control is checked out first, a new one is marked for add once it
-	 * exists. Result.File says where. True: it is in the file and Result tells the user what to know. False: Why says what stopped it.
+	 * Writes the profile tree to the file. A file under source control is checked out first, a new file is marked for add once it exists.
+	 * False: the file could not be written. SourceControlError says why the check-out or add failed, when it did; the file is written anyway.
 	 */
-	bool SaveTree(const FJsonNode& Root, bool bExisted, FAssetDoctorProfileStore::FWriteResult& Result, FText& Why)
+	bool SaveProfileFile(const FString& File, const FJsonNode& Root, bool bExisted, FString& SourceControlError)
 	{
 		const bool bSourceControl = USourceControlHelpers::IsEnabled();
-		FString SourceControlError;
 		auto CheckOutOrAdd = [&]
 		{
-			if (bSourceControl && !USourceControlHelpers::CheckOutOrAddFile(Result.File, true))
+			if (bSourceControl && !USourceControlHelpers::CheckOutOrAddFile(File, true))
 			{
 				SourceControlError = USourceControlHelpers::LastErrorMsg().ToString();
 				if (SourceControlError.IsEmpty())
@@ -413,19 +338,16 @@ namespace
 		{
 			CheckOutOrAdd(); // a file under source control is read-only until it is checked out
 		}
-		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Result.File), true);
-		if (FFileHelper::SaveStringToFile(FromUtf8(AssetDoctor::ToProfileText(Root)), *Result.File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+		if (!FFileHelper::SaveStringToFile(FromUtf8(AssetDoctor::ToProfileText(Root)), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			if (!bExisted)
-			{
-				CheckOutOrAdd(); // a new file can only be added once it exists
-			}
-			Result.bSaved = true;
-			Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
-			return true;
+			return false;
 		}
-		Why = WhyNotWritten(Result.File, bExisted);
-		return false;
+		if (!bExisted)
+		{
+			CheckOutOrAdd(); // a new file can only be added once it exists
+		}
+		return true;
 	}
 
 	FAssetDoctorProfileStore::FWriteResult AddToProfile(EProfileList List, const FString& Item)
@@ -467,9 +389,16 @@ namespace
 				FText::FromString(ProfileDisplayName));
 		}
 
-		if (bEditable && SaveTree(Root, bExisted, Result, Why))
+		if (bEditable)
 		{
-			return Result;
+			FString SourceControlError;
+			if (SaveProfileFile(Result.File, Root, bExisted, SourceControlError))
+			{
+				Result.bSaved = true;
+				Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
+				return Result;
+			}
+			Why = WhyNotWritten(Result.File, bExisted);
 		}
 
 		// Not in the file: the change holds for this session.
@@ -522,6 +451,69 @@ FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::RestoreDefault(
 	return Result;
 }
 
+FAssetDoctorProfileStore::FMigrationResult FAssetDoctorProfileStore::MigrateLegacySettings()
+{
+	FMigrationResult Result;
+	Result.ProfileFile = GetProfilePath();
+	AssetDoctor::FMigration Old;
+	if (IFileManager::Get().FileExists(*Result.ProfileFile) || !ReadLegacyIni(Old) || !Old.bDiffers)
+	{
+		return Result;
+	}
+	Result.LegacyFile = GetLegacyIniPath();
+
+	const FText ProfileName = FText::FromString(ProfileDisplayName);
+	FString SourceControlError;
+	if (!SaveProfileFile(Result.ProfileFile, AssetDoctor::WriteProfile(Old.Profile), false, SourceControlError))
+	{
+		Result.bFailed = true;
+		Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("The old project settings could not be turned into {0}: the file could not be written. They still apply for now."),
+			TEXT("旧的项目设置没能转成 {0}：文件写不进去。暂时仍按旧设置检查。")), ProfileName);
+		return Result;
+	}
+	Result.bMigrated = true;
+
+	// What was personal in the project's file is this user's own preference from now on. Only the user who migrates gets the values.
+	UAssetDoctorOneSettings* Preferences = GetMutableDefault<UAssetDoctorOneSettings>();
+	if (Preferences->bNotifyOnNewAssets != Old.bNotifyOnNewAssets || Preferences->bFixRedirectorsAfterRename != Old.bFixRedirectorsAfterRename)
+	{
+		Preferences->bNotifyOnNewAssets = Old.bNotifyOnNewAssets;
+		Preferences->bFixRedirectorsAfterRename = Old.bFixRedirectorsAfterRename;
+		Preferences->SaveConfig();
+	}
+
+	Result.Notice = FText::Format(AssetDoctor::Tr(
+		TEXT("The old project settings were turned into {0}, which the checks use from now on. Commit it to share it with the team. The old file is no longer read: delete it when you are done with it."),
+		TEXT("旧的项目设置已转成 {0}，之后检查按它来。提交进版本控制，全队才共享。旧文件不会再被读取，用完可以删除。")), ProfileName);
+	if (!SourceControlError.IsEmpty())
+	{
+		Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("{0} Source control could not check out or add it ({1}): do that yourself before you submit."),
+			TEXT("{0} 版本控制没能签出或标记添加（{1}），提交前请自己处理。")), Result.Notice, FText::FromString(SourceControlError));
+	}
+	return Result;
+}
+
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::DeleteLegacySettings()
+{
+	FWriteResult Result;
+	Result.File = GetLegacyIniPath();
+	Result.bSaved = true;
+	if (!IFileManager::Get().FileExists(*Result.File))
+	{
+		return Result;
+	}
+	if (USourceControlHelpers::IsEnabled())
+	{
+		USourceControlHelpers::MarkFileForDelete(Result.File, true);
+	}
+	if (IFileManager::Get().FileExists(*Result.File) && !IFileManager::Get().Delete(*Result.File, false, true, true))
+	{
+		Result.bSaved = false;
+		Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("{0} could not be deleted."), TEXT("删不掉 {0}。")), FText::FromString(FPaths::GetCleanFilename(Result.File)));
+	}
+	return Result;
+}
+
 FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::SaveProfile(const AssetDoctor::FProfile& Profile)
 {
 	FWriteResult Result;
@@ -558,11 +550,18 @@ FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::SaveProfile(con
 		Root = AssetDoctor::WriteProfile(Profile);
 	}
 
-	if (bEditable && SaveTree(Root, bExisted, Result, Why))
+	if (bEditable)
 	{
-		// What "Ignore" held back for this session is part of the profile that was just written.
-		SessionChanges() = AssetDoctor::FProfile();
-		return Result;
+		FString SourceControlError;
+		if (SaveProfileFile(Result.File, Root, bExisted, SourceControlError))
+		{
+			// What "Ignore" held back for this session is part of the profile that was just written.
+			SessionChanges() = AssetDoctor::FProfile();
+			Result.bSaved = true;
+			Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
+			return Result;
+		}
+		Why = WhyNotWritten(Result.File, bExisted);
 	}
 	Result.bCreated = false;
 	Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("Not saved: {0}"), TEXT("没有保存：{0}")), Why);
@@ -571,7 +570,7 @@ FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::SaveProfile(con
 
 const std::vector<AssetDoctor::FNameRow>& FAssetDoctorProfileStore::BuiltInNameRows()
 {
-	return BuiltInRows();
+	return AssetDoctor::DefaultNameRows();
 }
 
 AssetDoctor::FProfile FAssetDoctorProfileStore::Load()
@@ -582,7 +581,7 @@ AssetDoctor::FProfile FAssetDoctorProfileStore::Load()
 std::vector<AssetDoctor::TRule<TCHAR>> FAssetDoctorProfileStore::GetNameRules(const AssetDoctor::FStandardPlan& Naming)
 {
 	// "Epic official" is not built yet: it falls back to the built-in Epic + Allar table, like the scheme it is a variant of.
-	const std::vector<AssetDoctor::FNameRow>& Rows = Naming.IsCustom("scheme") ? Naming.NameTable() : BuiltInRows();
+	const std::vector<AssetDoctor::FNameRow>& Rows = Naming.IsCustom("scheme") ? Naming.NameTable() : AssetDoctor::DefaultNameRows();
 
 	std::vector<AssetDoctor::TRule<TCHAR>> Rules;
 	for (const AssetDoctor::FNameRow& Row : Rows)

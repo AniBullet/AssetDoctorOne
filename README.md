@@ -35,7 +35,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 | 命令行 / 脚本 | `-run=AssetDoctor` 给 CI 用，Python / 蓝图接口，JSON 报告，方便 AI Agent 调用 |
 | 收尾工具 | 一键清理重定向器、导出 HTML 报告、忽略列表 |
 | 快 | 默认只读资产注册表，不加载资产 |
-| 规则可改 | 默认规则以 Epic 官方推荐为主、Allar 风格指南补充，在项目设置里增删改，随项目入库 |
+| 规则可改 | 默认规则以 Epic 官方推荐为主、Allar 风格指南补充，写在项目 `Config/AssetDoctorOne/Profile.json` 里，随项目入库 |
 | 中英双语 | 界面跟随编辑器语言 |
 
 ## 使用
@@ -46,7 +46,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 4. 点 `修复`。改名留下的重定向器会自动清理，然后自动重扫。改错了点结果条上的 `撤销改名`
 5. 剩下“需手动”的问题，分组头下面写着怎么修，行上点 `打开` / `定位` 直接过去。改完按 `F5` 重扫
 
-**规则设置**：面板右上角 `规则`，或 `编辑 > 项目设置 > 插件 > Asset Doctor One`
+**检查什么**：写在项目 `Config/AssetDoctorOne/Profile.json`（没改过就没有这个文件，用内置默认）；老版本的项目设置会在第一次打开时自动转成它。**个人偏好**（新资产命名提示、改名后清重定向器）：面板右上角 `偏好`，或 `编辑 > 编辑器偏好设置 > 插件 > Asset Doctor One`，只影响你自己
 
 批量改名前建议先提交版本控制。接了 Perforce / Git 等版本控制时，改名、改设置、写忽略列表都会先签出；签出不了的不会悄悄失败，结果条上会说明。`撤销改名` 只改回名字，同一次修复里删掉的空文件夹不会恢复。
 
@@ -90,7 +90,7 @@ A health check for your project's assets: right-click a folder, see what breaks 
 - **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. See [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).
 - **After the fix**: redirectors left by renames are fixed up automatically, HTML report export, ignore list. `F5` rescans, `Ctrl+F` searches.
 - **Fast**: reads the Asset Registry only, nothing gets loaded.
-- **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. Edit them in `Project Settings > Plugins > Asset Doctor One`; they are saved with the project config.
+- **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. They live in `Config/AssetDoctorOne/Profile.json` in the project (no file until something is changed), and settings from older versions are converted into it the first time the project opens. Personal preferences are in `Editor Preferences > Plugins > Asset Doctor One`.
 - **Language**: the UI follows the editor language (English / Chinese).
 
 **Usage**: Content Browser → right-click folders or assets → `Check with Asset Doctor`, or `Tools > Asset Doctor` → `Scan`. Review the new names (the changed characters are highlighted), then `Fix`. Issues without an automatic fix say how to fix them and open the asset from their row.
