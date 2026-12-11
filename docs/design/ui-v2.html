@@ -123,12 +123,13 @@
   table.prof tr.editor > td { background:#1b1b1b; padding:10px 14px 14px 28px; cursor:default; }
   .ed { display:grid; gap:10px; }
   .ed .line { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .ed .line > label:first-child, .ed h4 { color:var(--dim); font-size:12px; min-width:84px; font-weight:600; margin:0; }
+  .ed .line > label:first-child, .ed h4 { color:var(--dim); font-size:12px; min-width:140px; font-weight:600; margin:0; }
   .ed .prow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .ed .prow > label { min-width:84px; color:var(--dim); font-size:12px; }
+  .ed .prow > label { min-width:140px; color:var(--dim); font-size:12px; }
   .ed .rrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:3px 0; border-top:1px solid #262626; }
   .ed .rrow code { font:12px Consolas,Menlo,monospace; color:var(--dim); min-width:190px; }
   .ed .rrow .rt { flex:1 1 160px; }
+  .ed .rrow select[data-sev] { width:150px; } /* one width whatever it says, so the column lines up */
   .ed .dim, .dim { color:var(--dim); }
   .ed table { border-collapse:collapse; font-size:12px; }
   table.prof .ed table td { padding:1px 8px 1px 0; border-top:0; vertical-align:middle; }

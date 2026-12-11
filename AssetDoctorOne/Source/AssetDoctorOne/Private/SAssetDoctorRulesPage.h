@@ -73,10 +73,10 @@ private:
 		bool bChecked = false;
 		TFunction<void()> OnPick;
 	};
-	static TSharedRef<SWidget> MakeDropdown(const FText& Current, TArray<FChoice> Choices, bool bEnabled = true);
+	static TSharedRef<SWidget> MakeDropdown(const FText& Current, TArray<FChoice> Choices, bool bEnabled = true, float Width = 0.f);
 	/** A text box that applies its text when it is committed; Validate returns the reason a text is not acceptable, empty when it is. */
 	static TSharedRef<SWidget> MakeValueBox(const FString& Text, const FText& Hint, int32 Width, TFunction<FText(const FString&)> Validate, TFunction<void(const FString&)> Apply);
-	TSharedRef<SWidget> MakeChips(const TArray<FString>& Items, TFunction<void(const FString&)> OnRemove, const FText& WhenEmpty) const;
+	TSharedRef<SWidget> MakeChips(const TArray<FString>& Items, TFunction<void(const FString&)> OnRemove, const FText& WhenEmpty, const TSharedRef<SWidget>& Button) const;
 	/** Opens a menu that lets the user pick one folder / one class, then calls OnPicked with its path. */
 	TSharedRef<SWidget> MakeFolderButton(TFunction<void(const FString&)> OnPicked);
 	TSharedRef<SWidget> MakeClassButton(const FText& Label, TFunction<void(const FString&)> OnPicked);

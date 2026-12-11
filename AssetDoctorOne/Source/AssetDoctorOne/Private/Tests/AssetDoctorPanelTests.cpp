@@ -220,6 +220,39 @@ bool FAssetDoctorRulesPageTextTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s: the largest texture size in force is marked as the default"), Culture), Shown.Contains(bChinese ? TEXT("8192（默认）") : TEXT("8192 (default)")));
 		TestTrue(FString::Printf(TEXT("%s: a Blueprint row of the naming table names its parent class"), Culture), Shown.Contains(bChinese ? TEXT("Blueprint，父类 ActorComponent") : TEXT("Blueprint, parent ActorComponent")));
+
+		// The severity dropdowns of a row's rules line up: each keeps one width whatever level it shows.
+		Page->Expand(int32(IndexOfStandard(Page->GetProfile(), "Texture")));
+		Page->RebuildNow();
+		Page->SlatePrepass(1.f);
+		const TSet<FString> LevelTexts = bChinese
+			? TSet<FString>{ TEXT("错误"), TEXT("警告"), TEXT("提示"), TEXT("错误（默认）"), TEXT("警告（默认）"), TEXT("提示（默认）") }
+			: TSet<FString>{ TEXT("Error"), TEXT("Warning"), TEXT("Info"), TEXT("Error (default)"), TEXT("Warning (default)"), TEXT("Info (default)") };
+		TArray<TSharedRef<STextBlock>> Texts;
+		CollectTexts(Page, Texts);
+		TSet<int32> Widths;
+		int32 Dropdowns = 0;
+		for (const TSharedRef<STextBlock>& Text : Texts)
+		{
+			if (!LevelTexts.Contains(Text->GetText().ToString()))
+			{
+				continue;
+			}
+			TSharedPtr<SWidget> Widget = Text->GetParentWidget();
+			while (Widget.IsValid() && Widget->GetType() != FName(TEXT("SComboButton")))
+			{
+				Widget = Widget->GetParentWidget();
+			}
+			// The box around the dropdown is what takes up room in the row.
+			const TSharedPtr<SWidget> Holder = Widget.IsValid() ? Widget->GetParentWidget() : nullptr;
+			if (Holder.IsValid())
+			{
+				++Dropdowns;
+				Widths.Add(FMath::RoundToInt(Holder->GetDesiredSize().X));
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: every rule of Texture has a severity dropdown"), Culture), Dropdowns, 5);
+		TestEqual(FString::Printf(TEXT("%s: the severity dropdowns all have one width"), Culture), Widths.Num(), 1);
 	}
 
 	FInternationalization::Get().SetCurrentLanguage(Language);

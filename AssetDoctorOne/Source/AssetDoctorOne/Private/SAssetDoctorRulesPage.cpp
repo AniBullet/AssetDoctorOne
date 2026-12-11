@@ -3,6 +3,8 @@
 #include "SAssetDoctorRulesPage.h"
 
 #include "AssetDoctorText.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "ClassViewerModule.h"
 #include "ContentBrowserModule.h"
 #include "Core/NamingTable.h"
@@ -97,11 +99,71 @@ namespace RulesPageLocal
 		return SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).AutoWrapText(true).Text(Text);
 	}
 
+	const FLinearColor PageGood(0.37f, 0.85f, 0.48f);
+
+	// The greys of the prototype (docs/design/ui-v2.html), so rows, the open row and its editor read apart from the panel.
+	constexpr uint8 ShadeHeader = 0x2f;
+	constexpr uint8 ShadeRow = 0x1f;
+	constexpr uint8 ShadeRowHover = 0x26;
+	constexpr uint8 ShadeRowOpen = 0x2a;
+	constexpr uint8 ShadeEditor = 0x1b;
+	constexpr uint8 ShadeStrip = 0x20;
+
+	// Labels in front of the editor's fields share one width, so the controls after them line up in a column.
+	constexpr float LabelWidth = 140.f;
+	// A severity dropdown keeps one width whatever it says, so a column of them lines up.
+	constexpr float LevelWidth = 150.f;
+	// Wide enough for the longest built-in label, "Blueprint, parent GameplayCueNotify_Actor".
+	constexpr float NameLabelWidth = 300.f;
+
+	const FSlateBrush* Shade(uint8 Grey)
+	{
+		static TMap<uint8, TUniquePtr<FSlateColorBrush>> Brushes;
+		TUniquePtr<FSlateColorBrush>& Brush = Brushes.FindOrAdd(Grey);
+		if (!Brush)
+		{
+			Brush = MakeUnique<FSlateColorBrush>(FLinearColor::FromSRGBColor(FColor(Grey, Grey, Grey)));
+		}
+		return Brush.Get();
+	}
+
+	/** A pill behind a chip: darker than the editor, with a thin outline. */
+	const FSlateBrush* ChipBrush()
+	{
+		static const FSlateRoundedBoxBrush Brush(FLinearColor::FromSRGBColor(FColor(0x0f, 0x0f, 0x0f)), 10.f, FLinearColor::FromSRGBColor(FColor(0x3a, 0x3a, 0x3a)), 1.f);
+		return &Brush;
+	}
+
+	/** A tag's background: its text color, faint. */
+	const FSlateBrush* TagBrush(const FLinearColor& Color)
+	{
+		static TArray<TPair<FLinearColor, TUniquePtr<FSlateRoundedBoxBrush>>> Brushes;
+		for (const TPair<FLinearColor, TUniquePtr<FSlateRoundedBoxBrush>>& Each : Brushes)
+		{
+			if (Each.Key == Color)
+			{
+				return Each.Value.Get();
+			}
+		}
+		Brushes.Emplace(Color, MakeUnique<FSlateRoundedBoxBrush>(FLinearColor(Color.R, Color.G, Color.B, 0.15f), 3.f));
+		return Brushes.Last().Value.Get();
+	}
+
+	TSharedRef<SWidget> FieldLabel(const FText& Text)
+	{
+		return SNew(SBox).WidthOverride(LabelWidth)[ SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(Text) ];
+	}
+
+	TSharedRef<SWidget> SectionTitle(const FText& Text)
+	{
+		return SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Font(FAppStyle::GetFontStyle("BoldFont")).Text(Text);
+	}
+
 	TSharedRef<SWidget> MakeTag(const FText& Text, const FLinearColor& Color)
 	{
 		return SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-			.Padding(FMargin(5.f, 1.f))
+			.BorderImage(TagBrush(Color))
+			.Padding(FMargin(6.f, 1.f))
 			[
 				SNew(STextBlock).Text(Text).ColorAndOpacity(Color).Font(FAppStyle::GetFontStyle("SmallFont"))
 			];
@@ -246,10 +308,11 @@ FString SAssetDoctorRulesPage::ProfileText() const
 
 // ---------------------------------------------------------------- small widgets
 
-TSharedRef<SWidget> SAssetDoctorRulesPage::MakeDropdown(const FText& Current, TArray<FChoice> Choices, bool bEnabled)
+TSharedRef<SWidget> SAssetDoctorRulesPage::MakeDropdown(const FText& Current, TArray<FChoice> Choices, bool bEnabled, float Width)
 {
 	return SNew(SBox)
 		.MinDesiredWidth(120.f)
+		.WidthOverride(Width > 0.f ? FOptionalSize(Width) : FOptionalSize())
 		[
 			SNew(SComboButton)
 			.IsEnabled(bEnabled)
@@ -301,20 +364,24 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeValueBox(const FString& Text, con
 	return SNew(SBox).WidthOverride(float(Width))[ Box ];
 }
 
-TSharedRef<SWidget> SAssetDoctorRulesPage::MakeChips(const TArray<FString>& Items, TFunction<void(const FString&)> OnRemove, const FText& WhenEmpty) const
+TSharedRef<SWidget> SAssetDoctorRulesPage::MakeChips(const TArray<FString>& Items, TFunction<void(const FString&)> OnRemove, const FText& WhenEmpty, const TSharedRef<SWidget>& Button) const
 {
+	// The button flows right after the chips, next to what it adds to, instead of at the far edge.
+	const TSharedRef<SWrapBox> Chips = SNew(SWrapBox).UseAllottedSize(true);
 	if (Items.Num() == 0)
 	{
-		return SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(WhenEmpty);
+		Chips->AddSlot().Padding(FMargin(0.f, 0.f, 10.f, 4.f)).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Text(WhenEmpty)
+		];
 	}
-	const TSharedRef<SWrapBox> Chips = SNew(SWrapBox).UseAllottedSize(true);
 	for (const FString& Item : Items)
 	{
 		Chips->AddSlot().Padding(FMargin(0.f, 0.f, 6.f, 4.f))
 		[
 			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-			.Padding(FMargin(6.f, 1.f, 2.f, 1.f))
+			.BorderImage(ChipBrush())
+			.Padding(FMargin(10.f, 1.f, 4.f, 1.f))
 			.ToolTipText(FText::FromString(Item))
 			[
 				SNew(SHorizontalBox)
@@ -336,6 +403,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeChips(const TArray<FString>& Item
 			]
 		];
 	}
+	Chips->AddSlot().Padding(FMargin(0.f, 0.f, 0.f, 4.f)).VAlign(VAlign_Center)[ Button ];
 	return Chips;
 }
 
@@ -455,7 +523,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeToolbar()
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
 		[
 			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.BorderImage(Shade(ShadeStrip))
 			.Padding(FMargin(8.f, 6.f))
 			.Visibility(bRestoreAsk ? EVisibility::Visible : EVisibility::Collapsed)
 			[
@@ -584,10 +652,10 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeAddPanel()
 				AddFolders.Remove(Item);
 				AddTypes.Remove(Item);
 				RequestRebuild();
-			}, Tr(TEXT("Everything (pick folders or types to narrow it down)"), TEXT("全部资产（选文件夹或类型来缩小范围）")))
-		];
-		Row->AddSlot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
-		[
+			}, Tr(TEXT("Everything (pick folders or types to narrow it down)"), TEXT("全部资产（选文件夹或类型来缩小范围）")),
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
 			MakeFolderButton([this](const FString& Path)
 			{
 				std::vector<std::string> List;
@@ -601,14 +669,15 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeAddPanel()
 				}
 				RequestRebuild();
 			})
-		];
-		Row->AddSlot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
-		[
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
+			[
 			MakeClassButton(Tr(TEXT("Add type..."), TEXT("添加类型…")), [this](const FString& ClassPath)
 			{
 				AddTypes.AddUnique(ClassPath);
 				RequestRebuild();
 			})
+			])
 		];
 		Row->AddSlot().AutoWidth().Padding(12.f, 0.f, 6.f, 0.f)
 		[
@@ -653,7 +722,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeAddPanel()
 		];
 	}
 	return SNew(SBorder)
-		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.BorderImage(Shade(ShadeStrip))
 		.Padding(FMargin(8.f, 6.f))
 		[
 			Row
@@ -663,20 +732,26 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeAddPanel()
 TSharedRef<SWidget> SAssetDoctorRulesPage::MakeTable()
 {
 	const TSharedRef<SVerticalBox> Table = SNew(SVerticalBox);
-	Table->AddSlot().AutoHeight().Padding(8.f, 0.f, 8.f, 2.f)
+	Table->AddSlot().AutoHeight()
 	[
+		SNew(SBorder)
+		.BorderImage(Shade(ShadeHeader))
+		.Padding(FMargin(8.f, 4.f))
+		[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(ColumnScope)[ Subdued(Tr(TEXT("Applies to"), TEXT("管哪些"))) ]
 		+ SHorizontalBox::Slot().FillWidth(ColumnStandard)[ Subdued(Tr(TEXT("Standard"), TEXT("规范"))) ]
 		+ SHorizontalBox::Slot().FillWidth(ColumnParams)[ Subdued(Tr(TEXT("Scheme / key parameters"), TEXT("方案 / 关键参数"))) ]
 		+ SHorizontalBox::Slot().FillWidth(ColumnRules)[ Subdued(Tr(TEXT("Rules on"), TEXT("开着的规则"))) ]
+		]
 	];
 	for (int32 Index = 0; Index < int32(Model.Entries.size()); ++Index)
 	{
-		Table->AddSlot().AutoHeight().Padding(0.f, 1.f)[ MakeEntryRow(Index) ];
+		// The 1 px gap shows the panel between rows as a separator line.
+		Table->AddSlot().AutoHeight().Padding(0.f, 1.f, 0.f, 0.f)[ MakeEntryRow(Index) ];
 		if (Index == Expanded)
 		{
-			Table->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[ MakeEditor(Index) ];
+			Table->AddSlot().AutoHeight()[ MakeEditor(Index) ];
 		}
 	}
 	return Table;
@@ -690,7 +765,9 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEntryRow(int32 Index)
 	const FText Count = !Entry.bEnabled ? Tr(TEXT("off"), TEXT("关"))
 		: FText::FromString(FString::Printf(TEXT("%d / %d"), AssetDoctor::CountRulesOn(Entry), Standard ? int32(Standard->Rules.size()) : 0));
 	const FSlateColor Color = Entry.bEnabled ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
-	return SNew(SButton)
+	const bool bOpen = Index == Expanded;
+	TSharedPtr<SBorder> Fill;
+	const TSharedRef<SButton> Button = SNew(SButton)
 		.ButtonStyle(FAppStyle::Get(), "NoBorder")
 		.ContentPadding(FMargin(0.f))
 		.OnClicked_Lambda([this, Index]()
@@ -700,8 +777,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEntryRow(int32 Index)
 			return FReply::Handled();
 		})
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush(Index == Expanded ? "ToolPanel.DarkGroupBorder" : "ToolPanel.GroupBorder"))
+			SAssignNew(Fill, SBorder)
 			.Padding(FMargin(8.f, 5.f))
 			[
 				SNew(SHorizontalBox)
@@ -733,6 +809,13 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEntryRow(int32 Index)
 				]
 			]
 		];
+	const TWeakPtr<SButton> Weak = Button;
+	Fill->SetBorderImage(TAttribute<const FSlateBrush*>::CreateLambda([Weak, bOpen]()
+	{
+		const TSharedPtr<SButton> Pinned = Weak.Pin();
+		return Shade(bOpen ? ShadeRowOpen : Pinned.IsValid() && Pinned->IsHovered() ? ShadeRowHover : ShadeRow);
+	}));
+	return Button;
 }
 
 TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEditor(int32 Index)
@@ -759,7 +842,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEditor(int32 Index)
 	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[ SNew(STextBlock).Text(Tr(TEXT("Standard"), TEXT("规范"))) ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ FieldLabel(Tr(TEXT("Standard"), TEXT("规范"))) ]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 16.f, 0.f)[ MakeDropdown(StandardTitle(*Standard), MoveTemp(Standards)) ]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
@@ -789,50 +872,42 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEditor(int32 Index)
 	Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[ SNew(SBox).MinDesiredWidth(80.f)[ SNew(STextBlock).Text(Tr(TEXT("Folders"), TEXT("文件夹"))) ] ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ FieldLabel(Tr(TEXT("Folders"), TEXT("文件夹"))) ]
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 		[
 			MakeChips(Folders, [this, Index](const FString& Item)
 			{
 				const std::string Utf8 = ToUtf8(Item);
 				Edit([&](AssetDoctor::FProfile& Profile) { if (AssetDoctor::FEntry* Target = EntryAt(Profile, Index)) { AssetDoctor::RemoveSelectorItem(Target->Folders, Utf8); } });
-			}, Tr(TEXT("All folders"), TEXT("全部文件夹")))
-		]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
-		[
-			MakeFolderButton([this, Index](const FString& Path)
+			}, Tr(TEXT("All folders"), TEXT("全部文件夹")), MakeFolderButton([this, Index](const FString& Path)
 			{
 				const std::string Utf8 = ToUtf8(Path);
 				Edit([&](AssetDoctor::FProfile& Profile) { if (AssetDoctor::FEntry* Target = EntryAt(Profile, Index)) { AssetDoctor::AddSelectorItem(Target->Folders, Utf8, true); } });
-			})
+			}))
 		]
 	];
 	Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[ SNew(SBox).MinDesiredWidth(80.f)[ SNew(STextBlock).Text(Tr(TEXT("Asset types"), TEXT("资产类型"))) ] ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ FieldLabel(Tr(TEXT("Asset types"), TEXT("资产类型"))) ]
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 		[
 			MakeChips(Types, [this, Index](const FString& Item)
 			{
 				const std::string Utf8 = ToUtf8(Item);
 				Edit([&](AssetDoctor::FProfile& Profile) { if (AssetDoctor::FEntry* Target = EntryAt(Profile, Index)) { AssetDoctor::RemoveSelectorItem(Target->AssetClasses, Utf8); } });
-			}, Tr(TEXT("All types"), TEXT("全部类型")))
-		]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
-		[
-			MakeClassButton(Tr(TEXT("Add type..."), TEXT("添加类型…")), [this, Index](const FString& ClassPath)
+			}, Tr(TEXT("All types"), TEXT("全部类型")), MakeClassButton(Tr(TEXT("Add type..."), TEXT("添加类型…")), [this, Index](const FString& ClassPath)
 			{
 				const std::string Utf8 = ToUtf8(ClassPath);
 				Edit([&](AssetDoctor::FProfile& Profile) { if (AssetDoctor::FEntry* Target = EntryAt(Profile, Index)) { AssetDoctor::AddSelectorItem(Target->AssetClasses, Utf8, false); } });
-			})
+			}))
 		]
 	];
 
 	// Parameters
 	if (!Standard->Params.empty())
 	{
-		Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 2.f)[ SNew(STextBlock).Text(Tr(TEXT("Parameters"), TEXT("参数"))).Font(FAppStyle::GetFontStyle("BoldFont")) ];
+		Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 2.f)[ SectionTitle(Tr(TEXT("Parameters"), TEXT("参数"))) ];
 		for (const AssetDoctor::FParam& Param : Standard->Params)
 		{
 			Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[ MakeParamEditor(Index, Param) ];
@@ -840,7 +915,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEditor(int32 Index)
 	}
 
 	// Rules
-	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 2.f)[ SNew(STextBlock).Text(Tr(TEXT("Rules"), TEXT("规则"))).Font(FAppStyle::GetFontStyle("BoldFont")) ];
+	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 2.f)[ SectionTitle(Tr(TEXT("Rules"), TEXT("规则"))) ];
 	for (const AssetDoctor::FRule& Rule : Standard->Rules)
 	{
 		Box->AddSlot().AutoHeight().Padding(0.f, 1.f)[ MakeRuleRow(Index, Rule) ];
@@ -869,8 +944,8 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEditor(int32 Index)
 	];
 
 	return SNew(SBorder)
-		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-		.Padding(FMargin(14.f, 10.f))
+		.BorderImage(Shade(ShadeEditor))
+		.Padding(FMargin(28.f, 10.f, 14.f, 14.f))
 		.IsEnabled(!IsReadOnly())
 		[
 			Box
@@ -917,11 +992,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeRuleRow(int32 Index, const AssetD
 	}
 	if (Rule.bAutoFix)
 	{
-		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)[ MakeTag(Tr(TEXT("auto fix"), TEXT("可自动修复")), PageWarning) ];
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)[ MakeTag(Tr(TEXT("auto fix"), TEXT("可自动修复")), PageGood) ];
 	}
 	Row->AddSlot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
 	[
-		MakeDropdown(WithDefaultMark(LevelTitle(bOn ? Level : AssetDoctor::LevelOf(Rule.Severity)), bOn && Level == AssetDoctor::LevelOf(Rule.Severity)), MoveTemp(Levels), bOn)
+		MakeDropdown(WithDefaultMark(LevelTitle(bOn ? Level : AssetDoctor::LevelOf(Rule.Severity)), bOn && Level == AssetDoctor::LevelOf(Rule.Severity)), MoveTemp(Levels), bOn, LevelWidth)
 	];
 	return Row;
 }
@@ -966,7 +1041,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeParamEditor(int32 Index, const As
 	const FText Current = Selected ? WithDefaultMark(Tr(Selected->Title), std::string(Selected->Value) == Param.Default) : Tr(TEXT("Custom..."), TEXT("自定义…"));
 	const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
-	Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[ SNew(SBox).MinDesiredWidth(160.f)[ SNew(STextBlock).Text(Tr(Param.Title)) ] ];
+	Line->AddSlot().AutoWidth().VAlign(VAlign_Center)[ FieldLabel(Tr(Param.Title)) ];
 	Line->AddSlot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[ MakeDropdown(Current, MoveTemp(Choices)) ];
 	if (bCustom && Kind != AssetDoctor::ECustomKind::Table)
 	{
@@ -984,7 +1059,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeParamEditor(int32 Index, const As
 	Box->AddSlot().AutoHeight()[ Line ];
 	if (bCustom && Kind == AssetDoctor::ECustomKind::Table)
 	{
-		Box->AddSlot().AutoHeight().Padding(24.f, 4.f, 0.f, 4.f)[ MakeNameTable(Index, Param) ];
+		Box->AddSlot().AutoHeight().Padding(LabelWidth, 4.f, 0.f, 4.f)[ MakeNameTable(Index, Param) ];
 	}
 	return Box;
 }
@@ -1007,10 +1082,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index, const Asse
 		const std::string Prefix = Each.Prefix;
 		Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
 		[
+			// A fixed label column keeps each type next to its boxes instead of across the whole width.
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
 			[
-				SNew(STextBlock).Text(Label).ToolTipText(FText::FromString(Tip))
+				SNew(SBox).WidthOverride(NameLabelWidth)[ SNew(STextBlock).Text(Label).ToolTipText(FText::FromString(Tip)) ]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
 			[
@@ -1071,7 +1147,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index, const Asse
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
 		[
-			MakeValueBox(NewPrefix, Tr(TEXT("prefix for the new type"), TEXT("新类型的前缀")), 140, [](const FString&) { return FText::GetEmpty(); }, [this](const FString& Text) { NewPrefix = Text; })
+			MakeValueBox(NewPrefix, Tr(TEXT("prefix for the new type"), TEXT("新类型的前缀")), 180, [](const FString&) { return FText::GetEmpty(); }, [this](const FString& Text) { NewPrefix = Text; })
 		]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
@@ -1120,15 +1196,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeFooter()
 				{
 					const std::string Utf8 = ToUtf8(Item);
 					Edit([&](AssetDoctor::FProfile& Profile) { AssetDoctor::RemoveSelectorItem(Profile.ExcludedFolders, Utf8); });
-				}, Tr(TEXT("none"), TEXT("没有")))
-			]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
-			[
-				MakeFolderButton([this](const FString& Path)
+				}, Tr(TEXT("none"), TEXT("没有")), MakeFolderButton([this](const FString& Path)
 				{
 					const std::string Utf8 = ToUtf8(Path);
 					Edit([&](AssetDoctor::FProfile& Profile) { AssetDoctor::AddSelectorItem(Profile.ExcludedFolders, Utf8, true); });
-				})
+				}))
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
