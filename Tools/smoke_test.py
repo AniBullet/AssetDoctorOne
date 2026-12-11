@@ -261,6 +261,8 @@ def automation_checks(expect, library):
             with open(path, "wb") as handle:
                 handle.write(saved)
         shutil.rmtree(folder, ignore_errors=True)
+
+
 ALL_STANDARDS = ["Naming", "Folder", "Location", "Texture", "StaticMesh", "Usage", "Blueprint", "Sound"]
 
 

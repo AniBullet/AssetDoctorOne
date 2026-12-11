@@ -284,6 +284,8 @@ AssetDoctor::FJsonNode FAssetDoctorProfileStore::CheckNode(const FLoaded& Loaded
 FString FAssetDoctorProfileStore::StandardsJson()
 {
 	return FromUtf8(AssetDoctor::ToJsonText(AssetDoctor::BuildCatalog()));
+}
+
 namespace
 {
 	/** What "Ignore" could not write to the profile file: it holds until the editor closes, or until the profile is restored. */
