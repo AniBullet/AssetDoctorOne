@@ -7,6 +7,7 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NamingTable.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileEdit.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileReader.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileWriter.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Standards.h"
@@ -1862,6 +1863,308 @@ static void LegacyIniCases()
 	}
 }
 
+// ---- Editing a profile from the rules page ----
+
+/** The entry as the rules page sees it after it was saved and read back. */
+static AssetDoctor::FEntry RoundTrip(const AssetDoctor::FEntry& Entry)
+{
+	AssetDoctor::FProfile Profile;
+	Profile.Entries.push_back(Entry);
+	const AssetDoctor::FProfileRead Read = ReadText(WriteText(Profile));
+	return Read.Profile.Entries.empty() ? AssetDoctor::FEntry() : Read.Profile.Entries[0];
+}
+
+static const AssetDoctor::FParam& ParamOf(const char* StandardId, const char* ParamId)
+{
+	return *AssetDoctor::CatalogDetail::FindParam(StandardId, ParamId);
+}
+
+static const AssetDoctor::FRule& RuleOf(const char* RuleId)
+{
+	for (const AssetDoctor::FRule& Rule : AssetDoctor::FindStandard(AssetDoctor::StandardIdOfRule(RuleId))->Rules)
+	{
+		if (std::string(Rule.Id) == RuleId)
+		{
+			return Rule;
+		}
+	}
+	std::printf("test bug: no rule %s\n", RuleId);
+	std::abort();
+}
+
+static AssetDoctor::FStandardPlan PlanOfEntry(const AssetDoctor::FEntry& Entry)
+{
+	AssetDoctor::FStandardPlan Plan;
+	Plan.Standard = AssetDoctor::FindStandard(Entry.Standard);
+	Plan.Entry = &Entry;
+	return Plan;
+}
+
+static void ProfileEditCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+
+	// Rules: on / off and the severity are two controls over one override.
+	{
+		FEntry Texture = DefaultEntry(*FindStandard("Texture"));
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.TooBig")) == L::Warning, "edit rule: default level");
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.Suffix")) == L::Off, "edit rule: a default-off rule is off");
+		Expect(CountRulesOn(Texture) == 4, "edit rule: 4 of 5 texture rules are on by default");
+
+		SetRuleOn(Texture, RuleOf("Texture.TooBig"), false);
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.TooBig")) == L::Off && CountRulesOn(Texture) == 3, "edit rule: unticked is off");
+		SetRuleOn(Texture, RuleOf("Texture.TooBig"), true);
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.TooBig")) == L::Warning, "edit rule: ticked again is the default level");
+		Expect(Texture.Rules.size() == 1 && Texture.Rules[0].first == "Texture.Suffix", "edit rule: back to default leaves no override behind");
+
+		SetRuleOn(Texture, RuleOf("Texture.Suffix"), true);
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.Suffix")) == L::Warning, "edit rule: a default-off rule ticked runs at its severity");
+		Expect(Texture.Rules.size() == 1 && Texture.Rules[0].first == "Texture.Suffix" && Texture.Rules[0].second == L::Warning, "edit rule: a default-off rule that is on is stored with its severity");
+
+		SetRuleSeverity(Texture, RuleOf("Texture.TooBig"), L::Error);
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.TooBig")) == L::Error, "edit rule: severity changed");
+		SetRuleSeverity(Texture, RuleOf("Texture.TooBig"), L::Warning);
+		bool bStored = false;
+		for (const auto& Pair : Texture.Rules)
+		{
+			bStored = bStored || Pair.first == "Texture.TooBig";
+		}
+		Expect(!bStored, "edit rule: the default severity stores nothing");
+		SetRuleOn(Texture, RuleOf("Texture.PowerOfTwo"), false);
+		SetRuleSeverity(Texture, RuleOf("Texture.PowerOfTwo"), L::Error);
+		Expect(RuleLevelOf(Texture, RuleOf("Texture.PowerOfTwo")) == L::Error, "edit rule: choosing a severity for an off rule turns it on");
+
+		const FEntry Back = RoundTrip(Texture);
+		Expect(RuleLevelOf(Back, RuleOf("Texture.PowerOfTwo")) == L::Error && RuleLevelOf(Back, RuleOf("Texture.Suffix")) == L::Warning, "edit rule: survives write and read");
+	}
+
+	// Parameters: an option, or "custom" with the user's own value.
+	{
+		const FParam& MaxSize = ParamOf("Texture", "maxSize");
+		FEntry Texture = DefaultEntry(*FindStandard("Texture"));
+		Expect(SelectedOption(Texture, MaxSize) == 2, "edit param: the default option (8192) is selected");
+		ChooseOption(Texture, MaxSize, 1);
+		Expect(SelectedOption(Texture, MaxSize) == 1 && PlanOfEntry(Texture).Number("maxSize") == 4096, "edit param: another option");
+		Expect(CustomKindOf(MaxSize) == ECustomKind::Number && CustomText(Texture, MaxSize) == "4096", "edit param: a number parameter offers a custom number, seeded with the current value");
+
+		ChooseCustom(Texture, MaxSize, {});
+		Expect(SetCustomText(Texture, MaxSize, " 6000 "), "edit param: a custom number is accepted");
+		Expect(SelectedOption(Texture, MaxSize) == -1 && PlanOfEntry(Texture).Number("maxSize") == 6000, "edit param: custom number applies");
+		Expect(CustomText(Texture, MaxSize) == "6000", "edit param: custom number text is trimmed");
+		for (const char* Bad : { "", "0", "-5", "12.5", "abc", "99999999999999999999" })
+		{
+			FEntry Copy = Texture;
+			Expect(!SetCustomText(Copy, MaxSize, Bad) && CustomText(Copy, MaxSize) == "6000", std::string("edit param: custom number '") + Bad + "' is refused and the entry stays as it was");
+		}
+		Expect(SetCustomText(Texture, MaxSize, "4096") && SelectedOption(Texture, MaxSize) == 1, "edit param: a custom number equal to an option is that option");
+		Expect(RoundTrip(Texture).Params == Texture.Params, "edit param: number survives write and read");
+
+		// Text
+		const FParam& Maps = ParamOf("Location", "mapsFolder");
+		FEntry Location = DefaultEntry(*FindStandard("Location"));
+		Expect(CustomKindOf(Maps) == ECustomKind::Text && SetCustomText(Location, Maps, "Levels") && CustomText(Location, Maps) == "Levels", "edit param: custom text");
+		Expect(!SetCustomText(Location, Maps, "   ") && CustomText(Location, Maps) == "Levels", "edit param: empty text is refused");
+		const FEntry LocationBack = RoundTrip(Location);
+		Expect(PlanOfEntry(LocationBack).Text("mapsFolder") == "Levels", "edit param: text survives write and read");
+
+		// List
+		const FParam& Suffixes = ParamOf("Texture", "suffixes");
+		FEntry Tex2 = DefaultEntry(*FindStandard("Texture"));
+		Expect(CustomKindOf(Suffixes) == ECustomKind::List, "edit param: list kind");
+		ChooseCustom(Tex2, Suffixes, {});
+		Expect(SelectedOption(Tex2, Suffixes) == -1, "edit param: custom list is selected even while its items equal an option");
+		Expect(CustomText(Tex2, Suffixes) == "_D, _N, _ORM, _R, _M, _AO, _E, _H, _Mask", "edit param: custom list is seeded with the option it came from");
+		Expect(RoundTrip(Tex2).Params == DefaultEntry(*FindStandard("Texture")).Params && RoundTrip(Tex2).Lists.empty(), "edit param: a custom list equal to an option reads back as the option, so switching to Custom alone changes nothing in the file");
+		Expect(SetCustomText(Tex2, Suffixes, "_Col,  _Nrm ,_Rgh,"), "edit param: custom list accepted");
+		Expect(PlanOfEntry(Tex2).List("suffixes") == std::vector<std::string>({ "_Col", "_Nrm", "_Rgh" }), "edit param: items split at commas, trimmed, empty ones dropped");
+		Expect(CustomText(Tex2, Suffixes) == "_Col, _Nrm, _Rgh", "edit param: list text is shown with comma and space");
+		Expect(!SetCustomText(Tex2, Suffixes, " , ,") && CustomText(Tex2, Suffixes) == "_Col, _Nrm, _Rgh", "edit param: a list without items is refused");
+		Expect(SetCustomText(Tex2, Suffixes, "\xEF\xBC\x8C" "_A\xEF\xBC\x8C _B"), "edit param: a full-width comma separates too");
+		Expect(PlanOfEntry(Tex2).List("suffixes") == std::vector<std::string>({ "_A", "_B" }), "edit param: full-width comma items");
+		const FEntry Tex2Back = RoundTrip(Tex2);
+		Expect(PlanOfEntry(Tex2Back).List("suffixes") == std::vector<std::string>({ "_A", "_B" }), "edit param: custom list survives write and read");
+		ChooseOption(Tex2, Suffixes, 0);
+		Expect(Tex2.Lists.empty() && SelectedOption(Tex2, Suffixes) == 0, "edit param: choosing an option again drops the custom list");
+
+		// Numeric list (sample rates)
+		const FParam& Rates = ParamOf("Sound", "sampleRates");
+		FEntry Sound = DefaultEntry(*FindStandard("Sound"));
+		Expect(CustomKindOf(Rates) == ECustomKind::NumberList, "edit param: sample rates are a list of numbers");
+		ChooseCustom(Sound, Rates, {});
+		Expect(!SetCustomText(Sound, Rates, "44100, abc") && !SetCustomText(Sound, Rates, "44100, 0"), "edit param: a numeric list refuses text and zero");
+		Expect(SetCustomText(Sound, Rates, "32000, 44100") && PlanOfEntry(Sound).List("sampleRates") == std::vector<std::string>({ "32000", "44100" }), "edit param: numeric list");
+		const FEntry SoundBack = RoundTrip(Sound);
+		Expect(PlanOfEntry(SoundBack).List("sampleRates") == std::vector<std::string>({ "32000", "44100" }), "edit param: numeric list survives write and read");
+
+		// A choice without a custom list: the naming scheme is a table.
+		Expect(CustomKindOf(ParamOf("Naming", "scheme")) == ECustomKind::Table, "edit param: the naming scheme's custom value is a table");
+		Expect(CustomKindOf(ParamOf("Naming", "legacyPrefixes")) == ECustomKind::List, "edit param: list kind of the old prefixes");
+	}
+
+	// The custom naming table.
+	{
+		const FParam& Scheme = ParamOf("Naming", "scheme");
+		FEntry Naming = DefaultEntry(*FindStandard("Naming"));
+		Expect(SelectedOption(Naming, Scheme) == 0, "edit table: Epic + Allar is the default scheme");
+		ChooseCustom(Naming, Scheme, { { "/Script/Engine.StaticMesh", "", "SM_", "" }, { "/Script/Engine.Texture2D", "", "T_", "" } });
+		Expect(SelectedOption(Naming, Scheme) == -1 && Naming.NameTable.size() == 2, "edit table: custom scheme seeded with the given table");
+		Expect(!AddNameRow(Naming, "/Script/Engine.Material", "", ""), "edit table: a row needs a prefix or a suffix");
+		Expect(!AddNameRow(Naming, "", "M_", ""), "edit table: a row needs a class");
+		Expect(AddNameRow(Naming, "/Script/Engine.Material", "M_", "") && Naming.NameTable.size() == 3, "edit table: add a row");
+		Expect(AddNameRow(Naming, "/Script/Engine.Material", "MAT_", "") && Naming.NameTable.size() == 3 && Naming.NameTable[2].Prefix == "MAT_", "edit table: adding a class again replaces its row");
+		Expect(SetNameRow(Naming, 0, "SM2_", "_x") && Naming.NameTable[0].Prefix == "SM2_" && Naming.NameTable[0].Suffix == "_x", "edit table: change prefix and suffix");
+		Expect(!SetNameRow(Naming, 0, "", "") && Naming.NameTable[0].Prefix == "SM2_", "edit table: a row cannot lose both");
+		Expect(!SetNameRow(Naming, 9, "A_", ""), "edit table: no such row");
+		RemoveNameRow(Naming, 1);
+		Expect(Naming.NameTable.size() == 2 && Naming.NameTable[1].AssetClass == "/Script/Engine.Material", "edit table: remove a row");
+		const FEntry Back = RoundTrip(Naming);
+		Expect(Back.NameTable.size() == 2 && Back.NameTable[0].Prefix == "SM2_" && Back.NameTable[0].Suffix == "_x" && SelectedOption(Back, Scheme) == -1, "edit table: survives write and read");
+		ChooseOption(Naming, Scheme, 1);
+		Expect(Naming.NameTable.empty() && SelectedOption(Naming, Scheme) == 1, "edit table: a ready-made scheme drops the table");
+	}
+
+	// How a parameter reads in the overview.
+	{
+		FEntry Texture = DefaultEntry(*FindStandard("Texture"));
+		Expect(ParamLabel(Texture, ParamOf("Texture", "maxSize"), false) == "8192", "label: option");
+		const FEntry Mesh = DefaultEntry(*FindStandard("StaticMesh"));
+		Expect(ParamLabel(Mesh, ParamOf("StaticMesh", "maxTrianglesWithoutLODs"), true) == "5 \xE4\xB8\x87", "label: option in Chinese");
+		Expect(ParamLabel(Mesh, ParamOf("StaticMesh", "maxTrianglesWithoutLODs"), false) == "50,000", "label: option in English");
+		ChooseCustom(Texture, ParamOf("Texture", "maxSize"), {});
+		SetCustomText(Texture, ParamOf("Texture", "maxSize"), "6000");
+		Expect(ParamLabel(Texture, ParamOf("Texture", "maxSize"), false) == "6000", "label: custom number");
+		ChooseCustom(Texture, ParamOf("Texture", "suffixes"), {});
+		SetCustomText(Texture, ParamOf("Texture", "suffixes"), "_A, _B");
+		Expect(ParamLabel(Texture, ParamOf("Texture", "suffixes"), false) == "_A, _B", "label: custom list");
+		FEntry Naming = DefaultEntry(*FindStandard("Naming"));
+		Expect(ParamLabel(Naming, ParamOf("Naming", "scheme"), false) == "Epic + Allar", "label: scheme option");
+		ChooseCustom(Naming, ParamOf("Naming", "scheme"), { { "/Script/Engine.StaticMesh", "", "SM_", "" } });
+		Expect(ParamLabel(Naming, ParamOf("Naming", "scheme"), false) == "1 prefix" && ParamLabel(Naming, ParamOf("Naming", "scheme"), true) == "1 \xE6\x9D\xA1\xE5\x89\x8D\xE7\xBC\x80", "label: custom table");
+		AddNameRow(Naming, "/Script/Engine.Material", "M_", "");
+		Expect(ParamLabel(Naming, ParamOf("Naming", "scheme"), false) == "2 prefixes", "label: custom table, plural");
+	}
+
+	// Rows of the profile.
+	{
+		FProfile Profile = DefaultProfile();
+		const std::size_t Before = Profile.Entries.size();
+		const std::size_t Index = AddEntry(Profile, "Texture", { "/Game/UI" }, { "/Script/Engine.Texture2D" });
+		Expect(Index == Before && Profile.Entries.size() == Before + 1 && Profile.Entries[Index].Standard == "Texture" && Profile.Entries[Index].Folders.size() == 1, "rows: a new row goes last and starts at the standard's defaults");
+		Expect(Profile.Entries[Index].Params == DefaultEntry(*FindStandard("Texture")).Params, "rows: a new row has the default parameters");
+		Expect(AddEntry(Profile, "NoSuchStandard", {}, {}) == std::size_t(-1) && Profile.Entries.size() == Before + 1, "rows: an unknown standard adds nothing");
+
+		// The new, later and more specific row wins for UI textures.
+		SetRuleOn(Profile.Entries[Index], RuleOf("Texture.PowerOfTwo"), false);
+		const FResolver Resolver(Profile);
+		const std::vector<std::string> Tex = { "/Script/Engine.Texture2D", "/Script/Engine.Texture", "/Script/CoreUObject.Object" };
+		ExpectLevel(Resolver.Resolve("Texture", "/Game/UI", Tex), "Texture.PowerOfTwo", L::Off, "rows: the new row rules the UI folder");
+		ExpectLevel(Resolver.Resolve("Texture", "/Game/Env", Tex), "Texture.PowerOfTwo", L::Info, "rows: the default row rules the rest");
+
+		// Switching the standard of a row keeps where it applies and whether it is on, and starts the rest from the new defaults.
+		FEntry Row = Profile.Entries[Index];
+		Row.bEnabled = false;
+		ChangeStandard(Row, "StaticMesh");
+		Expect(Row.Standard == "StaticMesh" && Row.Folders == std::vector<std::string>({ "/Game/UI" }) && Row.AssetClasses.size() == 1 && !Row.bEnabled, "rows: changing the standard keeps the selector and the switch");
+		Expect(Row.Rules.empty() && Row.Params == DefaultEntry(*FindStandard("StaticMesh")).Params, "rows: changing the standard resets parameters and rule overrides");
+
+		RemoveEntry(Profile, Index);
+		Expect(Profile.Entries.size() == Before, "rows: remove a row");
+		RemoveEntry(Profile, 99);
+		Expect(Profile.Entries.size() == Before, "rows: removing a row that is not there does nothing");
+	}
+
+	// Selector lists: folders and types, no duplicates, no trailing slash, any letter case counts as the same.
+	{
+		std::vector<std::string> Folders;
+		Expect(AddSelectorItem(Folders, "/Game/UI/", true) && Folders == std::vector<std::string>({ "/Game/UI" }), "selector: a trailing slash is dropped");
+		Expect(!AddSelectorItem(Folders, "/game/ui", true) && Folders.size() == 1, "selector: the same folder in other letter case is not added twice");
+		Expect(AddSelectorItem(Folders, "/Game/Env", true) && Folders.size() == 2, "selector: another folder");
+		Expect(!AddSelectorItem(Folders, "", true) && !AddSelectorItem(Folders, "Game/UI", true), "selector: a folder must start with a slash");
+		RemoveSelectorItem(Folders, "/game/ui");
+		Expect(Folders == std::vector<std::string>({ "/Game/Env" }), "selector: remove ignores letter case");
+		std::vector<std::string> Types;
+		Expect(AddSelectorItem(Types, "/Script/Engine.StaticMesh", false) && !AddSelectorItem(Types, "/Script/Engine.StaticMesh", false), "selector: a type once");
+		Expect(SelectorLabel("/Script/Engine.StaticMesh") == "StaticMesh" && SelectorLabel("/Game/UI") == "/Game/UI" && SelectorLabel("StaticMesh") == "StaticMesh", "selector: a class is shown by its short name, a folder as it is");
+	}
+
+	// Saving one edit changes only the lines of that edit: a profile in the writer's own format is the same text but for the edit.
+	{
+		FProfile Profile = DefaultProfile();
+		const std::string Before = WriteText(Profile);
+		auto Lines = [](const std::string& Text)
+		{
+			std::vector<std::string> Out;
+			std::size_t Start = 0;
+			while (Start < Text.size())
+			{
+				const std::size_t End = Text.find('\n', Start);
+				Out.push_back(Text.substr(Start, End - Start));
+				Start = End == std::string::npos ? Text.size() : End + 1;
+			}
+			return Out;
+		};
+		// The old text is a subsequence of the new one and the new one has at most the lines of the edit more.
+		auto OnlyInsertions = [&](const std::string& Old, const std::string& New, std::size_t MaxExtra)
+		{
+			const std::vector<std::string> A = Lines(Old);
+			const std::vector<std::string> B = Lines(New);
+			std::size_t Next = 0;
+			for (const std::string& Line : B)
+			{
+				if (Next < A.size() && A[Next] == Line)
+				{
+					++Next;
+				}
+			}
+			return Next == A.size() && B.size() - A.size() <= MaxExtra;
+		};
+		FEntry& Texture = *std::find_if(Profile.Entries.begin(), Profile.Entries.end(), [](const FEntry& E) { return E.Standard == "Texture"; });
+		SetRuleOn(Texture, RuleOf("Texture.PowerOfTwo"), false);
+		const std::string AfterRule = WriteText(Profile);
+		Expect(OnlyInsertions(Before, AfterRule, 4), "diff: one rule switched off adds only its own lines:\n" + AfterRule);
+		SetRuleOn(Texture, RuleOf("Texture.PowerOfTwo"), true);
+		Expect(WriteText(Profile) == Before, "diff: switching it back gives the original text again");
+
+		ChooseOption(Texture, ParamOf("Texture", "maxSize"), 1);
+		const std::string AfterParam = WriteText(Profile);
+		const std::vector<std::string> A = Lines(Before);
+		const std::vector<std::string> B = Lines(AfterParam);
+		int Different = 0;
+		for (std::size_t Index = 0; Index < A.size() && Index < B.size(); ++Index)
+		{
+			Different += A[Index] != B[Index] ? 1 : 0;
+		}
+		Expect(A.size() == B.size() && Different == 1, "diff: one parameter changed is one line changed");
+
+		const FProfile Read = ReadText(AfterParam).Profile;
+		Expect(WriteText(Read) == AfterParam, "diff: what the page saved reads back and writes the same text");
+	}
+
+	// Saving into a file the page did not write: unknown members of the root stay where they are.
+	{
+		FJsonNode Root = ParseText("{ \"$schema\": \"x\", \"version\": 1, \"note\": [1, 2], \"entries\": [], \"ignoredAssets\": [\"/Game/A\"] }");
+		FProfile Profile = DefaultProfile();
+		Profile.IgnoredAssets = { "/Game/A" };
+		Expect(ApplyProfile(Root, Profile), "apply: a file with an object root takes the profile");
+		Expect(Root.Keys.size() >= 6 && Root.Keys[0] == "$schema" && Root.Keys[1] == "version" && Root.Keys[2] == "note" && Root.Keys[3] == "entries" && Root.Keys[4] == "ignoredAssets", "apply: members keep their place");
+		const FProfileRead Read = ReadProfile(Root);
+		Expect(Read.Profile.Entries.size() == GetStandards().size() && Read.Profile.IgnoredAssets == std::vector<std::string>({ "/Game/A" }), "apply: the known members hold the profile");
+		Expect(Read.Profile.ExcludedFolders == DefaultProfile().ExcludedFolders, "apply: members the file lacked are added");
+		bool bNote = false;
+		for (std::size_t Index = 0; Index < Root.Keys.size(); ++Index)
+		{
+			bNote = bNote || (Root.Keys[Index] == "note" && Root.Items[Index].Items.size() == 2);
+		}
+		Expect(bNote, "apply: an unknown member is kept untouched");
+		FJsonNode NotObject = ParseText("[1]");
+		Expect(!ApplyProfile(NotObject, Profile), "apply: a root that is not an object is refused");
+		FJsonNode Newer = ParseText("{ \"version\": 7 }");
+		ApplyProfile(Newer, Profile);
+		Expect(Newer.Keys[0] == "version" && Newer.Items[0].Num == 7, "apply: the version of a newer file is not lowered");
+	}
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -1888,7 +2191,7 @@ int main()
 	ProfileCheckCases();
 	SkillCases();
 	ProfileWriteCases();
-
+	ProfileEditCases();
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
 }

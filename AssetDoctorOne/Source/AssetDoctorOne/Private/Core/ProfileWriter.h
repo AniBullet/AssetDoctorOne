@@ -147,6 +147,42 @@ namespace AssetDoctor
 		return FJsonNode::Object(std::move(Members));
 	}
 
+	/**
+	 * Puts a profile into the JSON tree of a file that is already there. The members the plugin writes (entries, excluded
+	 * folders, ignored assets and issues) take the profile's content in the place they stand, or are added at the end; every
+	 * other member, and the version of a file, stays as it is. False, tree untouched: the root is not an object.
+	 */
+	inline bool ApplyProfile(FJsonNode& Root, const FProfile& Profile)
+	{
+		if (!Root.IsObject())
+		{
+			return false;
+		}
+		const FJsonNode Written = WriteProfile(Profile);
+		for (std::size_t Index = 0; Index < Written.Keys.size(); ++Index)
+		{
+			bool bFound = false;
+			for (std::size_t Existing = 0; Existing < Root.Keys.size(); ++Existing)
+			{
+				if (Root.Keys[Existing] == Written.Keys[Index])
+				{
+					if (Written.Keys[Index] != "version")
+					{
+						Root.Items[Existing] = Written.Items[Index];
+					}
+					bFound = true;
+					break;
+				}
+			}
+			if (!bFound)
+			{
+				Root.Keys.push_back(Written.Keys[Index]);
+				Root.Items.push_back(Written.Items[Index]);
+			}
+		}
+		return true;
+	}
+
 	/** The text of a profile file's JSON tree, UTF-8, one list item per line, ending in a newline. */
 	inline std::string ToProfileText(const FJsonNode& Root)
 	{

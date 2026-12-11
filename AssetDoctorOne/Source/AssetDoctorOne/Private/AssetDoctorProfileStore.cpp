@@ -514,6 +514,65 @@ FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::DeleteLegacySet
 	return Result;
 }
 
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::SaveProfile(const AssetDoctor::FProfile& Profile)
+{
+	FWriteResult Result;
+	Result.File = GetProfilePath();
+	const bool bExisted = IFileManager::Get().FileExists(*Result.File);
+	Result.bCreated = !bExisted;
+
+	FJsonNode Root;
+	FText Why;
+	bool bEditable = true;
+	if (bExisted)
+	{
+		FString Text;
+		FString Error;
+		if (!FFileHelper::LoadFileToString(Text, *Result.File))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} could not be read."), TEXT("读不了 {0}。")), FText::FromString(ProfileDisplayName));
+		}
+		else if (!ParseTree(Text, Root, Error))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} is not valid JSON ({1}), so it was left as it is."), TEXT("{0} 不是合法的 JSON（{1}），没有动它。")),
+				FText::FromString(ProfileDisplayName), FText::FromString(Error));
+		}
+		else if (!AssetDoctor::ApplyProfile(Root, Profile))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} is not a JSON object, so it was left as it is."), TEXT("{0} 不是 JSON 对象，没有动它。")), FText::FromString(ProfileDisplayName));
+		}
+	}
+	else
+	{
+		Root = AssetDoctor::WriteProfile(Profile);
+	}
+
+	if (bEditable)
+	{
+		FString SourceControlError;
+		if (SaveProfileFile(Result.File, Root, bExisted, SourceControlError))
+		{
+			// What "Ignore" held back for this session is part of the profile that was just written.
+			SessionChanges() = AssetDoctor::FProfile();
+			Result.bSaved = true;
+			Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
+			return Result;
+		}
+		Why = WhyNotWritten(Result.File, bExisted);
+	}
+	Result.bCreated = false;
+	Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("Not saved: {0}"), TEXT("没有保存：{0}")), Why);
+	return Result;
+}
+
+const std::vector<AssetDoctor::FNameRow>& FAssetDoctorProfileStore::BuiltInNameRows()
+{
+	return AssetDoctor::DefaultNameRows();
+}
+
 AssetDoctor::FProfile FAssetDoctorProfileStore::Load()
 {
 	return LoadWithInfo().Profile;
