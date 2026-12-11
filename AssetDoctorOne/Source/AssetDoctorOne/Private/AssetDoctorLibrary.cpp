@@ -2,7 +2,9 @@
 
 #include "AssetDoctorLibrary.h"
 
+#include "AssetDoctorLog.h"
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -35,6 +37,73 @@ int32 UAssetDoctorLibrary::FixAll(const TArray<FString>& Folders)
 	const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Folders, false);
 	const int32 NumChanged = FAssetDoctorScanner::ApplySettingFixes(Report.Issues) + FAssetDoctorScanner::DeleteEmptyFolders(Report.Issues);
 	return NumChanged + FixNaming(Folders);
+}
+
+namespace
+{
+	bool Finish(const FAssetDoctorProfileStore::FWriteResult& Result)
+	{
+		if (!Result.Notice.IsEmpty())
+		{
+			if (Result.bSaved)
+			{
+				UE_LOG(LogAssetDoctor, Log, TEXT("%s"), *Result.Notice.ToString());
+			}
+			else
+			{
+				UE_LOG(LogAssetDoctor, Warning, TEXT("%s"), *Result.Notice.ToString());
+			}
+		}
+		return Result.bSaved;
+	}
+
+	bool IsContentPath(const FString& Path)
+	{
+		return Path.StartsWith(TEXT("/")) && Path.Len() > 1;
+	}
+}
+
+bool UAssetDoctorLibrary::IgnoreIssue(const FString& RuleId, const FString& Path)
+{
+	FString KnownRule;
+	for (const AssetDoctor::FRule* Rule : AssetDoctor::RulesInListOrder())
+	{
+		if (RuleId.Equals(FString(UTF8_TO_TCHAR(Rule->Id)), ESearchCase::IgnoreCase))
+		{
+			KnownRule = UTF8_TO_TCHAR(Rule->Id);
+		}
+	}
+	if (KnownRule.IsEmpty() || !IsContentPath(Path))
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("IgnoreIssue needs a rule id such as \"Naming.Affix\" and a content path such as \"/Game/Env/rock\"; got \"%s\" and \"%s\"."), *RuleId, *Path);
+		return false;
+	}
+	return Finish(FAssetDoctorProfileStore::IgnoreIssue(KnownRule + TEXT("|") + FPackageName::ObjectPathToPackageName(Path)));
+}
+
+bool UAssetDoctorLibrary::IgnoreAsset(const FString& AssetPath)
+{
+	if (!IsContentPath(AssetPath))
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("IgnoreAsset needs a content path such as \"/Game/Env/rock\"; got \"%s\"."), *AssetPath);
+		return false;
+	}
+	return Finish(FAssetDoctorProfileStore::IgnoreAsset(FPackageName::ObjectPathToPackageName(AssetPath)));
+}
+
+bool UAssetDoctorLibrary::ExcludeFolder(const FString& Folder)
+{
+	if (!IsContentPath(Folder))
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("ExcludeFolder needs a content folder such as \"/Game/ThirdParty\"; got \"%s\"."), *Folder);
+		return false;
+	}
+	return Finish(FAssetDoctorProfileStore::ExcludeFolder(Folder));
+}
+
+bool UAssetDoctorLibrary::RestoreDefaultProfile()
+{
+	return Finish(FAssetDoctorProfileStore::RestoreDefault());
 }
 
 FString UAssetDoctorLibrary::SuggestName(const FString& AssetPath)

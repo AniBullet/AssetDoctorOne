@@ -4,6 +4,7 @@
 
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorText.h"
+#include "Core/ProfileWriter.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
@@ -11,6 +12,9 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "SourceControlHelpers.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -179,21 +183,64 @@ namespace
 	}
 }
 
+namespace
+{
+	/** The text as a plain JSON tree, members in the order they stand in the text. False: not JSON, Error says why. */
+	bool ParseTree(const FString& Text, AssetDoctor::FJsonNode& Out, FString& Error)
+	{
+		TSharedPtr<FJsonValue> Root;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+		if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+		{
+			Error = FString::Printf(TEXT("%s (line %d)"), *Reader->GetErrorMessage(), int32(Reader->GetLineNumber()));
+			return false;
+		}
+		Out = ToNode(Root);
+		return true;
+	}
+}
+
 void FAssetDoctorProfileStore::ParseText(const FString& Text, FLoaded& Out)
 {
-	TSharedPtr<FJsonValue> Root;
-	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
-	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	AssetDoctor::FJsonNode Root;
+	FString Error;
+	if (!ParseTree(Text, Root, Error))
 	{
 		Out.bUnreadable = true;
-		Out.Problems.Add(FString::Printf(TEXT("%s (line %d)"), *Reader->GetErrorMessage(), int32(Reader->GetLineNumber())));
+		Out.Problems.Add(Error);
 		return;
 	}
-	AssetDoctor::FProfileRead Read = AssetDoctor::ReadProfile(ToNode(Root));
+	AssetDoctor::FProfileRead Read = AssetDoctor::ReadProfile(Root);
 	Out.Profile = MoveTemp(Read.Profile);
 	for (const AssetDoctor::FProfileProblem& Problem : Read.Problems)
 	{
 		Out.Problems.Add(ProblemText(Problem));
+	}
+}
+
+namespace
+{
+	/** What "Ignore" could not write to the profile file: it holds until the editor closes, or until the profile is restored. */
+	AssetDoctor::FProfile& SessionChanges()
+	{
+		static AssetDoctor::FProfile Changes;
+		return Changes;
+	}
+
+	void AddSessionChange(std::vector<std::string>& List, const std::string& Item)
+	{
+		if (std::find(List.begin(), List.end(), Item) == List.end())
+		{
+			List.push_back(Item);
+		}
+	}
+
+	void AddSessionChanges(AssetDoctor::FProfile& Profile)
+	{
+		const AssetDoctor::FProfile& Changes = SessionChanges();
+		Profile.IgnoredIssues.insert(Profile.IgnoredIssues.end(), Changes.IgnoredIssues.begin(), Changes.IgnoredIssues.end());
+		Profile.IgnoredAssets.insert(Profile.IgnoredAssets.end(), Changes.IgnoredAssets.begin(), Changes.IgnoredAssets.end());
+		Profile.ExcludedFolders.insert(Profile.ExcludedFolders.end(), Changes.ExcludedFolders.begin(), Changes.ExcludedFolders.end());
 	}
 }
 
@@ -219,21 +266,191 @@ FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadWithInfo()
 		}
 		if (!Loaded.bUnreadable)
 		{
-			// Until "Ignore" writes the profile file, the panel still adds to the project settings: those ignore lists keep working.
-			// The settings' excluded folders are not merged: their default would bring back what the file left out.
-			for (const std::string& Asset : Legacy.IgnoredAssets)
-			{
-				Loaded.Profile.IgnoredAssets.push_back(Asset);
-			}
-			for (const std::string& Issue : Legacy.IgnoredIssues)
-			{
-				Loaded.Profile.IgnoredIssues.push_back(Issue);
-			}
+			AddSessionChanges(Loaded.Profile);
 			return Loaded;
 		}
 	}
 	Loaded.Profile = AssetDoctor::ProfileFromLegacySettings(Legacy);
+	AddSessionChanges(Loaded.Profile);
 	return Loaded;
+}
+
+namespace
+{
+	using AssetDoctor::FJsonNode;
+
+	enum class EProfileList
+	{
+		IgnoredIssues,
+		IgnoredAssets,
+		ExcludedFolders,
+	};
+
+	const TCHAR* const ProfileDisplayName = TEXT("Config/AssetDoctorOne/Profile.json");
+
+	bool AddToTree(FJsonNode& Root, EProfileList List, const std::string& Item)
+	{
+		switch (List)
+		{
+		case EProfileList::IgnoredIssues: return AssetDoctor::AddIgnoredIssue(Root, Item);
+		case EProfileList::IgnoredAssets: return AssetDoctor::AddIgnoredAsset(Root, Item);
+		default: return AssetDoctor::AddExcludedFolder(Root, Item);
+		}
+	}
+
+	FText SessionOnly(const FText& Why)
+	{
+		return FText::Format(AssetDoctor::Tr(TEXT("Ignored for this session only: {0} Check it, then ignore again to share it with the team."),
+			TEXT("只在本次会话生效：{0}处理好之后再忽略一次，才会写进项目、全队共享。")), Why);
+	}
+
+	/** The reason a file could not be written, from the file system's point of view. */
+	FText WhyNotWritten(const FString& File, bool bExisted)
+	{
+		if (bExisted && IFileManager::Get().IsReadOnly(*File))
+		{
+			return FText::Format(AssetDoctor::Tr(TEXT("{0} is read-only."), TEXT("{0} 是只读的。")), FText::FromString(ProfileDisplayName));
+		}
+		return FText::Format(AssetDoctor::Tr(TEXT("{0} could not be written."), TEXT("写不进 {0}。")), FText::FromString(ProfileDisplayName));
+	}
+
+	/** The change as the user is told about it once it is in the file. */
+	FText SavedNotice(bool bCreated, const FString& SourceControlError)
+	{
+		const FText Name = FText::FromString(ProfileDisplayName);
+		if (!SourceControlError.IsEmpty())
+		{
+			return FText::Format(AssetDoctor::Tr(TEXT("Saved to {0}, but source control could not check it out or mark it for add ({1}). Do that yourself before you submit."),
+				TEXT("已写入 {0}，但版本控制没能签出或标记添加（{1}）。提交前请自己处理。")), Name, FText::FromString(SourceControlError));
+		}
+		if (bCreated)
+		{
+			return FText::Format(AssetDoctor::Tr(TEXT("Created {0} with the default rules and this change. Commit it to share the profile with the team."),
+				TEXT("已创建 {0}，里面是默认规则和这一处改动。提交进版本控制，全队才共享。")), Name);
+		}
+		return FText::GetEmpty();
+	}
+
+	FAssetDoctorProfileStore::FWriteResult AddToProfile(EProfileList List, const FString& Item)
+	{
+		const std::string Utf8 = ToUtf8(Item);
+		FAssetDoctorProfileStore::FWriteResult Result;
+		Result.File = FAssetDoctorProfileStore::GetProfilePath();
+		const bool bExisted = IFileManager::Get().FileExists(*Result.File);
+		Result.bCreated = !bExisted;
+
+		// The tree to edit: the file as it is, or the whole profile in force when there is no file yet.
+		FJsonNode Root;
+		FText Why;
+		bool bEditable = true;
+		if (bExisted)
+		{
+			FString Text;
+			FString Error;
+			if (!FFileHelper::LoadFileToString(Text, *Result.File))
+			{
+				bEditable = false;
+				Why = FText::Format(AssetDoctor::Tr(TEXT("{0} could not be read."), TEXT("读不了 {0}。")), FText::FromString(ProfileDisplayName));
+			}
+			else if (!ParseTree(Text, Root, Error))
+			{
+				bEditable = false;
+				Why = FText::Format(AssetDoctor::Tr(TEXT("{0} is not valid JSON ({1}), so it was left as it is."), TEXT("{0} 不是合法的 JSON（{1}），没有动它。")),
+					FText::FromString(ProfileDisplayName), FText::FromString(Error));
+			}
+		}
+		else
+		{
+			Root = AssetDoctor::WriteProfile(FAssetDoctorProfileStore::LoadWithInfo().Profile);
+		}
+		if (bEditable && !AddToTree(Root, List, Utf8))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} holds a field that should be a list and is not, so it was left as it is."), TEXT("{0} 里有本该是列表的字段不是列表，没有动它。")),
+				FText::FromString(ProfileDisplayName));
+		}
+
+		if (bEditable)
+		{
+			const bool bSourceControl = USourceControlHelpers::IsEnabled();
+			FString SourceControlError;
+			auto CheckOutOrAdd = [&]
+			{
+				if (bSourceControl && !USourceControlHelpers::CheckOutOrAddFile(Result.File, true))
+				{
+					SourceControlError = USourceControlHelpers::LastErrorMsg().ToString();
+					if (SourceControlError.IsEmpty())
+					{
+						SourceControlError = AssetDoctor::Tr(TEXT("no reason given"), TEXT("没有给出原因")).ToString();
+					}
+				}
+			};
+			if (bExisted)
+			{
+				CheckOutOrAdd(); // a file under source control is read-only until it is checked out
+			}
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(Result.File), true);
+			if (FFileHelper::SaveStringToFile(FromUtf8(AssetDoctor::ToJsonText(Root)), *Result.File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			{
+				if (!bExisted)
+				{
+					CheckOutOrAdd(); // a new file can only be added once it exists
+				}
+				Result.bSaved = true;
+				Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
+				return Result;
+			}
+			Why = WhyNotWritten(Result.File, bExisted);
+		}
+
+		// Not in the file: the change holds for this session.
+		AssetDoctor::FProfile& Session = SessionChanges();
+		AddSessionChange(List == EProfileList::IgnoredIssues ? Session.IgnoredIssues : List == EProfileList::IgnoredAssets ? Session.IgnoredAssets : Session.ExcludedFolders, Utf8);
+		Result.bCreated = false;
+		Result.Notice = SessionOnly(Why);
+		return Result;
+	}
+}
+
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::IgnoreIssue(const FString& Key)
+{
+	return AddToProfile(EProfileList::IgnoredIssues, Key);
+}
+
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::IgnoreAsset(const FString& PackageName)
+{
+	return AddToProfile(EProfileList::IgnoredAssets, PackageName);
+}
+
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::ExcludeFolder(const FString& Folder)
+{
+	return AddToProfile(EProfileList::ExcludedFolders, Folder);
+}
+
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::RestoreDefault()
+{
+	SessionChanges() = AssetDoctor::FProfile();
+	FWriteResult Result;
+	Result.File = GetProfilePath();
+	Result.bSaved = true;
+	if (!IFileManager::Get().FileExists(*Result.File))
+	{
+		return Result;
+	}
+	if (USourceControlHelpers::IsEnabled())
+	{
+		// Marking for delete removes the local file too. A file that is not under source control (yet) is simply deleted below.
+		USourceControlHelpers::MarkFileForDelete(Result.File, true);
+	}
+	if (IFileManager::Get().FileExists(*Result.File) && !IFileManager::Get().Delete(*Result.File, false, true, true))
+	{
+		Result.bSaved = false;
+		Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("{0} could not be deleted, so the project still uses it."), TEXT("删不掉 {0}，项目仍在用它。")), FText::FromString(ProfileDisplayName));
+		return Result;
+	}
+	// The folder only held the profile; leave nothing behind when it is empty.
+	IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Result.File), false, false);
+	return Result;
 }
 
 AssetDoctor::FProfile FAssetDoctorProfileStore::Load()
