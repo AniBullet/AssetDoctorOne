@@ -14,7 +14,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace
+namespace PanelTestLocal
 {
 	std::size_t IndexOfStandard(const AssetDoctor::FProfile& Profile, const char* Standard)
 	{
@@ -40,6 +40,8 @@ namespace
 		return nullptr;
 	}
 }
+
+using namespace PanelTestLocal;
 
 // The rules page builds with every row open, saves each edit to Config/AssetDoctorOne/Profile.json, keeps what it does not know,
 // and goes back to "no file" on restore. The widgets are built for real, so a control that cannot be made fails here.

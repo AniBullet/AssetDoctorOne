@@ -30,11 +30,12 @@ using AssetDoctor::FromUtf8;
 using AssetDoctor::ToUtf8;
 using AssetDoctor::Tr;
 
-namespace
+// A named namespace: a unity build merges this file with the panel, which has its own helpers and colors.
+namespace RulesPageLocal
 {
-	const FLinearColor ColorWarning(1.f, 0.6f, 0.3f);
-	const FLinearColor ColorError(1.f, 0.37f, 0.37f);
-	const FLinearColor ColorInfo(0.44f, 0.7f, 1.f);
+	const FLinearColor PageWarning(1.f, 0.6f, 0.3f);
+	const FLinearColor PageError(1.f, 0.37f, 0.37f);
+	const FLinearColor PageInfo(0.44f, 0.7f, 1.f);
 
 	// The columns of the overview table and of its header, so they line up.
 	constexpr float ColumnScope = 0.30f;
@@ -104,6 +105,8 @@ namespace
 			];
 	}
 }
+
+using namespace RulesPageLocal;
 
 // ---------------------------------------------------------------- state
 
@@ -500,13 +503,13 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNotices()
 	};
 	if (!Notice.IsEmpty())
 	{
-		AddNotice(Notice, ColorInfo);
+		AddNotice(Notice, PageInfo);
 	}
 	if (Loaded.bUnreadable && !Loaded.File.IsEmpty())
 	{
 		AddNotice(FText::Format(Tr(TEXT("{0} is not valid JSON, so it is not in force (the project settings apply) and it cannot be edited here: {1}\nFix it by hand, or restore the defaults."),
 			TEXT("{0} 不是合法的 JSON，没有生效（改用项目设置），也不能在这里编辑：{1}\n请手动改好，或恢复默认。")),
-			FText::FromString(ProfileName), FText::FromString(Loaded.Problems.Num() > 0 ? Loaded.Problems[0] : FString())), ColorError);
+			FText::FromString(ProfileName), FText::FromString(Loaded.Problems.Num() > 0 ? Loaded.Problems[0] : FString())), PageError);
 	}
 	else if (Loaded.Problems.Num() > 0)
 	{
@@ -522,7 +525,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNotices()
 		{
 			Lines.Add(FText::Format(Tr(TEXT("  ... and {0} more"), TEXT("  ……另有 {0} 处")), Loaded.Problems.Num() - MaxListed));
 		}
-		AddNotice(FText::Join(FText::FromString(TEXT("\n")), Lines), ColorWarning);
+		AddNotice(FText::Join(FText::FromString(TEXT("\n")), Lines), PageWarning);
 	}
 	return Box;
 }
@@ -900,11 +903,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeRuleRow(int32 Index, const AssetD
 	];
 	if (Rule.bDeep)
 	{
-		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)[ MakeTag(Tr(TEXT("deep scan"), TEXT("深度检查")), ColorInfo) ];
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)[ MakeTag(Tr(TEXT("deep scan"), TEXT("深度检查")), PageInfo) ];
 	}
 	if (Rule.bAutoFix)
 	{
-		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)[ MakeTag(Tr(TEXT("auto fix"), TEXT("可自动修复")), ColorWarning) ];
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)[ MakeTag(Tr(TEXT("auto fix"), TEXT("可自动修复")), PageWarning) ];
 	}
 	Row->AddSlot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)
 	[
