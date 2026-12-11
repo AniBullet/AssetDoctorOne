@@ -24,7 +24,7 @@
 ## 第一次在本地跑（按顺序）
 
 1. `.\Dev.ps1 link -Project <你的 .uproject>`，再 `.\Dev.ps1 build`。有编译错误：只贴**第一条** error 和它前后几行。
-2. `.\Dev.ps1 test`：引擎内跑命名用例（和 CI 上的主机测试是同一批），以及 `AssetDoctorOne.Panel.RulesPage`：无界面把规则页和整个面板真的构造出来，每个规范的编辑器都展开一遍，改动写进 `Config/AssetDoctorOne/Profile.json` 再读回来。
+2. `.\Dev.ps1 test`：引擎内跑命名用例（和 CI 上的主机测试是同一批），以及 `AssetDoctorOne.Panel.RulesPage`：无界面把规则页和整个面板真的构造出来，每个规范（含单独设置的页签、不检查的文件夹、更多）都选一遍，两种语言的文字引擎字体都画得出，改动写进 `Config/AssetDoctorOne/Profile.json` 再读回来。
 3. `.\Dev.ps1 smoke`：主流程（扫描、建议名、改名、清重定向器、JSON）走一遍，每项一行 `ok` / `FAIL`。也可以在编辑器里 `工具 > 执行 Python 脚本` 选 `Tools/smoke_test.py`；把脚本里 `KEEP` 改成 `True` 会留下测试资产，方便在面板上手点。
 4. 开面板手点一遍，对照 `docs/PLAN.md` 里“要顺带确认的假设”。
 5. `.\BuildAllEngines.ps1`：装了的引擎版本各编一次。

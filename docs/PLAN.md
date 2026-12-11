@@ -59,7 +59,7 @@
 | | 静态网格光照 UV | 警告 | 手动 | v0.1 |
 | | 音频采样率不在允许列表 | 警告 | 手动 | v0.1 |
 | 工具 | 批量改新名字、清理重定向器、导出 HTML 报告、忽略列表 | | | v0.1 |
-| | 面板“规则”页：总览表、点行展开编辑、加一行、自定义参数、排除的文件夹、恢复默认；控件由规范描述生成，每处改动立即写进检查配置 | | | v0.2 |
+| | 面板“规则”页：左边列规范、右边编辑选中的那个（范围页签、参数、规则）、“+ 单独设置”、自定义参数、不检查的文件夹、恢复默认；控件由规范描述生成，每处改动立即写进检查配置 | | | v0.2 |
 | 自动化 | 新建 / 导入资产命名不对时弹提示，点一下进面板修 | | | v0.1 |
 | | 命令行检查（CI）、Python / 蓝图接口、JSON 报告，见 [AGENT_USAGE.md](AGENT_USAGE.md) | | | v0.1 |
 | | 旧项目设置（`DefaultAssetDoctorOne.ini`）自动迁移成检查配置，个人偏好改放编辑器偏好设置 | | | v0.2 |
@@ -92,7 +92,7 @@ AssetDoctorOne (Editor 模块)
 ├─ AssetDoctorTypes      规则、问题、报告的数据结构
 ├─ AssetDoctorOneSettings 个人偏好：新资产命名提示、改名后清重定向器（UDeveloperSettings，编辑器偏好设置，每人每项目，存在 Saved/Config 下）；检查什么不在这里，在 Profile.json
 ├─ SAssetDoctorPanel     面板 (Slate)：体检结果、规则两页
-├─ SAssetDoctorRulesPage 规则页 (Slate)：总览表 + 展开编辑，按规范描述逐类生成控件（选项下拉、自定义输入框、规则勾选、文件夹 / 类选择器），没有逐个规范的代码
+├─ SAssetDoctorRulesPage 规则页 (Slate)：左列规范、右边编辑选中的规范（范围页签、参数表、规则行），按规范描述逐类生成控件（选项下拉、自定义输入框、规则勾选、文件夹 / 类选择器），没有逐个规范的代码
 └─ AssetDoctorOneModule  标签页 + 内容浏览器右键菜单 (UToolMenus)
 
 Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不是代码，预检和主机测试对着代码查它）
@@ -149,6 +149,13 @@ Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不�
 - 规则页（`SAssetDoctorRulesPage`）：`FContentBrowserModule::Get().CreatePathPicker(FPathPickerConfig)` 的 `OnPathSelected` 默认给内部路径（`/Game/UI`），在 5.1 与 5.9 的头文件里核对过；没有 `DefaultPath` 时不触发初始选中（凭记忆，手测）。类选择器用 `FClassViewerModule::CreateClassViewer`（模块 `ClassViewer`，`EClassViewerMode::ClassPicker`、`EClassViewerDisplayMode::ListView`、`bShowObjectRootClass`、`FOnClassPicked`），选中类写成 `UClass::GetPathName()`（`/Script/Engine.StaticMesh`）；默认不加过滤，类表是否包含所有资产类、搜索框好不好用待手测
 - 规则页下拉用 `FMenuBuilder` 菜单加 `SComboButton`，输入框出错用 `SEditableTextBox::SetError(FText)`，换行的标签用 `SWrapBox::UseAllottedSize`（5.1 与 5.9 的头文件里都有）；面板上两页用 `SSegmentedControl` + `SWidgetSwitcher`
 - 规则页在 `-nullrhi` 的 `UnrealEditor-Cmd` 里能构造出来：自动化测试 `AssetDoctorOne.Panel.RulesPage`（`Dev.ps1 test` 会跑）在 5.9 上通过；真窗口里的交互（点击、弹出菜单、选择器）没有自动化，按原型手测
+- 规则页两栏版（`SAssetDoctorRulesPage`）用到的引擎接口，凭记忆写、由 5.1 与 5.9 的编译确认，真窗口里的样子靠离屏渲染看过、点击和弹出菜单没有自动化：
+  `SGridPanel`（参数表和命名前缀表的“标签列取最长标签的宽度”靠列自动宽；`AddSlot(Column, Row)` 返回可直接接 `[...]` 的槽，5.0 起如此）；
+  `SWrapBox::InnerSlotPadding(FVector2D)`（范围页签和 chip 行的间距）；
+  `SComboButton::ButtonStyle(FAppStyle::Get(), "NoBorder")`（严重级别下拉去框，只留彩色文字和箭头；`HAlign` 默认就是 `HAlign_Fill`，两版头文件里核对过）；
+  `FAppStyle::GetBrush("NoBorder")` 当“什么都不画”的刷子（未选中的列表行、页签下划线）；`FCoreStyle::GetDefaultFontStyle("Bold", 12)` 做窗格标题；
+  `SCheckBox` 的内容里放文字和小标，整行标题可点、悬停显示规则 id 与原因；`SButton::SimulateClick`（自动化测试里点“+ 单独设置”）；
+  没验证的：窄窗口（右栏窄于约 600 px）下的样子——自定义命名表一行约 520 px（标签列取最长的“Blueprint, parent GameplayCueNotify_Actor”），右栏只有竖向滚动，窄了会被截断；勾选框的对勾在离屏渲染里画不出来（已勾的显示成实心蓝块，和已存在的截图一致），真实编辑器里的对勾没有对过；下拉菜单展开后的样子、悬停与按下状态没有离屏渲染过
 - 只改大小写的重命名（`sm_Rock` → `SM_Rock`）在 Windows 上能成功
 - 插件类型的类路径（Niagara、Control Rig、媒体等）
 - `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）

@@ -103,45 +103,59 @@
   .pages { display:flex; gap:2px; padding:0 10px; border-bottom:1px solid var(--line); background:#1b1b1b; }
   .pages button { background:none; border:0; border-bottom:2px solid transparent; padding:7px 14px; color:var(--dim); }
   .pages button.on { color:var(--text); border-bottom-color:var(--blue); }
-  .filechip { border:1px solid var(--line); border-radius:12px; padding:2px 10px; font-size:12px; background:#0f0f0f; color:var(--dim); }
-  .filechip[data-state=custom] { color:var(--orange); border-color:rgba(255,154,77,.5); }
-  .confirm { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 10px; background:rgba(255,95,95,.1); border-top:1px solid var(--line); color:#ffb0b0; }
+  /* The rules page: a list of standards on the left, the selected one on the right. One spacing scale (4 / 8 / 12 / 16), rule rows 28 high, list rows 30 high. */
+  .rtop { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); }
+  .rtop .small, .dim { color:var(--dim); } .small { font-size:12px; }
+  .confirm { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 12px; background:rgba(255,95,95,.1); border-bottom:1px solid var(--line); color:#ffb0b0; }
   .confirm span { flex:1 1 240px; }
-  .addpanel { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:9px 10px; background:#202020; border-top:1px solid var(--line); }
-  .addpanel .step { color:var(--dim); font-size:12px; }
   select { font:inherit; color:var(--text); background:#0f0f0f; border:1px solid var(--line); border-radius:4px; padding:3px 6px; max-width:100%; }
   select:disabled, input:disabled { opacity:.45; }
-  table.prof { width:100%; border-collapse:collapse; font-size:13px; }
-  table.prof th { text-align:left; padding:6px 10px; background:var(--panel2); border-top:1px solid var(--line); color:var(--dim); font-weight:600; }
-  table.prof td { padding:7px 10px; border-top:1px solid #2a2a2a; vertical-align:top; }
-  table.prof tr.entry { cursor:pointer; background:var(--row); }
-  table.prof tr.entry:hover { background:#262626; }
-  table.prof tr.entry.open { background:#2a2a2a; }
-  table.prof tr.entry.off td { opacity:.5; }
-  table.prof td.cnt { white-space:nowrap; text-align:right; }
-  table.prof small { color:var(--dim); }
-  table.prof tr.editor > td { background:#1b1b1b; padding:10px 14px 14px 28px; cursor:default; }
-  .ed { display:grid; gap:10px; }
-  .ed .line { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .ed .line > label:first-child, .ed h4 { color:var(--dim); font-size:12px; min-width:140px; font-weight:600; margin:0; }
-  .ed .prow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .ed .prow > label { min-width:140px; color:var(--dim); font-size:12px; }
-  .ed .rrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:3px 0; border-top:1px solid #262626; }
-  .ed .rrow code { font:12px Consolas,Menlo,monospace; color:var(--dim); min-width:190px; }
-  .ed .rrow .rt { flex:1 1 160px; }
-  .ed .rrow select[data-sev] { width:150px; } /* one width whatever it says, so the column lines up */
-  .ed .dim, .dim { color:var(--dim); }
-  .ed table { border-collapse:collapse; font-size:12px; }
-  table.prof .ed table td { padding:1px 8px 1px 0; border-top:0; vertical-align:middle; }
+  .split { display:flex; min-height:540px; }
+  .nav { width:200px; flex:none; padding:4px 0; background:#1f1f1f; border-right:1px solid var(--line); }
+  .nav button { display:flex; align-items:center; gap:8px; width:100%; height:30px; padding:0 12px 0 10px; background:none; border:0; border-left:2px solid transparent; text-align:left; }
+  .nav button:hover { background:#262626; }
+  .nav button.on { background:#2f3b4a; border-left-color:var(--blue); }
+  .nav .n { flex:1; } .nav .n small { margin-left:4px; font-size:11px; }
+  .nav button.off .n, .nav button.muted .n { color:var(--dim); }
+  .nav .sep { margin:4px 0; border-top:1px solid var(--line); }
+  .pane { flex:1; min-width:0; padding:12px 16px 16px; display:flex; flex-direction:column; gap:16px; }
+  .pane h3 { font-size:15px; margin:0; }
+  .pane h4 { margin:0 0 4px; font-size:12px; color:var(--dim); font-weight:600; }
+  .pane p { margin:0; color:var(--dim); font-size:12px; }
+  .phead { display:flex; align-items:center; gap:12px; }
+  .phead label { display:flex; align-items:center; gap:4px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; align-items:center; border-bottom:1px solid var(--line); }
+  .tabs button { background:none; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; padding:4px 10px; color:var(--dim); }
+  .tabs button:hover { color:var(--text); }
+  .tabs button.on { color:var(--text); border-bottom-color:var(--blue); }
+  .tabs button.link { color:var(--info); font-size:12px; }
+  .addpanel { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 12px; background:#202020; border-radius:3px; }
+  .scope { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .scope > .dim { min-width:48px; }
+  .body { border:0; padding:0; margin:0; min-width:0; display:flex; flex-direction:column; gap:16px; }
+  .grid { display:grid; grid-template-columns:max-content 1fr; gap:4px 12px; align-items:center; }
+  .grid .pl { color:var(--dim); }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .grid select { min-width:160px; }
+  .ntable { display:grid; grid-template-columns:max-content 100px 100px 24px; gap:2px 6px; align-items:center; margin:0 0 4px; }
+  .ntable code { font:12px Consolas,Menlo,monospace; color:var(--dim); }
+  .ntable input { width:100px; padding:1px 8px; }
+  .ntable button { padding:0; }
+  .rule { display:flex; align-items:center; gap:8px; height:28px; }
+  .rule > label { flex:1; display:flex; align-items:center; gap:8px; min-width:0; }
+  .rule.off .rt { color:var(--dim); }
+  .rule select { width:130px; background:none; border-color:transparent; font-size:12px; }
+  .rule select:hover:not(:disabled) { background:#2a2a2a; }
+  .rule select.error { color:var(--red); } .rule select.warning { color:var(--orange); } .rule select.info { color:var(--info); }
+  .rule select:disabled { color:var(--dim); opacity:1; }
+  .rule .tag { background:none; padding:0; font-size:11px; }
+  .foot { display:flex; padding:0; border:0; }
   input.bad { border-color:var(--red); }
-  .tag.deep { background:rgba(111,179,255,.15); color:var(--info); }
+  .tag.deep { color:var(--info); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .chips .chip button { background:none; border:0; color:var(--dim); padding:0 0 0 4px; }
-  .rulesfoot { padding:6px 10px 10px; }
-  .rulesfoot h3 { font-size:13px; margin:12px 0 6px; }
-  .rulesfoot p { color:var(--dim); font-size:12px; margin:6px 0; }
-  .rulesfoot details summary { cursor:pointer; color:var(--dim); font-size:12px; }
-  .rulesfoot pre.code { max-height:260px; overflow:auto; }
+  details summary { cursor:pointer; color:var(--dim); font-size:12px; }
+  pre.code { max-height:260px; overflow:auto; }
   .modal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:grid; place-items:center; z-index:20; }
   .modal .card { background:var(--panel); border:1px solid #555; border-radius:6px; width:min(420px,92vw); box-shadow:0 8px 24px rgba(0,0,0,.6); }
   .modal h3 { margin:0; padding:10px 12px; font-size:14px; border-bottom:1px solid var(--line); }
@@ -222,21 +236,15 @@
     </div>
 
     <div id="rulesPage" hidden>
-      <div class="bar">
-        <span class="filechip" id="fileState"></span>
+      <div class="rtop">
+        <span class="dim small" id="fileState"></span>
         <span class="grow"></span>
-        <button class="btn" id="addRowBtn"></button>
         <button class="btn" id="resetBtn"></button>
       </div>
       <div class="confirm" id="resetConfirm" hidden><span id="resetText"></span><button class="btn" id="resetYes"></button><button class="btn ghost" id="resetNo"></button></div>
-      <div class="addpanel" id="addPanel" hidden></div>
-      <div class="scrollx"><table class="prof" id="profileTable"><thead><tr><th></th><th></th><th></th><th></th></tr></thead><tbody></tbody></table></div>
-      <div class="rulesfoot">
-        <p id="priorityHint"></p>
-        <h3 id="excludedTitle"></h3>
-        <div class="chips"><span class="chips" id="excludedList"></span><button class="btn" data-act="pickExcluded" id="pickExcludedBtn"></button></div>
-        <p id="ignoredNote"></p>
-        <details open><summary id="jsonTitle"></summary><pre class="code" id="jsonPreview"></pre></details>
+      <div class="split">
+        <div class="nav" id="nav"></div>
+        <div class="pane" id="pane"></div>
       </div>
     </div>
     <div class="modal" id="picker" hidden></div>
@@ -277,12 +285,11 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>撤销改名</td><td>修复后的结果条上有“撤销改名”，把刚改的名字一键改回去（到下次扫描前有效）。</td><td>批量改名最让人不放心的是“改错了怎么办”。</td></tr>
     <tr><td>快捷键</td><td>F5 重新扫描，Ctrl+F 跳到搜索框。</td><td>改完一批手动问题后按一下就知道还剩多少。</td></tr>
     <tr><td>导出</td><td>一个下拉：HTML 报告、JSON 文件、复制 JSON、复制诊断信息。</td><td>给人、给脚本、给 AI、给反馈问题，各有一条最短的路。</td></tr>
-    <tr><td>规则页：总览</td><td>面板第二个页签。一张只读表：管哪些 → 规范 → 方案 / 关键参数 → 开着几条规则。没有配置文件时顶上写“使用插件内置默认”，改过后写出文件路径。</td><td>新人看一眼就知道项目约定了什么；零文件的状态看得见。</td></tr>
-    <tr><td>规则页：展开编辑</td><td>点一行，下面展开编辑器（一次只开一行）：规范、参数、严重级别都是下拉，规则是勾选框，文件夹和资产类型用选择器点选，留空 = 全部。</td><td>以选择为主，不用记字段名，也不用手打路径。</td></tr>
-    <tr><td>规则页：自定义参数</td><td>参数下拉里最后一项是“自定义…”，选了才出现输入框（数字、名称、逗号分隔的列表）；命名方案选“自定义”才出现前缀表，可以加项目自己的类（★）。填错的输入框标红。</td><td>平时界面保持简单，需要时一步到位。</td></tr>
-    <tr><td>规则页：加一行</td><td>先选规范，再选管哪些（文件夹、资产类型），点“添加”后新行直接展开，接着调参数和规则。</td><td>想表达“UI 文件夹的贴图不查 2 的幂”只要两步选择加一个勾。</td></tr>
-    <tr><td>规则页：恢复默认</td><td>先确认，再删掉配置文件、回到内置默认。没改过时按钮是灰的。</td><td>改乱了能重来；也是删文件即还原的那条约定。</td></tr>
-    <tr><td>规则页：优先级和预览</td><td>页脚一句话讲清“更具体的条目优先”；排除的文件夹在这里选；底部实时显示将要保存的 Profile.json。</td><td>人和 AI 看到的是同一份内容，团队改动在版本控制里能看 diff。</td></tr>
+    <tr><td>规则页：左选右改</td><td>面板第二个页签。左边一列规范（名称、开着几条规则 / “关”、深度检查标一下），右边是选中规范的全部内容：标题和“启用”、范围页签、参数、规则。“不检查的文件夹”和“更多”排在列表末尾。没有配置文件时顶上写“使用插件内置默认”，改过后写出文件路径。</td><td>一次只看一个规范，页面上只剩下一种东西可点；新人点一圈就知道项目约定了什么；零文件的状态看得见。</td></tr>
+    <tr><td>规则页：范围页签</td><td>每个规范的条目按文件里的顺序排成页签，第一个是“全部资产”；最后的“+ 单独设置”展开一条小条：选文件夹和类型，点“添加”后新页签直接选中。单独设置的页签下面显示范围，可以改，也可以“删除这个单独设置”。</td><td>“UI 文件夹的贴图不查 2 的幂”只要选范围再取消一个勾；范围永远在眼前，不会和总览表里的重复文字混在一起。</td></tr>
+    <tr><td>规则页：参数和规则</td><td>参数是一张两列表：灰色标签对齐，下拉最小 160 宽，选“自定义…”才出现输入框，命名方案自定义才出现前缀表。规则每条 28 高：勾选框、名称（悬停看规则 id 和原因）、“可自动修复”“深度”小标，右边严重级别一律同宽，用颜色区分，关着的规则显示灰色“关”。条目关掉时参数和规则仍显示，但不能改。</td><td>以选择为主，不用记字段名，也不用手打路径；一列同宽的控件看起来整齐。</td></tr>
+    <tr><td>规则页：恢复默认</td><td>顶上右侧的按钮，先确认，再删掉配置文件、回到内置默认。没改过时按钮是灰的。</td><td>改乱了能重来；也是删文件即还原的那条约定。</td></tr>
+    <tr><td>规则页：更多</td><td>忽略的资产和问题数（结果页的“忽略”写在这里）、优先级怎么算、可展开的 Profile.json 预览。</td><td>人和 AI 看到的是同一份内容，团队改动在版本控制里能看 diff。</td></tr>
   </table>
   </div>
 
@@ -568,17 +575,17 @@ const STANDARDS = [
 const FOLDERS = ['/Game', '/Game/Characters', '/Game/Characters/Yakumo', '/Game/Core', '/Game/Core/Components', '/Game/Developers', '/Game/Env', '/Game/Env/Materials', '/Game/Env/Rocks', '/Game/Maps', '/Game/ThirdParty', '/Game/UI'];
 const TYPES = [['StaticMesh'], ['SkeletalMesh'], ['Texture2D'], ['TextureCube'], ['Material'], ['MaterialInstanceConstant'], ['MaterialFunction'], ['Blueprint'], ['WidgetBlueprint'], ['AnimSequence'], ['SoundWave'], ['SoundCue'], ['DataTable'], ['NiagaraSystem'], ['World'], ['MyGameDataAsset', true]]
   .map(([id, project]) => ({ id, project: !!project }));
-const PREFIX_SEED = [['StaticMesh', 'SM_'], ['SkeletalMesh', 'SK_'], ['Texture2D', 'T_'], ['Material', 'M_'], ['MaterialInstanceConstant', 'MI_'], ['Blueprint', 'BP_'], ['WidgetBlueprint', 'WBP_'], ['AnimSequence', 'AS_'], ['SoundWave', 'A_'], ['DataTable', 'DT_'], ['NiagaraSystem', 'FXS_']];
+const PREFIX_SEED = [['StaticMesh', 'SM_'], ['SkeletalMesh', 'SK_'], ['Texture2D', 'T_'], ['Material', 'M_'], ['MaterialInstanceConstant', 'MI_'], ['Blueprint', 'BP_'], ['WidgetBlueprint', 'WBP_'], ['AnimSequence', 'AS_'], ['SoundWave', 'A_'], ['DataTable', 'DT_'], ['NiagaraSystem', 'FXS_']].map(([t, p]) => [t, p, '']);
 const STD = id => STANDARDS.find(s => s.id === id);
 const tablePid = e => STD(e.std).params.find(x => x.options.some(o => o.custom === 'table')).id;
 
-let profile, touched, expanded, picker, addDraft, resetAsk, uid = 0;
+let profile, touched, sel, selEntry, adding, picker, resetAsk, uid = 0;
 function defaultEntry(std, scope) {
   const s = typeof std === 'string' ? STD(std) : std;
   return { id:++uid, std:s.id, folders:[...(scope?.folders || [])], types:[...(scope?.types || [])], enabled:true,
     params:Object.fromEntries(s.params.map(p => [p.id, p.def])), custom:{}, rules:{} };
 }
-function resetProfile() { profile = { entries:STANDARDS.map(s => defaultEntry(s)), excluded:[] }; touched = false; expanded = null; addDraft = null; resetAsk = false; }
+function resetProfile() { profile = { entries:STANDARDS.map(s => defaultEntry(s)), excluded:[] }; touched = false; sel = STANDARDS[0].id; selEntry = (baseOf(sel) || {}).id ?? null; adding = null; resetAsk = false; }
 
 function ruleState(e, r) { const o = e.rules[r.id]; return o === 'off' ? { on:false, sev:r.sev } : o ? { on:true, sev:o } : { on:r.on, sev:r.sev }; }
 function setRule(e, r, on, sev) { // 只存和默认不同的部分
@@ -594,7 +601,7 @@ function paramValue(e, p) { // 值不在选项里就是自定义值
     case 'name': return String(c);
     case 'list': return parts();
     case 'listNum': return parts().map(Number);
-    case 'table': return Object.fromEntries(c);
+    case 'table': return Object.fromEntries(c.map(([t, p, s]) => [t, s ? { prefix:p, suffix:s } : p]));
   }
 }
 function customBad(e, p) {
@@ -604,13 +611,6 @@ function customBad(e, p) {
   if (o.custom === 'listNum') return !String(c).trim() || String(c).split(',').some(x => !/^\d+$/.test(x.trim()));
   if (o.custom === 'table') return !c.length;
   return !String(c).trim();
-}
-function paramText(e, p) {
-  const o = p.options.find(o => o.v === e.params[p.id]);
-  if (!o.custom) return L(o.label);
-  if (customBad(e, p)) return '⚠';
-  if (o.custom === 'table') return `${e.custom[p.id].length} ${T('prefixes', '条前缀')}`;
-  const v = paramValue(e, p); return Array.isArray(v) ? v.join(', ') : String(v);
 }
 function entryJson(e) {
   const o = { standard:e.std };
@@ -629,90 +629,109 @@ function scopeText(e) {
   if (!e.folders.length && !e.types.length) return T('Everything', '全部资产');
   return (e.folders.length ? e.folders.join(', ') : T('All folders', '全部文件夹')) + (e.types.length ? ' · ' + e.types.join(', ') : '');
 }
-const sumText = e => { const s = STD(e.std); return s.params.length ? s.params.map(p => `${L(p.title)} <b>${esc(paramText(e, p))}</b>`).join(' · ') : '<span class="dim">—</span>'; };
 const chips = list => list.length ? list.map(x => `<span class="chip">${esc(x)}</span>`).join('') : `<span class="dim">${T('all', '全部')}</span>`;
 
-function editorHtml(e) {
+const baseOf = std => profile.entries.find(e => e.std === std && !e.folders.length && !e.types.length);
+const entriesOf = std => profile.entries.filter(e => e.std === std);
+const curEntry = () => STD(sel) && selEntry != null ? entryById(selEntry) : null;
+function selectNav(id) { sel = id; adding = null; selEntry = STD(id) ? (baseOf(id) || {}).id ?? null : null; }
+
+function renderNav() {
+  const row = (id, title, cnt, cls = '', extra = '') => `<button data-nav="${id}" class="${sel === id ? 'on' : ''} ${cls}"><span class="n">${esc(title)}${extra}</span><span class="dim small cnt">${cnt}</span></button>`;
+  $('nav').innerHTML = STANDARDS.map(s => {
+    const b = baseOf(s.id), [on, all] = ruleCounts(b || defaultEntry(s));
+    return row(s.id, L(s.title), b && !b.enabled ? T('off', '关') : `${on}/${all}`, b && !b.enabled ? 'off' : '', s.deep ? `<small class="dim">${T('deep', '深度')}</small>` : '');
+  }).join('') + `<div class="sep"></div>` +
+    row('_excluded', T('Excluded folders', '不检查的文件夹'), profile.excluded.length || '', 'muted') + row('_more', T('More', '更多'), '', 'muted');
+}
+
+function paramsHtml(e) {
   const s = STD(e.std);
-  const params = s.params.map(p => {
+  if (!s.params.length) return '';
+  return `<section><h4>${T('Parameters', '参数')}</h4><div class="grid">` + s.params.map(p => {
     const o = p.options.find(o => o.v === e.params[p.id]);
-    let h = `<div class="prow"><label>${esc(L(p.title))}</label><select data-param="${p.id}">` +
+    let h = `<label class="pl">${esc(L(p.title))}</label><div class="ctl"><select data-param="${p.id}">` +
       p.options.map(x => `<option value="${esc(x.v)}" ${x.v === o.v ? 'selected' : ''}>${esc(L(x.label))}${x.v === p.def ? T(' (default)', '（默认）') : ''}</option>`).join('') + `</select>`;
     if (o.custom && o.custom !== 'table') h += `<input type="text" data-custom="${p.id}" class="${customBad(e, p) ? 'bad' : ''}" value="${esc(String(e.custom[p.id]))}" placeholder="${o.custom === 'number' ? T('number', '数字') : o.custom === 'name' ? T('name', '名称') : T('comma separated', '用逗号分隔')}">`;
     h += `</div>`;
     if (o.custom === 'table') {
       const used = new Set(e.custom[p.id].map(r => r[0]));
-      h += `<table id="prefixTable"><tbody>` + e.custom[p.id].map(([t, v]) => `<tr data-type="${esc(t)}"><td><code>${esc(t)}</code></td><td><input type="text" data-prefix="${esc(t)}" value="${esc(v)}" size="8"></td><td><button class="btn ghost" data-act="rmPrefix" data-type="${esc(t)}" title="${T('Remove', '删除')}">×</button></td></tr>`).join('') + `</tbody></table>` +
-        `<div class="prow"><select id="newPrefixType">${TYPES.filter(t => !used.has(t.id)).map(t => `<option value="${t.id}">${t.id}${t.project ? ' ★' : ''}</option>`).join('')}</select>` +
-        `<input type="text" id="newPrefixValue" size="8" placeholder="${T('prefix', '前缀')}"><button class="btn" id="addPrefixBtn">${T('Add type', '加一个类型')}</button>` +
-        `<span class="dim">${T('★ = a class from your project', '★ = 项目自己的类')}</span></div>`;
+      h += `<span></span><div><div class="ntable" id="prefixTable">` + e.custom[p.id].map(([t, pre, suf]) => `<span data-type="${esc(t)}" class="trow"><code>${esc(t)}</code></span>` +
+        `<input type="text" data-prefix="${esc(t)}" value="${esc(pre)}" placeholder="${T('prefix', '前缀')}"><input type="text" data-suffix="${esc(t)}" value="${esc(suf || '')}" placeholder="${T('suffix', '后缀')}">` +
+        `<button class="btn ghost" data-act="rmPrefix" data-type="${esc(t)}" title="${T('Remove', '移除')}">×</button>`).join('') + `</div>` +
+        `<div class="ctl"><input type="text" id="newPrefixValue" size="8" placeholder="${T('prefix for the new type', '新类型的前缀')}"><select id="newPrefixType">${TYPES.filter(t => !used.has(t.id)).map(t => `<option value="${t.id}">${t.id}${t.project ? ' ★' : ''}</option>`).join('')}</select>` +
+        `<button class="btn" id="addPrefixBtn">${T('Add type', '添加类型')}</button><span class="dim small">${T('★ = a class from your project', '★ = 项目自己的类')}</span></div></div>`;
     }
     return h;
-  }).join('');
-  const rules = s.rules.map(r => { const st = ruleState(e, r);
-    return `<div class="rrow"><input type="checkbox" data-rule="${r.id}" ${st.on ? 'checked' : ''}><code>${r.id}</code><span class="rt">${esc(L(r.title))}</span>` +
-      (r.deep ? `<span class="tag deep">${T('deep scan', '深度检查')}</span>` : '') + (r.fix ? `<span class="tag fix">${T('auto fix', '可自动修复')}</span>` : '') +
-      `<select data-sev="${r.id}" ${st.on ? '' : 'disabled'}>${Object.keys(SEV).map(k => `<option value="${k}" ${k === st.sev ? 'selected' : ''}>${L(SEV[k])}${k === r.sev ? T(' (default)', '（默认）') : ''}</option>`).join('')}</select></div>`; }).join('');
-  return `<tr class="editor" data-id="${e.id}"><td colspan="4"><div class="ed">` +
-    `<div class="line"><label>${T('Standard', '规范')}</label><select data-f="standard">${STANDARDS.map(x => `<option value="${x.id}" ${x.id === e.std ? 'selected' : ''}>${esc(L(x.title))}${x.deep ? T(' (deep scan)', '（深度检查）') : ''}</option>`).join('')}</select>` +
-      `<label><input type="checkbox" data-f="enabled" ${e.enabled ? 'checked' : ''}> ${T('On', '启用这一条')}</label></div>` +
-    `<div class="line"><label>${T('Folders', '文件夹')}</label><span class="chips">${chips(e.folders)}</span><button class="btn" data-act="pickFolders">${T('Pick folders…', '选择文件夹…')}</button></div>` +
-    `<div class="line"><label>${T('Asset types', '资产类型')}</label><span class="chips">${chips(e.types)}</span><button class="btn" data-act="pickTypes">${T('Pick types…', '选择类型…')}</button><span class="dim">${T('Empty = all', '留空 = 全部')}</span></div>` +
-    (params ? `<div><h4>${T('Parameters', '参数')}</h4>${params}</div>` : '') +
-    `<div><h4>${T('Rules', '规则')}</h4>${rules}</div>` +
-    `<div class="line"><button class="btn ghost" data-act="collapse">${T('Collapse', '收起')}</button><span class="grow"></span><button class="btn ghost" data-act="removeEntry">${T('Remove this row', '删除这一行')}</button></div>` +
-    `</div></td></tr>`;
+  }).join('') + `</div></section>`;
 }
-function renderTable() {
-  const th = document.querySelectorAll('#profileTable thead th');
-  [T('Applies to', '管哪些'), T('Standard', '规范'), T('Scheme / key parameters', '方案 / 关键参数'), T('Rules on', '开着的规则')].forEach((t, i) => th[i].textContent = t);
-  $('profileTable').querySelector('tbody').innerHTML = profile.entries.map(e => {
-    const s = STD(e.std), [on, all] = ruleCounts(e);
-    return `<tr class="entry ${expanded === e.id ? 'open' : ''} ${e.enabled ? '' : 'off'}" data-id="${e.id}" data-std="${e.std}">` +
-      `<td data-scope>${esc(scopeText(e))}</td><td>${expanded === e.id ? '▾' : '▸'} <b>${esc(L(s.title))}</b>${lang === 'zh' ? ` <small>${s.id}</small>` : ''}${s.deep ? ` <span class="tag deep">${T('deep scan', '深度检查')}</span>` : ''}</td>` +
-      `<td data-sum>${e.enabled ? sumText(e) : `<span class="dim">${T('This standard is switched off here', '这一条把整套规范关了')}</span>`}</td><td class="cnt" data-cnt>${e.enabled ? `${on} / ${all}` : T('off', '关')}</td></tr>` +
-      (expanded === e.id ? editorHtml(e) : '');
-  }).join('');
+function rulesHtml(e) {
+  const s = STD(e.std);
+  return `<section><h4>${T('Rules', '规则')}</h4>` + s.rules.map(r => { const st = ruleState(e, r);
+    return `<div class="rule ${st.on ? '' : 'off'}"><label title="${r.id}"><input type="checkbox" data-rule="${r.id}" ${st.on ? 'checked' : ''}><span class="rt">${esc(L(r.title))}</span>` +
+      (r.fix ? `<span class="tag fix">${T('auto fix', '可自动修复')}</span>` : '') + (r.deep ? `<span class="tag deep">${T('deep', '深度')}</span>` : '') + `</label>` +
+      `<select data-sev="${r.id}" class="${st.on ? st.sev : ''}" ${st.on ? '' : 'disabled'}>` +
+      (st.on ? Object.keys(SEV).map(k => `<option value="${k}" ${k === st.sev ? 'selected' : ''}>${L(SEV[k])}${k === r.sev ? T(' (default)', '（默认）') : ''}</option>`).join('') : `<option>${T('Off', '关')}</option>`) +
+      `</select></div>`; }).join('') + `</section>`;
 }
-function renderJson() {
+const chipRemovable = (list, act) => list.map(x => `<span class="chip" data-chip="${esc(x)}">${esc(x)}<button data-act="${act}" data-v="${esc(x)}" title="${T('Remove', '移除')}">×</button></span>`).join('');
+function addStripHtml() {
+  const n = adding.folders.length + adding.types.length;
+  return `<div class="addpanel" id="addPanel"><span id="addScope" class="chips">${n ? chipRemovable(adding.folders, 'rmAddFolder') + chipRemovable(adding.types, 'rmAddType') : `<span class="dim">${T('Everything (pick folders or types to narrow it down)', '全部资产（选文件夹或类型来缩小范围）')}</span>`}` +
+    `<button class="btn" data-act="pickFolders">${T('Add folder…', '添加文件夹…')}</button><button class="btn" data-act="pickTypes">${T('Add type…', '添加类型…')}</button></span>` +
+    `<span class="grow"></span><button class="btn primary" id="addConfirm" ${n ? '' : 'disabled'}>${T('Add', '添加')}</button><button class="btn ghost" id="addCancel">${T('Cancel', '取消')}</button></div>`;
+}
+function standardHtml() {
+  const s = STD(sel), e = curEntry(), list = entriesOf(sel);
+  const tabs = (baseOf(sel) ? '' : `<button class="tab ${e ? '' : 'on'}" data-tab="">${T('Everything', '全部资产')}</button>`) +
+    list.map(x => `<button class="tab ${e && x.id === e.id ? 'on' : ''}" data-tab="${x.id}" title="${esc(scopeText(x))}">${esc(scopeText(x))}</button>`).join('') +
+    `<button class="link" id="addScopeBtn" data-act="addScope">${T('+ Add override', '+ 单独设置')}</button>`;
+  let h = `<div class="phead"><h3>${esc(L(s.title))}</h3>${e ? `<label><input type="checkbox" data-f="enabled" ${e.enabled ? 'checked' : ''}> ${T('On', '启用')}</label>` : ''}</div><div class="tabs">${tabs}</div>`;
+  if (adding) h += addStripHtml();
+  if (!e) return h + `<div class="nodef"><p>${T('This standard has no row for everything: it uses the built-in defaults.', '这个规范没有“全部资产”这一条，使用内置默认。')}</p><br><button class="btn primary" id="addBase">${T('Add a row to change it', '加上这一条，开始修改')}</button></div>`;
+  if (e.folders.length || e.types.length)
+    h += `<div class="scope"><span class="dim">${T('Applies to', '范围')}</span>${chipRemovable(e.folders, 'rmFolder')}${chipRemovable(e.types, 'rmType')}` +
+      `<button class="btn" data-act="pickFolders">${T('Add folder…', '添加文件夹…')}</button><button class="btn" data-act="pickTypes">${T('Add type…', '添加类型…')}</button></div>`;
+  h += `<fieldset class="body" ${e.enabled ? '' : 'disabled'}>${paramsHtml(e)}${rulesHtml(e)}</fieldset>`;
+  if (e.folders.length || e.types.length) h += `<div class="foot"><span class="grow"></span><button class="btn" data-act="removeEntry">${T('Remove this override', '删除这个单独设置')}</button></div>`;
+  return h;
+}
+function excludedHtml() {
+  return `<div class="phead"><h3>${T('Excluded folders', '不检查的文件夹')}</h3></div><p>${T('Nothing in these folders, or below them, is checked.', '这些文件夹和里面的所有资产都不检查。')}</p>` +
+    `<div class="chips" id="excludedList">${profile.excluded.length ? chipRemovable(profile.excluded, 'rmExcluded') : `<span class="dim">${T('none', '没有')}</span>`}<button class="btn" data-act="pickExcluded" id="pickExcludedBtn">${T('Add folder…', '添加文件夹…')}</button></div>`;
+}
+function moreHtml() {
+  return `<div class="phead"><h3>${T('More', '更多')}</h3></div>` +
+    `<section><h4>${T('Ignored', '忽略')}</h4><p id="ignoredNote">${T('Ignored assets 0 · ignored single issues 0. The “Ignore” button on the results page writes here.', '忽略的资产 0 · 忽略的单条问题 0。结果页的“忽略”写进这里。')}</p></section>` +
+    `<section><h4>${T('Priority', '优先级')}</h4><p id="priorityHint">${T('The most specific row wins and replaces the others: a deeper folder first, then a row that names asset types, then the one further down. A standard with no row uses its built-in default.',
+      '更具体的条目自动优先、整条替换：文件夹限定越深越优先；同深时限定了资产类型的优先；仍相同时排在后面的优先。没出现的规范用内置默认。')}</p></section>` +
+    `<details id="jsonDetails"><summary id="jsonTitle"></summary><pre class="code" id="jsonPreview"></pre></details>`;
+}
+function renderState() {
   $('fileState').dataset.state = touched ? 'custom' : 'default';
-  $('fileState').textContent = touched ? T('Config/AssetDoctorOne/Profile.json · changed (checked out / marked for add on save)', 'Config/AssetDoctorOne/Profile.json · 有改动（保存时自动签出 / 标记添加）')
-    : T('No file · using the built-in defaults', '没有配置文件 · 使用插件内置默认');
-  $('jsonTitle').textContent = touched ? T('Profile.json (what is saved)', 'Profile.json（保存的内容）') : T('Profile.json (not written yet: this is what the defaults amount to)', 'Profile.json（还没写出，下面是内置默认等价的内容）');
-  $('jsonPreview').textContent = JSON.stringify(profileJson(), null, 2);
+  $('fileState').textContent = touched ? T('Config/AssetDoctorOne/Profile.json · changes are saved here at once (checked out / marked for add)', 'Config/AssetDoctorOne/Profile.json · 改动立即保存到这里（自动签出 / 标记添加）')
+    : T('No file · using the built-in defaults. The first change creates Config/AssetDoctorOne/Profile.json.', '没有配置文件 · 使用插件内置默认。第一次改动会创建 Config/AssetDoctorOne/Profile.json。');
   $('resetBtn').disabled = !touched;
+  if ($('jsonPreview')) {
+    $('jsonTitle').textContent = touched ? T('Profile.json (what is saved)', 'Profile.json（保存的内容）') : T('Profile.json (not written yet: this is what the defaults amount to)', 'Profile.json（还没写出，下面是内置默认等价的内容）');
+    $('jsonPreview').textContent = JSON.stringify(profileJson(), null, 2);
+  }
 }
 function renderRules() {
   $('tabCheck').textContent = T('Results', '体检结果'); $('tabRules').textContent = T('Rules', '规则'); $('rulesBtn').textContent = T('⚙ Rules', '⚙ 规则');
   $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
-  $('addRowBtn').textContent = T('+ Add row', '＋ 加一行'); $('resetBtn').textContent = T('Restore defaults', '恢复默认');
+  $('resetBtn').textContent = T('Restore defaults', '恢复默认');
   $('resetConfirm').hidden = !resetAsk;
   $('resetText').textContent = T('Delete Config/AssetDoctorOne/Profile.json and go back to the built-in defaults?', '删除 Config/AssetDoctorOne/Profile.json，回到插件内置默认？');
   $('resetYes').textContent = T('Restore', '恢复默认'); $('resetNo').textContent = T('Cancel', '取消');
-  $('priorityHint').textContent = T('The most specific row wins and replaces the others: a deeper folder first, then a row that names asset types, then the one further down. A standard with no row uses its built-in default.',
-    '更具体的条目自动优先、整条替换：文件夹限定越深越优先；同深时限定了资产类型的优先；仍相同时排在后面的优先。没出现的规范用内置默认。');
-  $('excludedTitle').textContent = T('Excluded folders', '排除的文件夹');
-  $('pickExcludedBtn').textContent = T('Pick folders…', '选择文件夹…');
-  $('excludedList').innerHTML = profile.excluded.length ? profile.excluded.map(f => `<span class="chip" data-chip="${esc(f)}">${esc(f)}<button data-act="rmExcluded" data-v="${esc(f)}" title="${T('Remove', '移除')}">×</button></span>`).join('') : `<span class="dim">${T('none', '没有')}</span>`;
-  $('ignoredNote').textContent = T('Ignored assets 0 · ignored single issues 0. The “Ignore” button on the results page writes here.', '忽略的资产 0 · 忽略的单条问题 0。结果页的“忽略”写进这里。');
-  renderTable(); renderJson(); renderAdd(); renderPicker();
+  const pane = $('pane'), keep = pane.scrollTop;
+  pane.innerHTML = sel === '_excluded' ? excludedHtml() : sel === '_more' ? moreHtml() : standardHtml();
+  pane.scrollTop = keep;
+  renderNav(); renderState(); renderPicker();
 }
-function refreshLight() { // 输入框打字时只更新概览，不重建编辑器（否则会丢焦点）
-  document.querySelectorAll('#profileTable tr.entry').forEach(tr => { const e = entryById(tr.dataset.id); if (!e) return;
-    tr.querySelector('[data-scope]').textContent = scopeText(e); if (e.enabled) tr.querySelector('[data-sum]').innerHTML = sumText(e); });
-  document.querySelectorAll('tr.editor input[data-custom]').forEach(inp => { const e = entryById(inp.closest('tr').dataset.id); inp.classList.toggle('bad', customBad(e, STD(e.std).params.find(p => p.id === inp.dataset.custom))); });
-  renderJson();
-}
-function renderAdd() {
-  const el = $('addPanel'); el.hidden = !addDraft; if (!addDraft) { el.innerHTML = ''; return; }
-  if (addDraft.step === 1)
-    el.innerHTML = `<span class="step">1 / 2</span><b>${T('Pick a standard', '先选规范')}</b><select id="addStandard"><option value="">${T('Choose…', '请选择…')}</option>` +
-      STANDARDS.map(s => `<option value="${s.id}" ${addDraft.std === s.id ? 'selected' : ''}>${esc(L(s.title))}${s.deep ? T(' (deep scan)', '（深度检查）') : ''}</option>`).join('') + `</select>` +
-      `<button class="btn primary" id="addNext" ${addDraft.std ? '' : 'disabled'}>${T('Next', '下一步')}</button><button class="btn ghost" id="addCancel">${T('Cancel', '取消')}</button>`;
-  else
-    el.innerHTML = `<span class="step">2 / 2</span><b>${esc(L(STD(addDraft.std).title))}</b><span id="addScope" class="chips"><span class="dim">${T('Applies to', '管哪些')}</span>${chips([...addDraft.folders, ...addDraft.types])}` +
-      `<button class="btn" data-act="pickFolders">${T('Pick folders…', '选择文件夹…')}</button><button class="btn" data-act="pickTypes">${T('Pick types…', '选择类型…')}</button><span class="dim">${T('Empty = all', '留空 = 全部')}</span></span>` +
-      `<span class="grow"></span><button class="btn ghost" id="addBack">${T('Back', '上一步')}</button><button class="btn primary" id="addConfirm">${T('Add', '添加')}</button>`;
+function refreshLight() { // typing in a box only updates the file state and the red outline, so the box keeps its focus
+  document.querySelectorAll('#pane input[data-custom]').forEach(inp => { const e = curEntry(); if (e) inp.classList.toggle('bad', customBad(e, STD(e.std).params.find(p => p.id === inp.dataset.custom))); });
+  renderState();
 }
 function renderPicker() {
   const el = $('picker'); el.hidden = !picker; if (!picker) { el.innerHTML = ''; return; }
@@ -733,33 +752,35 @@ function openPicker(kind, current, apply) { picker = { kind, sel:new Set(current
 $('tabCheck').onclick = () => showPage('check');
 $('tabRules').onclick = () => showPage('rules');
 $('langBtn').onclick = () => { lang = lang === 'zh' ? 'en' : 'zh'; document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; renderRules(); };
-$('addRowBtn').onclick = () => { addDraft = addDraft ? null : { step:1, std:'', folders:[], types:[] }; renderRules(); };
 $('resetBtn').onclick = () => { resetAsk = true; renderRules(); };
 $('resetNo').onclick = () => { resetAsk = false; renderRules(); };
 $('resetYes').onclick = () => { resetProfile(); renderRules(); toast(T('Profile.json deleted, back to the built-in defaults', '已删除 Profile.json，回到内置默认')); };
 $('rulesPage').addEventListener('click', ev => {
-  const t = ev.target, act = t.dataset.act, inAdd = !!t.closest('#addPanel'), tr = t.closest('tr.editor'), e = tr && entryById(tr.dataset.id);
-  if (t.id === 'addNext') { addDraft.step = 2; renderRules(); }
-  else if (t.id === 'addBack') { addDraft.step = 1; renderRules(); }
-  else if (t.id === 'addCancel') { addDraft = null; renderRules(); }
-  else if (t.id === 'addConfirm') { const ne = defaultEntry(addDraft.std, addDraft); profile.entries.push(ne); expanded = ne.id; addDraft = null; touch(); renderRules(); }
+  const t = ev.target.closest('button'); if (!t) return;
+  const act = t.dataset.act, e = curEntry(), inAdd = !!t.closest('#addPanel');
+  if (t.dataset.nav !== undefined) { selectNav(t.dataset.nav); renderRules(); }
+  else if (t.dataset.tab !== undefined) { selEntry = t.dataset.tab === '' ? null : +t.dataset.tab; adding = null; renderRules(); }
+  else if (act === 'addScope') { adding = adding ? null : { folders:[], types:[] }; renderRules(); }
+  else if (t.id === 'addCancel') { adding = null; renderRules(); }
+  else if (t.id === 'addConfirm') { const ne = defaultEntry(sel, adding); profile.entries.push(ne); selEntry = ne.id; adding = null; touch(); renderRules(); }
+  else if (t.id === 'addBase') { const ne = defaultEntry(sel); profile.entries.unshift(ne); selEntry = ne.id; touch(); renderRules(); }
   else if (t.id === 'addPrefixBtn') { const type = $('newPrefixType').value, v = $('newPrefixValue').value.trim(); if (!v) return toast(T('Type a prefix first', '先填前缀'));
-    const pid = tablePid(e); e.custom[pid] = e.custom[pid].filter(r => r[0] !== type).concat([[type, v]]); touch(); renderRules(); }
+    const pid = tablePid(e); e.custom[pid] = e.custom[pid].filter(r => r[0] !== type).concat([[type, v, '']]); touch(); renderRules(); }
   else if (act === 'rmPrefix') { const pid = tablePid(e); e.custom[pid] = e.custom[pid].filter(r => r[0] !== t.dataset.type); touch(); renderRules(); }
-  else if (act === 'pickFolders') { const tgt = inAdd ? addDraft : e; openPicker('folders', tgt.folders, v => { tgt.folders = v; touch(); }); }
-  else if (act === 'pickTypes') { const tgt = inAdd ? addDraft : e; openPicker('types', tgt.types, v => { tgt.types = v; touch(); }); }
+  else if (act === 'pickFolders') { const tgt = inAdd ? adding : e; openPicker('folders', tgt.folders, v => { tgt.folders = v; if (!inAdd) touch(); }); }
+  else if (act === 'pickTypes') { const tgt = inAdd ? adding : e; openPicker('types', tgt.types, v => { tgt.types = v; if (!inAdd) touch(); }); }
   else if (act === 'pickExcluded') openPicker('excluded', profile.excluded, v => { profile.excluded = v; touch(); });
   else if (act === 'rmExcluded') { profile.excluded = profile.excluded.filter(f => f !== t.dataset.v); touch(); renderRules(); }
-  else if (act === 'collapse') { expanded = null; renderRules(); }
-  else if (act === 'removeEntry') { profile.entries = profile.entries.filter(x => x !== e); expanded = null; touch(); renderRules(); }
-  else if (t.closest('tr.entry')) { const id = +t.closest('tr.entry').dataset.id; expanded = expanded === id ? null : id; renderRules(); }
+  else if (act === 'rmFolder') { e.folders = e.folders.filter(f => f !== t.dataset.v); touch(); renderRules(); }
+  else if (act === 'rmType') { e.types = e.types.filter(f => f !== t.dataset.v); touch(); renderRules(); }
+  else if (act === 'rmAddFolder') { adding.folders = adding.folders.filter(f => f !== t.dataset.v); renderRules(); }
+  else if (act === 'rmAddType') { adding.types = adding.types.filter(f => f !== t.dataset.v); renderRules(); }
+  else if (act === 'removeEntry') { profile.entries = profile.entries.filter(x => x !== e); selEntry = (baseOf(sel) || {}).id ?? null; touch(); renderRules(); }
 });
 $('rulesPage').addEventListener('change', ev => {
-  const t = ev.target, tr = t.closest('tr.editor'), e = tr && entryById(tr.dataset.id);
-  if (t.id === 'addStandard') { addDraft.std = t.value; renderRules(); return; }
-  if (!e) return;
-  if (t.dataset.f === 'standard') { Object.assign(e, defaultEntry(t.value, e), { id:e.id, enabled:e.enabled }); }
-  else if (t.dataset.f === 'enabled') e.enabled = t.checked;
+  const t = ev.target, e = curEntry();
+  if (!e || !t.closest('#pane')) return;
+  if (t.dataset.f === 'enabled') e.enabled = t.checked;
   else if (t.dataset.param) { const p = STD(e.std).params.find(x => x.id === t.dataset.param), prev = p.options.find(o => o.v === e.params[p.id]), next = p.options.find(o => o.v === t.value);
     if (next.custom && !prev.custom) e.custom[p.id] = next.custom === 'table' ? PREFIX_SEED.map(r => [...r]) : (prev.seed ?? (next.custom === 'number' || next.custom === 'name' ? prev.v : ''));
     e.params[p.id] = t.value; }
@@ -769,10 +790,11 @@ $('rulesPage').addEventListener('change', ev => {
   touch(); renderRules();
 });
 $('rulesPage').addEventListener('input', ev => {
-  const t = ev.target, tr = t.closest('tr.editor'), e = tr && entryById(tr.dataset.id);
-  if (!e) return;
+  const t = ev.target, e = curEntry();
+  if (!e || !t.closest('#pane')) return;
   if (t.dataset.custom) e.custom[t.dataset.custom] = t.value;
   else if (t.dataset.prefix) { const row = e.custom[tablePid(e)].find(r => r[0] === t.dataset.prefix); if (row) row[1] = t.value; }
+  else if (t.dataset.suffix) { const row = e.custom[tablePid(e)].find(r => r[0] === t.dataset.suffix); if (row) row[2] = t.value; }
   else return;
   touch(); refreshLight();
 });
