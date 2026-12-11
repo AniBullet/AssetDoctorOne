@@ -109,13 +109,24 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 
 ## 忽略
 
-项目设置 `Config/DefaultAssetDoctorOne.ini` 里三个列表，扫描结果（界面、命令行、JSON）都会跳过它们：
+检查配置文件 `Config/AssetDoctorOne/Profile.json` 里三个列表，扫描结果（界面、命令行、JSON）都会跳过它们：
 
-| 设置 | 含义 | 例子 |
+| 字段 | 含义 | 例子 |
 |:---|:---|:---|
-| `ExcludedFolders` | 文件夹里的东西都不查 | `/Game/ThirdParty` |
-| `IgnoredAssets` | 这个资产什么都不查 | `/Game/Env/Rock` |
-| `IgnoredIssues` | 只忽略一条发现：`规则 id\|路径` | `Texture.PowerOfTwo\|/Game/UI/T_Logo` |
+| `excludedFolders` | 文件夹里的东西都不查（不写这个字段 = 内置的 `/Game/Developers`、`/Game/L10N`） | `/Game/ThirdParty` |
+| `ignoredAssets` | 这个资产什么都不查 | `/Game/Env/Rock` |
+| `ignoredIssues` | 只忽略一条发现：`规则 id\|路径` | `Texture.PowerOfTwo\|/Game/UI/T_Logo` |
+
+面板里点“忽略”就是往这三个列表加一行；Python（`unreal.AssetDoctorLibrary`）有同样的四个调用，返回 `True` 表示已写进文件，`False` 表示只在本次编辑器会话生效（文件只读、不是合法 JSON 等，原因在输出日志里）：
+
+```python
+unreal.AssetDoctorLibrary.ignore_issue("Naming.Affix", "/Game/Env/rock")   # ignoredIssues
+unreal.AssetDoctorLibrary.ignore_asset("/Game/Env/rock")                   # ignoredAssets
+unreal.AssetDoctorLibrary.exclude_folder("/Game/ThirdParty")               # excludedFolders
+unreal.AssetDoctorLibrary.restore_default_profile()                        # 删除 Profile.json，回到内置默认
+```
+
+项目里还没有这个文件时，第一次写入会写出完整内容（每套规范的默认条目、排除的文件夹）加这一条；之后在文件原样上加一行，不认识的字段保留。接了版本控制时，写之前先签出，新文件标记添加。
 
 ## 规则 id
 

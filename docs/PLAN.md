@@ -23,7 +23,7 @@
 | 批量改名 | 独立的小工具 | 并入面板：对已勾选的新名字查找替换 |
 | 文件夹问题 | 按资产报，一个坏文件夹刷几百行 | 按文件夹报一行，写明影响多少资产 |
 | 修完之后 | 留下重定向器自己处理 | 结果条上一键清理 |
-| 忽略 | 没有 | 行上“忽略”只忽略这一条（规则 + 路径），右键可整个资产 / 文件夹不查；写入项目设置 |
+| 忽略 | 没有 | 行上“忽略”只忽略这一条（规则 + 路径），右键可整个资产 / 文件夹不查；写入检查配置文件 `Config/AssetDoctorOne/Profile.json`（首次写出完整内容） |
 | 扫描 | 逐个加载资产 | 只读 Asset Registry，不加载 |
 | 规则存放 | 插件里的 uasset + 3 个模块 | 项目设置（ini），可 diff、可入库 |
 | 改名算法 | 开头 3 字符内的 `_` 前内容直接砍 | 只替换已知前缀，不丢内容，有单元测试 |
@@ -76,8 +76,9 @@ AssetDoctorOne (Editor 模块)
 │   ├─ Standards.h         规范描述：规则（id、中英文字、严重级别、自动修 / 深度）、参数及选项、默认条目；规则列表由它生成
 │   ├─ Profile.h           检查配置的内存结构与条目解析：哪个条目管这个资产（最具体者说了算）、跑哪些规则、级别、参数；排除与忽略
 │   ├─ ProfileReader.h     检查配置文件的 JSON 树 → 检查配置 + 读不懂的字段 / 无效值清单（中英说明）
+│   ├─ ProfileWriter.h     检查配置 → JSON 树 → 固定格式的文本；在读到的 JSON 树上加一条忽略（保留未知字段）
 │   └─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（过渡；迁移旧 ini 也用它）
-├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader），没有文件时项目设置转成内存配置；设置字段只在这里读
+├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader），没有文件时项目设置转成内存配置；设置字段只在这里读。也管写：“忽略”、恢复默认（签出 / 标记添加 / 标记删除，写不进去时只在会话内生效）
 ├─ AssetDoctorPlanner    扫描用：按资产 / 文件夹解析条目，类继承链走资产注册表
 ├─ AssetDoctorScanner    收集资产 → 跑规则 → 报告；改名；清理重定向器；导出
 ├─ AssetDoctorTypes      规则、问题、报告的数据结构
@@ -93,7 +94,7 @@ AssetDoctorOne (Editor 模块)
 - **规则用类路径字符串匹配**：Niagara、GAS 等插件没启用时规则自然不生效，不用硬依赖它们。
 - **规则放项目设置而不是数据资产**：团队共用一份、能 diff、能入库。代价是暂时不能一键切换多套预设。
 - **重命名、重定向器交给引擎**：版本控制签出、引用修复都由 `IAssetTools` 处理，不自己造。
-- **版本控制**：所有写操作都先签出。改名、清重定向器走 `IAssetTools`；改设置类修复走 `UEditorLoadingAndSavingUtils::SavePackages`（会先签出），保存后仍是脏的包算“没保存”，横幅如实报；“忽略”写 `DefaultAssetDoctorOne.ini` 前用 `USourceControlHelpers` 签出，新文件写完后标记添加，写不进去时横幅说明只在本次会话生效。删空文件夹只删磁盘上没有任何文件的目录，Git 和 Perforce 都不跟踪空目录，不涉及签出。
+- **版本控制**：所有写操作都先签出。改名、清重定向器走 `IAssetTools`；改设置类修复走 `UEditorLoadingAndSavingUtils::SavePackages`（会先签出），保存后仍是脏的包算“没保存”，横幅如实报；“忽略”写 `Profile.json` 前用 `USourceControlHelpers` 签出，新文件写完后标记添加，写不进去（只读、不是合法 JSON）时横幅说明只在本次会话生效（改动存在内存里，直到编辑器关闭或“恢复默认”）；“恢复默认”删文件（版本控制下标记删除）。删空文件夹只删磁盘上没有任何文件的目录，Git 和 Perforce 都不跟踪空目录，不涉及签出。
 - **界面文字不用 LOCTEXT**：`Tr(英文, 中文)` 按编辑器语言取，不需要编译 .locres 就能带两种语言。代价是不走引擎本地化流程，加第三种语言要改代码。
 
 ## 验证
@@ -115,6 +116,8 @@ AssetDoctorOne (Editor 模块)
 - 检查配置文件用 `FJsonSerializer::Deserialize(Reader, TSharedPtr<FJsonValue>&)`（接受任意根类型）读取，出错信息取 `TJsonReader::GetErrorMessage()` / `GetLineNumber()`；5.1–5.9 里这几个接口的名字和签名凭记忆写
 - `FPaths::ProjectConfigDir()` 在编辑器和 Commandlet 里都指向项目的 `Config/`
 - `FJsonObject::Values` 遍历顺序等于文件里的书写顺序（命名前缀表的行序靠它，只影响同类多个前缀时报改名建议用哪个）
+- 写检查配置文件（`AssetDoctorProfileStore`）：`FFileHelper::SaveStringToFile(String, File, EEncodingOptions::ForceUTF8WithoutBOM)` 对只读文件返回 false 而不是抛错；`IFileManager::IsReadOnly`、`IFileManager::Delete(File, false, EvenReadOnly = true, Quiet = true)`、`IFileManager::DeleteDirectory(Dir, false, false)`（只删空目录）；`USourceControlHelpers::CheckOutOrAddFile(File, bSilent)`、`MarkFileForDelete(File, bSilent)`、`LastErrorMsg()` 的名字和签名在 5.1–5.9 一致（凭记忆，由 `BuildAllEngines.ps1` 与带版本控制的项目确认；没有版本控制提供者的环境里签出 / 标记添加 / 标记删除这几条路没有跑过）
+- 写出的文件依赖 `FJsonObject::Values` 的遍历顺序等于文件里的书写顺序（读到的未知字段和成员顺序靠它原样写回）；冒烟测试在 5.9 上验证了“手写文件保留未知字段与成员顺序”
 - `Core/Standards.h` 里的中文是 UTF-8 窄字符串字面量，经 `UTF8_TO_TCHAR` 转成 `FString`（5.1 与 5.9 的 DLL 里已确认是 UTF-8 字节，其余版本待 `BuildAllEngines.ps1` 与面板里看中文）
 - 贴图尺寸取自资产注册表的 `Dimensions` 标签
 - 内容浏览器路径视图返回的虚拟路径以 `/All/` 开头
@@ -132,7 +135,7 @@ AssetDoctorOne (Editor 模块)
 - “撤销改名”：改名并清完重定向器后，再改回原名能成功
 - 新名字的差异高亮用的富文本样式名 `RichTextBlock.BoldHighlight` 在各版本的编辑器样式里都有；点击后输入框能拿到焦点
 - 不清重定向器时“撤销改名”：旧名被重定向器占着，改回是否成功由引擎决定（失败时横幅会如实报“N/M”）
-- 接了 Perforce 的项目里：改设置类修复会弹签出；拒绝签出时横幅报“改了但没保存”；“忽略”能签出 / 添加 `DefaultAssetDoctorOne.ini`
+- 接了 Perforce 的项目里：改设置类修复会弹签出；拒绝签出时横幅报“改了但没保存”；“忽略”能签出 / 添加 `Profile.json`，“恢复默认”能标记删除，签出失败时横幅说“已写入但没签出”
 - 失效引用：`GetDependencies(包名, 数组)` 默认只返回包依赖；`GetAssetsByPackageName` 两参数可用；`DoesPackageExist` 对没挂载的插件路径返回 false；真实项目里误报多不多（软引用、编辑器专用引用）
 - 命令行基线：`-Baseline=x.json -UpdateBaseline` 写出，之后带 `-Baseline=x.json` 只报新增
 - 命令行：`UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json -Deep`
