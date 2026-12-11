@@ -23,7 +23,7 @@
 - `FString::Printf` / `UE_LOG` 的格式串必须是 `TEXT("...")` 字面量，不能是三元表达式或变量；按语言二选一时把三元写在 `Printf` 外面（预检会查）
 - 加了能自动修的规则：给问题填 `FixLabel`（或 `SuggestedName`），规则的 `bAutoFix` 设为 true，`fix_all`、面板 `OnFix`、`Tools/smoke_test.py` 一起改
 - 引擎侧代码在这个环境里编不了：改完跑 `./Tests/run.sh` 和 `python3 Tools/preflight.py --strict`，并在 `docs/PLAN.md` 的“要顺带确认的假设”里记下凭记忆写的 API
-- 改界面交互：先改 `docs/design/ui-v2.html` 原型，再改 `SAssetDoctorPanel`
+- 改界面交互：先改 `docs/design/ui-v2.html` 原型，跑 `python Tools/proto_test.py`（脚本点一遍规则页，需要 Python Playwright 和本机 Edge / Chrome），再改 `SAssetDoctorPanel`
 - 改图标：改 `Tools/make_icon.py` 再运行它，彩色 `Icon128.png` 和单色 `Icons/Glyph.svg` 一起重新生成，不手改图片
 - 引擎侧代码要兼容 UE 5.1 到 5.9，改完在 Windows 上跑 `BuildAllEngines.ps1`
 - 默认扫描只用 Asset Registry 数据，不加载资产；要加载资产的规则放 `AssetDoctorDeepScan.cpp`
