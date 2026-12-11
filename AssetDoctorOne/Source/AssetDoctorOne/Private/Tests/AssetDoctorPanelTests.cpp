@@ -18,6 +18,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -53,6 +54,28 @@ namespace PanelTestLocal
 			}
 		}
 	}
+
+	/** The button (SButton) that holds a text block with exactly this text, or null. */
+	TSharedPtr<SButton> FindButtonWithText(const TSharedRef<SWidget>& Root, const FString& Text)
+	{
+		TArray<TSharedRef<STextBlock>> Texts;
+		CollectTexts(Root, Texts);
+		for (const TSharedRef<STextBlock>& Each : Texts)
+		{
+			if (Each->GetText().ToString() != Text)
+			{
+				continue;
+			}
+			for (TSharedPtr<SWidget> Parent = Each->GetParentWidget(); Parent.IsValid(); Parent = Parent->GetParentWidget())
+			{
+				if (Parent->GetType() == FName(TEXT("SButton")))
+				{
+					return StaticCastSharedPtr<SButton>(Parent);
+				}
+			}
+		}
+		return nullptr;
+	}
 }
 
 using namespace PanelTestLocal;
@@ -78,13 +101,23 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("one row per standard"), int32(Page->GetProfile().Entries.size()), int32(GetStandards().size()));
 		AddInfo(FString::Printf(TEXT("rules page built with %d rows"), int32(Page->GetProfile().Entries.size())));
 
-		// Every row opens: the editor of each standard is made from its description.
+		// Every standard is selected in turn, then the two other panes: the controls of each are made from its description.
 		for (int32 Index = 0; Index < int32(Page->GetProfile().Entries.size()); ++Index)
 		{
-			Page->Expand(Index);
+			Page->SelectEntry(Index);
+			TestEqual(TEXT("the selected entry is the one asked for"), Page->GetSelectedEntry(), Index);
 			Page->RebuildNow();
 		}
-		TestFalse(TEXT("opening rows writes nothing"), IFileManager::Get().FileExists(*File));
+		Page->SelectEntry(1000);
+		TestEqual(TEXT("an index outside the profile changes nothing"), Page->GetSelectedEntry(), int32(Page->GetProfile().Entries.size()) - 1);
+		Page->SelectStandard(TEXT("Texture"));
+		TestEqual(TEXT("a standard opens on its everything entry"), int32(IndexOfStandard(Page->GetProfile(), "Texture")), Page->GetSelectedEntry());
+		Page->SelectExcludedFolders();
+		Page->RebuildNow();
+		TestEqual(TEXT("the excluded folders pane has no entry selected"), Page->GetSelectedEntry(), int32(INDEX_NONE));
+		Page->SelectMore();
+		Page->RebuildNow();
+		TestFalse(TEXT("selecting writes nothing"), IFileManager::Get().FileExists(*File));
 
 		// One rule switched off: the file appears, it reads back clean, and the rule is off there.
 		const std::size_t Texture = IndexOfStandard(Page->GetProfile(), "Texture");
@@ -116,12 +149,19 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the other row decides elsewhere"), int32(Resolver.Resolve("Texture", "/Game/Env", Chain).Number("maxSize")), 8192);
 		TestTrue(TEXT("custom naming table is in force"), Resolver.Resolve("Naming", "/Game", Chain).IsCustom("scheme") && Resolver.Resolve("Naming", "/Game", Chain).NameTable().size() > 3);
 
-		// Every row open again with the custom values: the boxes and the table are made.
+		// Every entry open again with the custom values: the boxes and the table are made, and the added row has its tab.
 		for (int32 Index = 0; Index < int32(Page->GetProfile().Entries.size()); ++Index)
 		{
-			Page->Expand(Index);
+			Page->SelectEntry(Index);
 			Page->RebuildNow();
 		}
+		const int32 UiRow = int32(Page->GetProfile().Entries.size()) - 1;
+		Page->SelectEntry(UiRow);
+		TestEqual(TEXT("the scoped row is selected"), Page->GetSelectedEntry(), UiRow);
+		Page->Edit([&](FProfile& Profile) { Profile.Entries[std::size_t(UiRow)].bEnabled = false; });
+		TestEqual(TEXT("an edit keeps the selection"), Page->GetSelectedEntry(), UiRow);
+		Page->RebuildNow();
+		Page->Edit([&](FProfile& Profile) { Profile.Entries[std::size_t(UiRow)].bEnabled = true; });
 
 		// Rows go, and the file keeps what the page does not know.
 		FString Text;
@@ -130,6 +170,7 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 		FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		Page->Reload();
 		Page->Edit([&](FProfile& Profile) { RemoveEntry(Profile, Profile.Entries.size() - 1); });
+		TestEqual(TEXT("removing the selected row falls back to the standard's everything entry"), Page->GetSelectedEntry(), int32(IndexOfStandard(Page->GetProfile(), "Texture")));
 		FFileHelper::LoadFileToString(Text, *File);
 		TestTrue(TEXT("a member the plugin does not know stays in the file"), Text.Contains(TEXT("\"comment\"")) && Text.Contains(TEXT("kept")));
 		TestFalse(TEXT("the removed row is gone"), Text.Contains(TEXT("\"maxSize\": 6000")));
@@ -161,9 +202,9 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// What the rules page shows, in both languages, with every row open in turn: no character the editor font cannot draw
-// (it would show as a box), the parameter in force says when it is the default, and a naming-table row for a Blueprint with
-// a parent class says which parent.
+// What the rules page shows, in both languages, with every standard and the two other panes selected in turn: no character the
+// editor font cannot draw (it would show as a box), the parameter in force says when it is the default, a naming-table row
+// for a Blueprint with a parent class says which parent, and the severity dropdowns of a standard keep one width.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetDoctorRulesPageTextTest, "AssetDoctorOne.Panel.RulesPageText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FAssetDoctorRulesPageTextTest::RunTest(const FString& Parameters)
@@ -190,13 +231,15 @@ bool FAssetDoctorRulesPageTextTest::RunTest(const FString& Parameters)
 		{
 			const std::size_t Naming = IndexOfStandard(Profile, "Naming");
 			ChooseCustom(Profile.Entries[Naming], *CatalogDetail::FindParam("Naming", "scheme"), SchemeNameRows("EpicAllar"));
+			// A row for UI textures (its tab and its scope line), and a standard whose "everything" row is gone.
+			AddEntry(Profile, "Texture", { "/Game/UI" }, { "/Script/Engine.Texture2D" });
+			RemoveEntry(Profile, IndexOfStandard(Profile, "Location"));
 		});
 
 		TSet<FString> Missing;
 		TSet<FString> Shown;
-		for (int32 Index = INDEX_NONE; Index < int32(Page->GetProfile().Entries.size()); ++Index)
+		auto Collect = [&]()
 		{
-			Page->Expand(Index);
 			Page->RebuildNow();
 			TArray<TSharedRef<STextBlock>> Texts;
 			CollectTexts(Page, Texts);
@@ -213,13 +256,74 @@ bool FAssetDoctorRulesPageTextTest::RunTest(const FString& Parameters)
 					}
 				}
 			}
+		};
+		for (const FStandard& Standard : GetStandards())
+		{
+			Page->SelectStandard(FString(FromUtf8(Standard.Id)));
+			Collect();
 		}
+		for (int32 Index = 0; Index < int32(Page->GetProfile().Entries.size()); ++Index)
+		{
+			Page->SelectEntry(Index);
+			Collect();
+		}
+		// The strip that adds a row, opened the way its link is clicked.
+		Page->SelectStandard(TEXT("Texture"));
+		Page->RebuildNow();
+		const TSharedPtr<SButton> AddLink = FindButtonWithText(Page, bChinese ? TEXT("+ 单独设置") : TEXT("+ Add override"));
+		TestTrue(FString::Printf(TEXT("%s: the page has a link that adds a row for a folder or type"), Culture), AddLink.IsValid());
+		if (AddLink.IsValid())
+		{
+			AddLink->SimulateClick();
+			Collect();
+			TestTrue(FString::Printf(TEXT("%s: the strip asks where the row applies"), Culture), Shown.Contains(bChinese ? TEXT("全部资产（选文件夹或类型来缩小范围）") : TEXT("Everything (pick folders or types to narrow it down)")));
+		}
+		Page->SelectExcludedFolders();
+		Collect();
+		Page->SelectMore();
+		Collect();
 		for (const FString& Each : Missing)
 		{
 			AddError(FString::Printf(TEXT("%s: the editor font cannot draw %s"), Culture, *Each));
 		}
 		TestTrue(FString::Printf(TEXT("%s: the largest texture size in force is marked as the default"), Culture), Shown.Contains(bChinese ? TEXT("8192（默认）") : TEXT("8192 (default)")));
 		TestTrue(FString::Printf(TEXT("%s: a Blueprint row of the naming table names its parent class"), Culture), Shown.Contains(bChinese ? TEXT("Blueprint，父类 ActorComponent") : TEXT("Blueprint, parent ActorComponent")));
+		TestTrue(FString::Printf(TEXT("%s: the scoped row has its own tab"), Culture), Shown.Contains(TEXT("/Game/UI · Texture2D")));
+		TestTrue(FString::Printf(TEXT("%s: a standard without its row says it uses the built-in defaults"), Culture),
+			Shown.Contains(bChinese ? TEXT("这个规范没有“全部资产”这一条，使用内置默认。") : TEXT("This standard has no row for everything, so it uses the built-in defaults.")));
+
+		// The severity dropdowns of a standard's rules line up: each keeps one width whatever it shows (a rule that is off says so).
+		Page->SelectStandard(TEXT("Texture"));
+		Page->RebuildNow();
+		Page->SlatePrepass(1.f);
+		const TSet<FString> LevelTexts = bChinese
+			? TSet<FString>{ TEXT("错误"), TEXT("警告"), TEXT("提示"), TEXT("错误（默认）"), TEXT("警告（默认）"), TEXT("提示（默认）"), TEXT("关") }
+			: TSet<FString>{ TEXT("Error"), TEXT("Warning"), TEXT("Info"), TEXT("Error (default)"), TEXT("Warning (default)"), TEXT("Info (default)"), TEXT("Off") };
+		TArray<TSharedRef<STextBlock>> Texts;
+		CollectTexts(Page, Texts);
+		TSet<int32> Widths;
+		int32 Dropdowns = 0;
+		for (const TSharedRef<STextBlock>& Text : Texts)
+		{
+			if (!LevelTexts.Contains(Text->GetText().ToString()))
+			{
+				continue;
+			}
+			TSharedPtr<SWidget> Widget = Text->GetParentWidget();
+			while (Widget.IsValid() && Widget->GetType() != FName(TEXT("SComboButton")))
+			{
+				Widget = Widget->GetParentWidget();
+			}
+			// The box around the dropdown is what takes up room in the row.
+			const TSharedPtr<SWidget> Holder = Widget.IsValid() ? Widget->GetParentWidget() : nullptr;
+			if (Holder.IsValid())
+			{
+				++Dropdowns;
+				Widths.Add(FMath::RoundToInt(Holder->GetDesiredSize().X));
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: every rule of Texture has a severity dropdown"), Culture), Dropdowns, 5);
+		TestEqual(FString::Printf(TEXT("%s: the severity dropdowns all have one width"), Culture), Widths.Num(), 1);
 	}
 
 	FInternationalization::Get().SetCurrentLanguage(Language);

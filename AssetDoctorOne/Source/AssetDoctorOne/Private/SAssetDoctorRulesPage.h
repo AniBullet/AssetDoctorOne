@@ -8,12 +8,15 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SBox;
+class SGridPanel;
 class SScrollBox;
 
 /**
- * The rules page of the Asset Doctor tab: the project's profile as an overview table, a row opens to edit, "Add row" and
- * "Restore defaults". Every control is made from the standard descriptions (Core/Standards.h) by kind (a dropdown for options,
- * a box for a custom value, a tick for a rule), so a new standard or parameter needs no code here.
+ * The rules page of the Asset Doctor tab: the project's profile with the standards listed on the left and the selected one edited
+ * on the right (scope tabs, parameters, rules). "Excluded folders" and "More" are two more entries of the list.
+ * Every control is made from the standard descriptions (Core/Standards.h) by kind (a dropdown for options, a box for a custom
+ * value, a tick for a rule), so a new standard or parameter needs no code here.
  * Every change is saved to Config/AssetDoctorOne/Profile.json at once (FAssetDoctorProfileStore::SaveProfile).
  * Design: docs/design/ui-v2.html (page "Rules"), docs/design/profile.md.
  */
@@ -45,26 +48,48 @@ public:
 	bool IsReadOnly() const { return Loaded.bUnreadable; }
 	/** What the last save said (file created, source control, not saved); empty when there is nothing to say. */
 	const FText& GetNotice() const { return Notice; }
-	/** Opens one row for editing (INDEX_NONE closes them all). */
-	void Expand(int32 Index) { Expanded = Index; RequestRebuild(); }
+
+	/** Shows the standard of one profile entry, on that entry's scope tab. An index outside the profile changes nothing. */
+	void SelectEntry(int32 Index);
+	/** Shows a standard, on its "everything" tab (or the built-in default note when the profile has no such entry). */
+	void SelectStandard(const FString& StandardId);
+	/** Shows the list of folders that are never checked. */
+	void SelectExcludedFolders();
+	/** Shows "More": the ignored counts, the priority rule and the Profile.json text. */
+	void SelectMore();
+	/** The profile entry whose scope tab is shown; INDEX_NONE on the other panes and for a standard without an "everything" entry. */
+	int32 GetSelectedEntry() const { return Shown == EPane::Standard ? SelectedEntry : INDEX_NONE; }
+
 	/** Builds the widgets at once instead of at the next frame. For tests. */
 	void RebuildNow() { Rebuild(); }
 
 private:
+	enum class EPane : uint8
+	{
+		Standard,
+		ExcludedFolders,
+		More,
+	};
+
 	// Building
 	void Rebuild();
 	void RequestRebuild();
 	EActiveTimerReturnType OnRebuildTimer(double CurrentTime, float DeltaTime);
 	TSharedRef<SWidget> MakeToolbar();
 	TSharedRef<SWidget> MakeNotices();
-	TSharedRef<SWidget> MakeAddPanel();
-	TSharedRef<SWidget> MakeTable();
-	TSharedRef<SWidget> MakeEntryRow(int32 Index);
-	TSharedRef<SWidget> MakeEditor(int32 Index);
-	TSharedRef<SWidget> MakeParamEditor(int32 Index, const AssetDoctor::FParam& Param);
-	TSharedRef<SWidget> MakeNameTable(int32 Index, const AssetDoctor::FParam& Param);
+	TSharedRef<SWidget> MakeNav();
+	TSharedRef<SWidget> MakeNavRow(const FText& Title, const FText& Count, bool bSelected, bool bDim, bool bDeep, TFunction<void()> OnPick);
+	TSharedRef<SWidget> MakeStandardPane();
+	TSharedRef<SWidget> MakeTabs(const AssetDoctor::FStandard& Standard);
+	TSharedRef<SWidget> MakeAddStrip(const AssetDoctor::FStandard& Standard);
+	TSharedRef<SWidget> MakeScopeLine(int32 Index);
+	TSharedRef<SWidget> MakeParams(int32 Index, const AssetDoctor::FStandard& Standard);
+	void AddParamRows(int32 Index, const AssetDoctor::FParam& Param, SGridPanel& Grid, int32& Row);
+	TSharedRef<SWidget> MakeNameTable(int32 Index);
+	TSharedRef<SWidget> MakeRules(int32 Index, const AssetDoctor::FStandard& Standard);
 	TSharedRef<SWidget> MakeRuleRow(int32 Index, const AssetDoctor::FRule& Rule);
-	TSharedRef<SWidget> MakeFooter();
+	TSharedRef<SWidget> MakeExcludedPane();
+	TSharedRef<SWidget> MakeMorePane();
 
 	// Pieces used by several of those
 	struct FChoice
@@ -73,19 +98,34 @@ private:
 		bool bChecked = false;
 		TFunction<void()> OnPick;
 	};
+	/** One chip: the item it names and what its "x" does. */
+	struct FChip
+	{
+		FString Item;
+		TFunction<void()> OnRemove;
+	};
+	/** A menu of radio entries, one per choice. */
+	static TSharedRef<SWidget> MakeMenu(const TArray<FChoice>& Choices);
 	static TSharedRef<SWidget> MakeDropdown(const FText& Current, TArray<FChoice> Choices, bool bEnabled = true);
+	/** The severity dropdown of a rule: no frame, one width, the text coloured by level (subdued when the rule is off). */
+	static TSharedRef<SWidget> MakeLevelDropdown(const FText& Current, const FSlateColor& Color, TArray<FChoice> Choices, bool bEnabled);
 	/** A text box that applies its text when it is committed; Validate returns the reason a text is not acceptable, empty when it is. */
 	static TSharedRef<SWidget> MakeValueBox(const FString& Text, const FText& Hint, int32 Width, TFunction<FText(const FString&)> Validate, TFunction<void(const FString&)> Apply);
-	TSharedRef<SWidget> MakeChips(const TArray<FString>& Items, TFunction<void(const FString&)> OnRemove, const FText& WhenEmpty) const;
+	/** A label, then chips (or WhenEmpty), then the buttons, flowing as one line that wraps. */
+	static TSharedRef<SWidget> MakeChips(const FText& Label, const TArray<FChip>& Chips, const FText& WhenEmpty, const TArray<TSharedRef<SWidget>>& Buttons);
 	/** Opens a menu that lets the user pick one folder / one class, then calls OnPicked with its path. */
-	TSharedRef<SWidget> MakeFolderButton(TFunction<void(const FString&)> OnPicked);
-	TSharedRef<SWidget> MakeClassButton(const FText& Label, TFunction<void(const FString&)> OnPicked);
+	static TSharedRef<SWidget> MakeFolderButton(TFunction<void(const FString&)> OnPicked);
+	static TSharedRef<SWidget> MakeClassButton(const FText& Label, TFunction<void(const FString&)> OnPicked);
 
 	static FString ParamKey(int32 Index, const AssetDoctor::FParam& Param);
 	bool IsCustomShown(int32 Index, const AssetDoctor::FParam& Param) const;
+	/** The profile entry at Index, or null. */
+	const AssetDoctor::FEntry* EntryAt(int32 Index) const;
+	/** The index of the entry of a standard that applies everywhere (no folders, no types), or INDEX_NONE. */
+	int32 FindBaseEntry(const FString& StandardId) const;
+	/** Keeps the selection pointing at something that exists after the profile changed. */
+	void FixSelection();
 	FText ScopeText(const AssetDoctor::FEntry& Entry) const;
-	FText StandardTitle(const AssetDoctor::FStandard& Standard) const;
-	FText SummaryText(const AssetDoctor::FEntry& Entry) const;
 	FString ProfileText() const;
 	void CancelAdd();
 
@@ -94,7 +134,10 @@ private:
 	FAssetDoctorProfileStore::FLoaded Loaded;
 	FText Notice;
 	FSimpleDelegate OnProfileChanged;
-	int32 Expanded = INDEX_NONE;
+	EPane Shown = EPane::Standard;
+	FString SelectedStandard;
+	/** The entry of SelectedStandard whose tab is open; INDEX_NONE = the "everything" tab of a standard that has no such entry. */
+	int32 SelectedEntry = INDEX_NONE;
 	/** Parameters the user switched to "Custom...": the value may equal one of the options and still be shown as the user's own. */
 	TSet<FString> CustomChosen;
 	bool bRestoreAsk = false;
@@ -102,11 +145,13 @@ private:
 	/** The prefix typed next to "Add type..." in a custom naming table. */
 	FString NewPrefix;
 
-	/** "Add row" in two steps: 0 = closed, 1 = pick the standard, 2 = pick where it applies. */
-	int32 AddStep = 0;
-	FString AddStandard;
+	/** The "+ Add override" strip is open, with the scope picked so far. */
+	bool bAdding = false;
 	TArray<FString> AddFolders;
 	TArray<FString> AddTypes;
 
-	TSharedPtr<SScrollBox> Scroll;
+	/** What the pane showed when it was last built, so a rebuild for an edit keeps the scroll position and a new selection starts at the top. */
+	FString BuiltKey;
+	TSharedPtr<SBox> Host;
+	TSharedPtr<SScrollBox> PaneScroll;
 };
