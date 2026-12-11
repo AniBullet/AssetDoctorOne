@@ -72,7 +72,8 @@ AssetDoctorOne (Editor 模块)
 ├─ Core/                 纯 C++，无 UE 依赖，主机可测
 │   ├─ NameSolver.h        命名：规则匹配 + 建议名 + 改动原因
 │   ├─ PathRules.h         文件夹名、位置
-│   └─ TextureRules.h      尺寸解析、2 的幂
+│   ├─ TextureRules.h      尺寸解析、2 的幂
+│   └─ Standards.h         规范描述：规则（id、中英文字、严重级别、自动修 / 深度）、参数及选项、默认条目；规则列表由它生成
 ├─ AssetDoctorScanner    收集资产 → 跑规则 → 报告；改名；清理重定向器；导出
 ├─ AssetDoctorTypes      规则、问题、报告的数据结构
 ├─ AssetDoctorOneSettings 规则与开关 (UDeveloperSettings → Config/DefaultAssetDoctorOne.ini)
@@ -104,6 +105,7 @@ AssetDoctorOne (Editor 模块)
 
 本地首次验证时要顺带确认的假设：
 
+- `Core/Standards.h` 里的中文是 UTF-8 窄字符串字面量，经 `UTF8_TO_TCHAR` 转成 `FString`（5.1 与 5.9 的 DLL 里已确认是 UTF-8 字节，其余版本待 `BuildAllEngines.ps1` 与面板里看中文）
 - 贴图尺寸取自资产注册表的 `Dimensions` 标签
 - 内容浏览器路径视图返回的虚拟路径以 `/All/` 开头
 - 只改大小写的重命名（`sm_Rock` → `SM_Rock`）在 Windows 上能成功
