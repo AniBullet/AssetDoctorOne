@@ -488,9 +488,26 @@ namespace AssetDoctor
 			return Plan;
 		}
 
+		/** Some entry names asset types. Without any, the class chain of an asset does not matter and need not be looked up. */
+		bool HasTypeSelectors() const
+		{
+			for (const FCompiled& Entry : Entries)
+			{
+				if (!Entry.Classes.empty())
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		/** Never checked: the folder is, or is inside, an excluded folder. */
 		bool IsExcluded(const std::string& PackagePath) const
 		{
+			if (Excluded.empty())
+			{
+				return false;
+			}
 			const std::string Path = ProfileDetail::Lower(PackagePath);
 			for (const std::string& Folder : Excluded)
 			{
@@ -502,10 +519,10 @@ namespace AssetDoctor
 			return false;
 		}
 
-		bool IsAssetIgnored(const std::string& PackageName) const { return IgnoredAssets.count(ProfileDetail::Lower(PackageName)) > 0; }
+		bool IsAssetIgnored(const std::string& PackageName) const { return !IgnoredAssets.empty() && IgnoredAssets.count(ProfileDetail::Lower(PackageName)) > 0; }
 
 		/** Path: the asset's package name, or for a folder issue the folder path. */
-		bool IsIssueIgnored(const std::string& RuleId, const std::string& Path) const { return IgnoredIssues.count(ProfileDetail::Lower(RuleId + "|" + Path)) > 0; }
+		bool IsIssueIgnored(const std::string& RuleId, const std::string& Path) const { return !IgnoredIssues.empty() && IgnoredIssues.count(ProfileDetail::Lower(RuleId + "|" + Path)) > 0; }
 
 	private:
 		struct FCompiled

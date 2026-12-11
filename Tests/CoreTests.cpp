@@ -492,6 +492,7 @@ static void ProfileCases()
 		Expect(TypeResolver.Resolve("Texture", "/Game/A", Tex).EntryIndex == 0, "profile: type selector matches an ancestor class by short name");
 		Expect(TypeResolver.Resolve("Texture", "/Game/A", Mesh).EntryIndex == -1, "profile: type selector skips other classes");
 		Expect(TypeResolver.Resolve("Texture", "/Game/A", {}).EntryIndex == -1, "profile: a folder has no type, so type selectors do not cover it");
+		Expect(TypeResolver.HasTypeSelectors() && !FResolver(DefaultProfile()).HasTypeSelectors(), "profile: HasTypeSelectors");
 		FProfile Full;
 		Full.Entries.push_back(Entry("Texture", {}, { "/script/engine.texture2d" }));
 		Expect(FResolver(Full).Resolve("Texture", "/Game/A", Tex).EntryIndex == 0, "profile: type selector by full class path");
