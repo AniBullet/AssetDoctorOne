@@ -100,8 +100,10 @@ struct ASSETDOCTORONE_API FAssetDoctorReport
 	FString ProfileFile;
 	/** What in the profile file could not be understood, one text each in the editor's language. The rest of the file applied. */
 	TArray<FString> ProfileProblems;
-	/** The profile file is not valid JSON, so it did not apply: the project settings (or the defaults) were used. */
+	/** The profile file is not valid JSON, so it did not apply: the old project settings (or the defaults) were used. */
 	bool bProfileUnreadable = false;
+	/** The old project settings file (Config/DefaultAssetDoctorOne.ini) the scan ran on, because the project has no profile file yet. Empty otherwise. */
+	FString LegacyIniFile;
 
 	/** Share of checked assets without any issue, 0..1. */
 	float GetHealth() const { return NumAssets > 0 ? float(NumAssets - NumAssetsWithIssues) / float(NumAssets) : 1.f; }

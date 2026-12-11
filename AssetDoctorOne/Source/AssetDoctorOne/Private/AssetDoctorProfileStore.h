@@ -4,16 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "Core/Catalog.h"
-#include "Core/LegacySettings.h"
 #include "Core/NameSolver.h"
 #include "Core/Profile.h"
 #include "Core/ProfileReader.h"
 
-class UAssetDoctorOneSettings;
-
 /**
  * Where the profile in force comes from. The profile file in the project's Config folder when there is one; otherwise
- * the project settings, turned into the equivalent profile in memory. The scan only ever sees the profile.
+ * the old project settings file (Config/DefaultAssetDoctorOne.ini) read as a profile in memory until it is migrated;
+ * otherwise the built-in default. The scan only ever sees the profile.
  */
 class FAssetDoctorProfileStore
 {
@@ -24,12 +22,14 @@ public:
 		AssetDoctor::FProfile Profile;
 		/** Full path of the profile file when it exists, empty when there is none and the project settings apply. */
 		FString File;
-		/** The file exists but is not JSON, or not a JSON object: the project settings applied instead. */
+		/** The file exists but is not JSON, or not a JSON object: it was not used. */
 		bool bUnreadable = false;
 		/** What in the file could not be understood, one text each in the editor's language ("entries[0].params.maxSize: ..."). */
 		TArray<FString> Problems;
 		/** The same problems with both languages and the place in the file, for the check result. A file that is not JSON has one, without a place. */
 		std::vector<AssetDoctor::FProfileProblem> Details;
+		/** Full path of the old project settings file when the profile is made from it (no profile file, an ini that differs from the defaults). Empty otherwise. */
+		FString LegacyIni;
 	};
 
 	/** While one of these lives, scans and loads use this profile file instead of the project's (-Profile=<file>). Not nestable across threads. */
@@ -107,8 +107,35 @@ public:
 	/** Back to the built-in profile: the profile file is deleted (marked for delete under source control) and the session's own changes are dropped. */
 	static FWriteResult RestoreDefault();
 
-	/** The old project settings as plain values. The only place that reads them. */
-	static AssetDoctor::FLegacySettings ReadSettings(const UAssetDoctorOneSettings& Settings);
+	// Migration of the old project settings file. A project that has Config/DefaultAssetDoctorOne.ini and no profile file gets
+	// the profile written from it once, and is told once. The old file stays until the user deletes it; nothing reads it after that.
+
+	/** Config/DefaultAssetDoctorOne.ini of the project. The file may not exist. */
+	static FString GetLegacyIniPath();
+
+	/** What a migration did. */
+	struct FMigrationResult
+	{
+		/** The profile file was written from the old settings just now. */
+		bool bMigrated = false;
+		/** There was something to migrate and it could not be written: the old values keep applying. */
+		bool bFailed = false;
+		/** The old settings file, when there is something to migrate or something was migrated. */
+		FString LegacyFile;
+		FString ProfileFile;
+		/** What the user must be told, in the editor's language; empty when nothing happened. */
+		FText Notice;
+	};
+
+	/**
+	 * Writes the profile file from the old project settings when there is no profile file and the old values differ from the defaults.
+	 * Writes (and checks out or adds) the file, and moves the two personal preferences in the old file to this user's editor settings.
+	 * Does nothing when the profile file exists, when there is no old file, or when it only holds the defaults.
+	 */
+	static FMigrationResult MigrateLegacySettings();
+
+	/** Deletes the old project settings file (marked for delete under source control). */
+	static FWriteResult DeleteLegacySettings();
 
 	/** The naming table the Naming plan stands for: the project's own table, or the built-in one. */
 	static std::vector<AssetDoctor::TRule<TCHAR>> GetNameRules(const AssetDoctor::FStandardPlan& Naming);

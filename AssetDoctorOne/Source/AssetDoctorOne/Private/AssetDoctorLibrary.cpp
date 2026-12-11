@@ -147,6 +147,28 @@ bool UAssetDoctorLibrary::RestoreDefaultProfile()
 	return Finish(FAssetDoctorProfileStore::RestoreDefault());
 }
 
+FString UAssetDoctorLibrary::MigrateLegacySettings()
+{
+	const FAssetDoctorProfileStore::FMigrationResult Result = FAssetDoctorProfileStore::MigrateLegacySettings();
+	if (!Result.Notice.IsEmpty())
+	{
+		UE_LOG(LogAssetDoctor, Log, TEXT("%s"), *Result.Notice.ToString());
+	}
+	using AssetDoctor::FJsonNode;
+	return AssetDoctor::FromUtf8(AssetDoctor::ToJsonText(FJsonNode::Object({
+		{ "migrated", FJsonNode::Bool(Result.bMigrated) },
+		{ "failed", FJsonNode::Bool(Result.bFailed) },
+		{ "legacyFile", FJsonNode::String(AssetDoctor::ToUtf8(Result.LegacyFile)) },
+		{ "profileFile", FJsonNode::String(AssetDoctor::ToUtf8(Result.ProfileFile)) },
+		{ "notice", FJsonNode::String(AssetDoctor::ToUtf8(Result.Notice.ToString())) },
+	})));
+}
+
+bool UAssetDoctorLibrary::DeleteLegacySettings()
+{
+	return Finish(FAssetDoctorProfileStore::DeleteLegacySettings());
+}
+
 FString UAssetDoctorLibrary::SuggestName(const FString& AssetPath)
 {
 	// Accepts "/Game/Env/rock" and "/Game/Env/rock.rock".

@@ -143,14 +143,14 @@ namespace AssetDoctor
 		}
 
 		/** What one key of the section ended up as, after every line that mentions it. */
-		struct FKey
+		struct FIniKey
 		{
 			bool bMentioned = false;
 			std::string Last;                // a single value: the last line
 			std::vector<std::string> Items;  // an array: what the operators left
 		};
 
-		inline void Apply(FKey& Key, char Op, const std::string& Value)
+		inline void ApplyLine(FIniKey& Key, char Op, const std::string& Value)
 		{
 			Key.bMentioned = true;
 			switch (Op)
@@ -233,8 +233,8 @@ namespace AssetDoctor
 		using namespace LegacyIniDetail;
 		static const char* const Section = "[/script/assetdoctorone.assetdoctoronesettings]";
 
-		std::vector<std::pair<std::string, FKey>> Keys;
-		auto KeyOf = [&Keys](const std::string& Name) -> FKey&
+		std::vector<std::pair<std::string, FIniKey>> Keys;
+		auto KeyOf = [&Keys](const std::string& Name) -> FIniKey&
 		{
 			for (auto& Pair : Keys)
 			{
@@ -243,7 +243,7 @@ namespace AssetDoctor
 					return Pair.second;
 				}
 			}
-			Keys.emplace_back(Name, FKey());
+			Keys.emplace_back(Name, FIniKey());
 			return Keys.back().second;
 		};
 
@@ -285,10 +285,10 @@ namespace AssetDoctor
 			{
 				continue;
 			}
-			Apply(KeyOf(Lower(Trim(Line.substr(0, Equals)))), Op, Unquote(Trim(Line.substr(Equals + 1))));
+			ApplyLine(KeyOf(Lower(Trim(Line.substr(0, Equals)))), Op, Unquote(Trim(Line.substr(Equals + 1))));
 		}
 
-		auto Find = [&Keys](const char* Name) -> const FKey*
+		auto Find = [&Keys](const char* Name) -> const FIniKey*
 		{
 			for (const auto& Pair : Keys)
 			{
@@ -301,7 +301,7 @@ namespace AssetDoctor
 		};
 		auto Bool = [&Find](const char* Name, bool& Value)
 		{
-			if (const FKey* Key = Find(Name))
+			if (const FIniKey* Key = Find(Name))
 			{
 				const std::string Word = Lower(Key->Last);
 				if (Word == "true" || Word == "1" || Word == "yes" || Word == "on")
@@ -316,21 +316,21 @@ namespace AssetDoctor
 		};
 		auto Number = [&Find](const char* Name, long long& Value)
 		{
-			if (const FKey* Key = Find(Name))
+			if (const FIniKey* Key = Find(Name))
 			{
 				ParseWhole(Key->Last, Value);
 			}
 		};
 		auto Word = [&Find](const char* Name, std::string& Value)
 		{
-			if (const FKey* Key = Find(Name))
+			if (const FIniKey* Key = Find(Name))
 			{
 				Value = Key->Last;
 			}
 		};
 		auto List = [&Find](const char* Name, std::vector<std::string>& Value)
 		{
-			if (const FKey* Key = Find(Name))
+			if (const FIniKey* Key = Find(Name))
 			{
 				Value = Key->Items;
 			}
@@ -368,7 +368,7 @@ namespace AssetDoctor
 		List("LinearTextureSuffixes", S.LinearTextureSuffixes);
 		List("IgnoredAssets", S.IgnoredAssets);
 		List("IgnoredIssues", S.IgnoredIssues);
-		if (const FKey* Rates = Find("AllowedSampleRates"))
+		if (const FIniKey* Rates = Find("AllowedSampleRates"))
 		{
 			S.AllowedSampleRates.clear();
 			for (const std::string& Item : Rates->Items)
@@ -380,7 +380,7 @@ namespace AssetDoctor
 				}
 			}
 		}
-		if (const FKey* Folders = Find("ExcludedFolders"))
+		if (const FIniKey* Folders = Find("ExcludedFolders"))
 		{
 			S.ExcludedFolders.clear();
 			for (const std::string& Item : Folders->Items)
@@ -393,7 +393,7 @@ namespace AssetDoctor
 				}
 			}
 		}
-		if (const FKey* Rules = Find("NamingRules"))
+		if (const FIniKey* Rules = Find("NamingRules"))
 		{
 			std::vector<FNameRow> Table;
 			for (const std::string& Item : Rules->Items)
