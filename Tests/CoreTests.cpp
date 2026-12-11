@@ -1688,6 +1688,7 @@ static void ProfileEditCases()
 		ChooseCustom(Tex2, Suffixes, {});
 		Expect(SelectedOption(Tex2, Suffixes) == -1, "edit param: custom list is selected even while its items equal an option");
 		Expect(CustomText(Tex2, Suffixes) == "_D, _N, _ORM, _R, _M, _AO, _E, _H, _Mask", "edit param: custom list is seeded with the option it came from");
+		Expect(RoundTrip(Tex2).Params == DefaultEntry(*FindStandard("Texture")).Params && RoundTrip(Tex2).Lists.empty(), "edit param: a custom list equal to an option reads back as the option, so switching to Custom alone changes nothing in the file");
 		Expect(SetCustomText(Tex2, Suffixes, "_Col,  _Nrm ,_Rgh,"), "edit param: custom list accepted");
 		Expect(PlanOfEntry(Tex2).List("suffixes") == std::vector<std::string>({ "_Col", "_Nrm", "_Rgh" }), "edit param: items split at commas, trimmed, empty ones dropped");
 		Expect(CustomText(Tex2, Suffixes) == "_Col, _Nrm, _Rgh", "edit param: list text is shown with comma and space");

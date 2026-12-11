@@ -390,6 +390,44 @@ namespace
 		return FText::GetEmpty();
 	}
 
+	/**
+	 * Writes the tree as the profile file: a file under source control is checked out first, a new one is marked for add once it
+	 * exists. Result.File says where. True: it is in the file and Result tells the user what to know. False: Why says what stopped it.
+	 */
+	bool SaveTree(const FJsonNode& Root, bool bExisted, FAssetDoctorProfileStore::FWriteResult& Result, FText& Why)
+	{
+		const bool bSourceControl = USourceControlHelpers::IsEnabled();
+		FString SourceControlError;
+		auto CheckOutOrAdd = [&]
+		{
+			if (bSourceControl && !USourceControlHelpers::CheckOutOrAddFile(Result.File, true))
+			{
+				SourceControlError = USourceControlHelpers::LastErrorMsg().ToString();
+				if (SourceControlError.IsEmpty())
+				{
+					SourceControlError = AssetDoctor::Tr(TEXT("no reason given"), TEXT("没有给出原因")).ToString();
+				}
+			}
+		};
+		if (bExisted)
+		{
+			CheckOutOrAdd(); // a file under source control is read-only until it is checked out
+		}
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Result.File), true);
+		if (FFileHelper::SaveStringToFile(FromUtf8(AssetDoctor::ToProfileText(Root)), *Result.File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			if (!bExisted)
+			{
+				CheckOutOrAdd(); // a new file can only be added once it exists
+			}
+			Result.bSaved = true;
+			Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
+			return true;
+		}
+		Why = WhyNotWritten(Result.File, bExisted);
+		return false;
+	}
+
 	FAssetDoctorProfileStore::FWriteResult AddToProfile(EProfileList List, const FString& Item)
 	{
 		const std::string Utf8 = ToUtf8(Item);
@@ -429,37 +467,9 @@ namespace
 				FText::FromString(ProfileDisplayName));
 		}
 
-		if (bEditable)
+		if (bEditable && SaveTree(Root, bExisted, Result, Why))
 		{
-			const bool bSourceControl = USourceControlHelpers::IsEnabled();
-			FString SourceControlError;
-			auto CheckOutOrAdd = [&]
-			{
-				if (bSourceControl && !USourceControlHelpers::CheckOutOrAddFile(Result.File, true))
-				{
-					SourceControlError = USourceControlHelpers::LastErrorMsg().ToString();
-					if (SourceControlError.IsEmpty())
-					{
-						SourceControlError = AssetDoctor::Tr(TEXT("no reason given"), TEXT("没有给出原因")).ToString();
-					}
-				}
-			};
-			if (bExisted)
-			{
-				CheckOutOrAdd(); // a file under source control is read-only until it is checked out
-			}
-			IFileManager::Get().MakeDirectory(*FPaths::GetPath(Result.File), true);
-			if (FFileHelper::SaveStringToFile(FromUtf8(AssetDoctor::ToProfileText(Root)), *Result.File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-			{
-				if (!bExisted)
-				{
-					CheckOutOrAdd(); // a new file can only be added once it exists
-				}
-				Result.bSaved = true;
-				Result.Notice = SavedNotice(Result.bCreated, SourceControlError);
-				return Result;
-			}
-			Why = WhyNotWritten(Result.File, bExisted);
+			return Result;
 		}
 
 		// Not in the file: the change holds for this session.
@@ -510,6 +520,58 @@ FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::RestoreDefault(
 	// The folder only held the profile; leave nothing behind when it is empty.
 	IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Result.File), false, false);
 	return Result;
+}
+
+FAssetDoctorProfileStore::FWriteResult FAssetDoctorProfileStore::SaveProfile(const AssetDoctor::FProfile& Profile)
+{
+	FWriteResult Result;
+	Result.File = GetProfilePath();
+	const bool bExisted = IFileManager::Get().FileExists(*Result.File);
+	Result.bCreated = !bExisted;
+
+	FJsonNode Root;
+	FText Why;
+	bool bEditable = true;
+	if (bExisted)
+	{
+		FString Text;
+		FString Error;
+		if (!FFileHelper::LoadFileToString(Text, *Result.File))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} could not be read."), TEXT("读不了 {0}。")), FText::FromString(ProfileDisplayName));
+		}
+		else if (!ParseTree(Text, Root, Error))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} is not valid JSON ({1}), so it was left as it is."), TEXT("{0} 不是合法的 JSON（{1}），没有动它。")),
+				FText::FromString(ProfileDisplayName), FText::FromString(Error));
+		}
+		else if (!AssetDoctor::ApplyProfile(Root, Profile))
+		{
+			bEditable = false;
+			Why = FText::Format(AssetDoctor::Tr(TEXT("{0} is not a JSON object, so it was left as it is."), TEXT("{0} 不是 JSON 对象，没有动它。")), FText::FromString(ProfileDisplayName));
+		}
+	}
+	else
+	{
+		Root = AssetDoctor::WriteProfile(Profile);
+	}
+
+	if (bEditable && SaveTree(Root, bExisted, Result, Why))
+	{
+		// What "Ignore" held back for this session is part of the profile that was just written.
+		SessionChanges() = AssetDoctor::FProfile();
+		return Result;
+	}
+	Result.bCreated = false;
+	Result.Notice = FText::Format(AssetDoctor::Tr(TEXT("Not saved: {0}"), TEXT("没有保存：{0}")), Why);
+	return Result;
+}
+
+const std::vector<AssetDoctor::FNameRow>& FAssetDoctorProfileStore::BuiltInNameRows()
+{
+	return BuiltInRows();
 }
 
 AssetDoctor::FProfile FAssetDoctorProfileStore::Load()
