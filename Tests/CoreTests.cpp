@@ -5,6 +5,7 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileReader.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileWriter.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Standards.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
 
@@ -777,7 +778,21 @@ struct FMiniJson
 		++Pos; // opening quote
 		while (Pos < Text.size() && Text[Pos] != '"')
 		{
-			Out += Text[Pos++];
+			if (Text[Pos] != '\\')
+			{
+				Out += Text[Pos++];
+				continue;
+			}
+			const char Escaped = Text[Pos + 1];
+			Pos += 2;
+			switch (Escaped)
+			{
+			case 'n': Out += '\n'; break;
+			case 'r': Out += '\r'; break;
+			case 't': Out += '\t'; break;
+			case 'u': Out += char(std::strtol(Text.substr(Pos, 4).c_str(), nullptr, 16)); Pos += 4; break; // the writer only escapes ASCII controls
+			default: Out += Escaped; break;
+			}
 		}
 		++Pos;
 		return Out;
@@ -1035,6 +1050,224 @@ static void ProfileReadCases()
 	}
 }
 
+// ---- Writing a profile file ----
+
+static std::string WriteText(const AssetDoctor::FProfile& Profile)
+{
+	return AssetDoctor::ToJsonText(AssetDoctor::WriteProfile(Profile));
+}
+
+static AssetDoctor::FJsonNode ParseText(const std::string& Json)
+{
+	FMiniJson Reader{ Json };
+	return Reader.Value();
+}
+
+static bool Contains(const std::string& Text, const std::string& Part) { return Text.find(Part) != std::string::npos; }
+
+static std::string ListOf(const AssetDoctor::FJsonNode& Root, const std::string& Field)
+{
+	std::string Out;
+	for (std::size_t Index = 0; Index < Root.Keys.size(); ++Index)
+	{
+		if (Root.Keys[Index] == Field)
+		{
+			for (const AssetDoctor::FJsonNode& Item : Root.Items[Index].Items)
+			{
+				Out += "[" + Item.Text + "]";
+			}
+			return Out;
+		}
+	}
+	return "<absent>";
+}
+
+static void ProfileWriteCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+	const std::vector<std::string> Tex = { "/Script/Engine.Texture2D", "/Script/Engine.Texture", "/Script/CoreUObject.Object" };
+
+	// The default profile: every standard has its entry, the text reads back without a problem and writes the same again.
+	{
+		const std::string Text = WriteText(DefaultProfile());
+		const FProfileRead Read = ReadText(Text);
+		ExpectProblems(Read, {}, "write: the default profile reads back clean");
+		Expect(Read.Profile.Entries.size() == GetStandards().size(), "write: one entry per standard");
+		for (const FStandard& Standard : GetStandards())
+		{
+			Expect(Contains(Text, std::string("\"standard\": \"") + Standard.Id + "\""), std::string("write: the default profile names the standard ") + Standard.Id);
+		}
+		Expect(WriteText(Read.Profile) == Text, "write: writing what was read gives the same text");
+		Expect(Text.back() == '\n' && Contains(Text, "\"version\": 1"), "write: version and a final newline");
+		Expect(Contains(Text, "\"excludedFolders\": [\n    \"/Game/Developers\",\n    \"/Game/L10N\"\n  ]"), "write: the built-in excluded folders are written out, one per line");
+		Expect(Contains(Text, "\"ignoredAssets\": []") && Contains(Text, "\"ignoredIssues\": []"), "write: empty lists are written");
+		Expect(!Contains(Text, "\"rules\""), "write: a rule at its default level is not written (reading drops it, so rewriting must not add it back)");
+		const FResolver Resolver(Read.Profile);
+		ExpectLevel(Resolver.Resolve("Texture", "/Game", Tex), "Texture.Suffix", L::Off, "write: the default-off rule is still off");
+		ExpectLevel(Resolver.Resolve("Texture", "/Game", Tex), "Texture.TooBig", L::Warning, "write: default level");
+		Expect(Resolver.Resolve("Texture", "/Game", Tex).Number("maxSize") == 8192, "write: default number parameter is a number");
+	}
+
+	// The exact shape of an entry: numbers are numbers, only what differs from the plain entry is written.
+	{
+		FProfile Profile;
+		Profile.ExcludedFolders = {};
+		FEntry Entry;
+		Entry.Standard = "Texture";
+		Entry.Folders = { "/Game/UI" };
+		Entry.AssetClasses = { "/Script/Engine.Texture2D" };
+		Entry.bEnabled = false;
+		SetParam(Entry, "maxSize", "4096");
+		SetRule(Entry, "Texture.PowerOfTwo", L::Off);
+		SetRule(Entry, "Texture.TooBig", L::Error);
+		Profile.Entries.push_back(Entry);
+		FEntry Usage;
+		Usage.Standard = "Usage";
+		Profile.Entries.push_back(Usage);
+		const std::string Want =
+			"{\n"
+			"  \"version\": 1,\n"
+			"  \"entries\": [\n"
+			"    {\n"
+			"      \"standard\": \"Texture\",\n"
+			"      \"folders\": [\n"
+			"        \"/Game/UI\"\n"
+			"      ],\n"
+			"      \"types\": [\n"
+			"        \"/Script/Engine.Texture2D\"\n"
+			"      ],\n"
+			"      \"enabled\": false,\n"
+			"      \"params\": {\n"
+			"        \"maxSize\": 4096\n"
+			"      },\n"
+			"      \"rules\": {\n"
+			"        \"Texture.PowerOfTwo\": \"off\",\n"
+			"        \"Texture.TooBig\": \"error\"\n"
+			"      }\n"
+			"    },\n"
+			"    {\n"
+			"      \"standard\": \"Usage\"\n"
+			"    }\n"
+			"  ],\n"
+			"  \"excludedFolders\": [],\n"
+			"  \"ignoredAssets\": [],\n"
+			"  \"ignoredIssues\": []\n"
+			"}\n";
+		const std::string Got = WriteText(Profile);
+		Expect(Got == Want, "write: exact text of a small profile, got:\n" + Got);
+	}
+
+	// Everything a profile can hold survives write and read.
+	{
+		FProfile Profile = DefaultProfile();
+		Profile.ExcludedFolders = { "/Game/ThirdParty" };
+		Profile.IgnoredAssets = { "/Game/Env/Rock", "/Game/\xE6\x9D\x90\xE8\xB4\xA8/M_Stone" };
+		Profile.IgnoredIssues = { "Naming.Affix|/Game/Env/rock" };
+
+		FEntry Naming;
+		Naming.Standard = "Naming";
+		Naming.Folders = { "/Game/Custom", "/Game/Other/" };
+		SetNameTable(Naming, { { "/Script/Engine.StaticMesh", "", "Mesh_", "" }, { "/Script/Engine.StaticMesh", "", "SMX_", "" },
+			{ "/Script/Engine.Blueprint", "/Script/Engine.Actor", "BPA_", "_X" }, { "/Script/Engine.SoundCue", "", "", "_Cue" } });
+		SetList(Naming, "legacyPrefixes", { "Old_", "Tmp_" });
+		SetRule(Naming, "Naming.Casing", L::Off);
+		Profile.Entries.push_back(Naming);
+
+		FEntry Texture;
+		Texture.Standard = "Texture";
+		Texture.AssetClasses = { "/Script/Engine.Texture2D" };
+		SetParam(Texture, "maxSize", "5000");
+		SetRule(Texture, "Texture.Suffix", L::Info);
+		SetRule(Texture, "Texture.TooBig", L::Error);
+		Profile.Entries.push_back(Texture);
+
+		FEntry Sound;
+		Sound.Standard = "Sound";
+		SetList(Sound, "sampleRates", { "32000", "48000" });
+		Profile.Entries.push_back(Sound);
+
+		const std::string Text = WriteText(Profile);
+		const FProfileRead Read = ReadText(Text);
+		ExpectProblems(Read, {}, "write: a full profile reads back clean");
+		Expect(WriteText(Read.Profile) == Text, "write: a full profile writes the same text after a round trip");
+		Expect(Read.Profile.Entries.size() == Profile.Entries.size(), "write: all entries survive");
+		const FResolver Resolver(Read.Profile);
+		const FStandardPlan Custom = Resolver.Resolve("Naming", "/Game/Custom/X", {});
+		Expect(Custom.IsCustom("scheme") && Custom.NameTable().size() == 4, "write: the custom naming table survives (4 rows)");
+		Expect(Custom.NameTable().size() == 4 && Custom.NameTable()[1].Prefix == "SMX_" && Custom.NameTable()[2].ParentClass == "/Script/Engine.Actor" && Custom.NameTable()[2].Suffix == "_X"
+			&& Custom.NameTable()[3].Prefix.empty() && Custom.NameTable()[3].Suffix == "_Cue", "write: rows keep their order, parent and suffix");
+		Expect(Custom.List("legacyPrefixes") == std::vector<std::string>({ "Old_", "Tmp_" }), "write: a custom text list survives");
+		ExpectLevel(Custom, "Naming.Casing", L::Off, "write: a rule override survives");
+		Expect(Resolver.Resolve("Naming", "/Game/Other/Y", {}).IsCustom("scheme"), "write: a folder with a trailing slash still selects");
+		const FStandardPlan Tex2D = Resolver.Resolve("Texture", "/Game/Env", Tex);
+		Expect(Tex2D.Number("maxSize") == 5000, "write: a custom number survives");
+		ExpectLevel(Tex2D, "Texture.Suffix", L::Info, "write: a default-off rule switched on survives");
+		ExpectLevel(Tex2D, "Texture.TooBig", L::Error, "write: a severity override survives");
+		Expect(Resolver.Resolve("Sound", "/Game", {}).List("sampleRates") == std::vector<std::string>({ "32000", "48000" }), "write: custom sample rates survive");
+		Expect(!Contains(Text, "\"32000\"") && Contains(Text, "32000,"), "write: whole numbers in a list are written as numbers");
+		Expect(Resolver.IsExcluded("/Game/ThirdParty/A") && !Resolver.IsExcluded("/Game/Developers"), "write: excluded folders survive");
+		Expect(Resolver.IsAssetIgnored("/Game/Env/Rock") && Resolver.IsAssetIgnored("/Game/\xE6\x9D\x90\xE8\xB4\xA8/M_Stone"), "write: ignored assets survive, UTF-8 included");
+		Expect(Contains(Text, "\xE6\x9D\x90\xE8\xB4\xA8"), "write: UTF-8 text is written as it is, not escaped");
+		Expect(Resolver.IsIssueIgnored("Naming.Affix", "/Game/Env/rock"), "write: ignored issues survive");
+	}
+
+	// Option values stay text, and escapes are valid JSON.
+	{
+		FProfile Profile;
+		FEntry Entry;
+		Entry.Standard = "Naming";
+		SetParam(Entry, "scheme", "Epic");
+		Profile.Entries.push_back(Entry);
+		Profile.IgnoredAssets = { "/Game/Quo\"te\\Back\tTab" };
+		const std::string Text = WriteText(Profile);
+		Expect(Contains(Text, "\"scheme\": \"Epic\""), "write: an option value is a text");
+		Expect(Contains(Text, "Quo\\\"te\\\\Back\\tTab"), "write: quotes, backslashes and tabs are escaped");
+		const FProfileRead Read = ReadText(Text);
+		Expect(Read.Profile.IgnoredAssets.size() == 1 && Read.Profile.IgnoredAssets[0] == Profile.IgnoredAssets[0], "write: escapes read back to the original text");
+	}
+
+	// Editing a file that is already there keeps what the plugin does not know, and where it stood.
+	{
+		FJsonNode Root = ParseText(R"({ "version": 1, "colour": "red",
+			"entries": [ { "standard": "Naming", "flavour": 3 } ],
+			"ignoredIssues": ["Naming.Affix|/Game/A"] })");
+		Expect(AddIgnoredIssue(Root, "Naming.Casing|/Game/B"), "edit: adding an ignored issue works");
+		Expect(AddIgnoredIssue(Root, "naming.affix|/game/a"), "edit: adding one that is there (any case) works and changes nothing");
+		Expect(ListOf(Root, "ignoredIssues") == "[Naming.Affix|/Game/A][Naming.Casing|/Game/B]", "edit: the issue is appended once, got " + ListOf(Root, "ignoredIssues"));
+		Expect(AddIgnoredAsset(Root, "/Game/Env/Rock"), "edit: adding an ignored asset to a file that has none works");
+		Expect(ListOf(Root, "ignoredAssets") == "[/Game/Env/Rock]", "edit: the missing list is created");
+		const std::string Text = ToJsonText(Root);
+		Expect(Contains(Text, "\"colour\": \"red\"") && Contains(Text, "\"flavour\": 3"), "edit: unknown fields are kept");
+		Expect(Text.find("\"version\"") < Text.find("\"colour\"") && Text.find("\"colour\"") < Text.find("\"entries\""), "edit: members keep their order");
+		const FProfileRead Read = ReadText(Text);
+		Expect(Read.Profile.IgnoredAssets.size() == 1 && Read.Profile.IgnoredIssues.size() == 2, "edit: the edited file reads back");
+	}
+
+	// Adding to excludedFolders when the file does not list them: the built-in ones must not vanish.
+	{
+		FJsonNode Root = ParseText(R"({ "version": 1 })");
+		Expect(AddExcludedFolder(Root, "/Game/Mine"), "edit: exclude a folder in a file without excludedFolders");
+		Expect(ListOf(Root, "excludedFolders") == "[/Game/Developers][/Game/L10N][/Game/Mine]", "edit: the built-in excluded folders stay, got " + ListOf(Root, "excludedFolders"));
+		Expect(AddExcludedFolder(Root, "/game/mine/"), "edit: the same folder again, other case and a slash");
+		Expect(ListOf(Root, "excludedFolders") == "[/Game/Developers][/Game/L10N][/Game/Mine]", "edit: no duplicate folder, got " + ListOf(Root, "excludedFolders"));
+
+		FJsonNode None = ParseText(R"({ "version": 1, "excludedFolders": [] })");
+		AddExcludedFolder(None, "/Game/Mine");
+		Expect(ListOf(None, "excludedFolders") == "[/Game/Mine]", "edit: an explicit empty list stays what the user made it, got " + ListOf(None, "excludedFolders"));
+	}
+
+	// A file that cannot be edited safely is left alone.
+	{
+		FJsonNode Odd = ParseText(R"({ "version": 1, "ignoredIssues": "Naming.Affix|/Game/A" })");
+		const std::string Before = ToJsonText(Odd);
+		Expect(!AddIgnoredIssue(Odd, "Naming.Casing|/Game/B"), "edit: a field that is not a list is not touched");
+		Expect(ToJsonText(Odd) == Before, "edit: the file is unchanged after a refused edit");
+		FJsonNode NotObject = ParseText("[1, 2]");
+		Expect(!AddIgnoredAsset(NotObject, "/Game/A"), "edit: a root that is not an object is refused");
+	}
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -1053,6 +1286,7 @@ int main()
 	ProfileCases();
 	LegacySettingsCases();
 	ProfileReadCases();
+	ProfileWriteCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
