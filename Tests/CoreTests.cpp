@@ -1,6 +1,7 @@
 // Host tests for the pure C++ core (naming, path and texture rules). Build and run: ./Tests/run.sh
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameDiff.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/LegacySettings.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Standards.h"
@@ -615,6 +616,147 @@ static void ProfileCases()
 	}
 }
 
+// ---- Legacy project settings: the in-memory profile equal to them ----
+
+static AssetDoctor::FStandardPlan PlanOf(const AssetDoctor::FResolver& Resolver, const char* Standard)
+{
+	return Resolver.Resolve(Standard, "/Game/Env", { "/Script/Engine.Texture2D" });
+}
+
+static void LegacySettingsCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+
+	// Untouched settings give the same behavior as the built-in default profile: every rule level and every parameter.
+	{
+		const FResolver Default(DefaultProfile());
+		const FResolver FromSettings(ProfileFromLegacySettings(FLegacySettings()));
+		for (const FStandard& Standard : GetStandards())
+		{
+			const FStandardPlan Want = PlanOf(Default, Standard.Id);
+			const FStandardPlan Got = PlanOf(FromSettings, Standard.Id);
+			Expect(Want.IsEnabled() == Got.IsEnabled(), std::string("legacy: default settings, ") + Standard.Id + " enabled");
+			for (const FRule& Rule : Standard.Rules)
+			{
+				ExpectLevel(Got, Rule.Id, Want.Level(Rule.Id), "legacy defaults");
+			}
+			for (const FParam& Param : Standard.Params)
+			{
+				const std::string Where = std::string("legacy: default settings, ") + Standard.Id + "." + Param.Id;
+				Expect(Want.Text(Param.Id) == Got.Text(Param.Id), Where + " value");
+				Expect(Want.List(Param.Id) == Got.List(Param.Id), Where + " list");
+				Expect(Want.IsCustom(Param.Id) == Got.IsCustom(Param.Id), Where + " custom flag");
+			}
+		}
+		Expect(FromSettings.IsExcluded("/Game/Developers/X") && FromSettings.IsExcluded("/Game/L10N/zh") && !FromSettings.IsExcluded("/Game/Env"), "legacy: default excluded folders");
+		Expect(FromSettings.GetProfile().Entries.size() == GetStandards().size(), "legacy: one entry per standard");
+	}
+
+	// A threshold of 0 and an empty list used to mean "check off": they become a rule that is off.
+	{
+		FLegacySettings S;
+		S.MaxTextureSize = 0;
+		S.MaxPathLength = 0;
+		S.MaxTrianglesWithoutLODs = 0;
+		S.MaxFunctionNodes = 0;
+		S.MapsFolderName = "";
+		S.NormalMapSuffixes = {};
+		S.LinearTextureSuffixes = {};
+		S.AllowedSampleRates = {};
+		const FResolver Resolver(ProfileFromLegacySettings(S));
+		ExpectLevel(PlanOf(Resolver, "Texture"), "Texture.TooBig", L::Off, "legacy: size 0");
+		ExpectLevel(PlanOf(Resolver, "Texture"), "Texture.NormalMap", L::Off, "legacy: no normal suffixes");
+		ExpectLevel(PlanOf(Resolver, "Texture"), "Texture.Linear", L::Off, "legacy: no linear suffixes");
+		ExpectLevel(PlanOf(Resolver, "Texture"), "Texture.PowerOfTwo", L::Info, "legacy: power of two stays");
+		ExpectLevel(PlanOf(Resolver, "Location"), "Location.PathTooLong", L::Off, "legacy: path length 0");
+		ExpectLevel(PlanOf(Resolver, "Location"), "Location.Maps", L::Off, "legacy: no maps folder");
+		ExpectLevel(PlanOf(Resolver, "Location"), "Location.TopLevel", L::Warning, "legacy: top level stays");
+		ExpectLevel(PlanOf(Resolver, "StaticMesh"), "StaticMesh.NoLODs", L::Off, "legacy: triangles 0");
+		ExpectLevel(PlanOf(Resolver, "Blueprint"), "Blueprint.FunctionSize", L::Off, "legacy: nodes 0");
+		ExpectLevel(PlanOf(Resolver, "Blueprint"), "Blueprint.Compile", L::Error, "legacy: compile stays");
+		ExpectLevel(PlanOf(Resolver, "Sound"), "Sound.SampleRate", L::Off, "legacy: no sample rates");
+	}
+
+	// Switches and values that differ from the default.
+	{
+		FLegacySettings S;
+		S.bEnforcePascalCase = false;
+		S.bCleanSeparators = false;
+		S.bCheckAssetNameCharacters = false;
+		S.bCheckFolderCharacters = false;
+		S.bCheckFolderPascalCase = false;
+		S.bCheckEmptyFolders = false;
+		S.bNoTopLevelAssets = false;
+		S.bCheckTexturePowerOfTwo = false;
+		S.bCheckBrokenReferences = false;
+		S.bCheckUnreferenced = true;
+		S.bCheckBlueprintCompile = false;
+		S.bCheckBlueprintLooseNodes = false;
+		S.bCheckFunctionDescriptions = false;
+		S.bCheckVariableTooltips = false;
+		S.bCheckLightmapUVs = false;
+		S.MaxTextureSize = 4096;
+		S.MaxPathLength = 120;
+		S.MaxTrianglesWithoutLODs = 12345;
+		S.MaxFunctionNodes = 80;
+		S.MapsFolderName = "Levels";
+		S.DisallowedFolderNames = { "Stuff" };
+		S.AllowedTextureSuffixes = { "_D", "_N" };
+		S.LegacyPrefixes = {};
+		S.AllowedSampleRates = { 44100, 48000 };
+		const FResolver Resolver(ProfileFromLegacySettings(S));
+		const FStandardPlan Naming = PlanOf(Resolver, "Naming");
+		for (const char* Rule : { "Naming.Casing", "Naming.Separators", "Naming.Characters" })
+		{
+			ExpectLevel(Naming, Rule, L::Off, "legacy switches");
+		}
+		ExpectLevel(Naming, "Naming.Affix", L::Warning, "legacy switches");
+		Expect(Naming.List("legacyPrefixes").empty() && !Naming.IsCustom("legacyPrefixes"), "legacy: no old prefixes is the 'none' option");
+		const FStandardPlan Folder = PlanOf(Resolver, "Folder");
+		ExpectLevel(Folder, "Folder.Characters", L::Off, "legacy switches");
+		ExpectLevel(Folder, "Folder.Casing", L::Off, "legacy switches");
+		ExpectLevel(Folder, "Folder.Empty", L::Off, "legacy switches");
+		ExpectLevel(Folder, "Folder.Disallowed", L::Warning, "legacy switches");
+		Expect((Folder.List("disallowedNames") == std::vector<std::string>{ "Stuff" }) && Folder.IsCustom("disallowedNames"), "legacy: custom disallowed names");
+		const FStandardPlan Location = PlanOf(Resolver, "Location");
+		ExpectLevel(Location, "Location.TopLevel", L::Off, "legacy switches");
+		Expect(Location.Number("maxPathLength") == 120 && Location.Text("mapsFolder") == "Levels", "legacy: path length and maps folder");
+		const FStandardPlan Texture = PlanOf(Resolver, "Texture");
+		ExpectLevel(Texture, "Texture.PowerOfTwo", L::Off, "legacy switches");
+		ExpectLevel(Texture, "Texture.Suffix", L::Warning, "legacy: suffixes turn the rule on at its default severity");
+		Expect(Texture.Number("maxSize") == 4096 && (Texture.List("suffixes") == std::vector<std::string>{ "_D", "_N" }), "legacy: texture size and suffixes");
+		ExpectLevel(PlanOf(Resolver, "Usage"), "Usage.BrokenReference", L::Off, "legacy switches");
+		ExpectLevel(PlanOf(Resolver, "Usage"), "Usage.Unreferenced", L::Info, "legacy: unreferenced on at its default severity");
+		Expect(PlanOf(Resolver, "StaticMesh").Number("maxTrianglesWithoutLODs") == 12345, "legacy: triangle limit");
+		ExpectLevel(PlanOf(Resolver, "StaticMesh"), "StaticMesh.LightmapUVs", L::Off, "legacy switches");
+		const FStandardPlan Blueprint = PlanOf(Resolver, "Blueprint");
+		for (const char* Rule : { "Blueprint.Compile", "Blueprint.LooseNodes", "Blueprint.FunctionDescription", "Blueprint.VariableTooltip" })
+		{
+			ExpectLevel(Blueprint, Rule, L::Off, "legacy switches");
+		}
+		Expect(Blueprint.Number("maxFunctionNodes") == 80, "legacy: function node limit");
+		Expect((PlanOf(Resolver, "Sound").List("sampleRates") == std::vector<std::string>{ "44100", "48000" }) && !PlanOf(Resolver, "Sound").IsCustom("sampleRates"), "legacy: 44.1k + 48k is an option");
+	}
+
+	// A custom naming table, custom sample rates, and the lists that stay as they were.
+	{
+		FLegacySettings S;
+		S.bCustomNamingTable = true;
+		S.NamingTable = { { "/Script/Engine.StaticMesh", "", "Mesh_", "" } };
+		S.AllowedSampleRates = { 48000 };
+		S.ExcludedFolders = { "/Game/ThirdParty" };
+		S.IgnoredAssets = { "/Game/Env/Rock" };
+		S.IgnoredIssues = { "Naming.Affix|/Game/Env/Tree" };
+		const FResolver Resolver(ProfileFromLegacySettings(S));
+		const FStandardPlan Naming = PlanOf(Resolver, "Naming");
+		Expect(Naming.IsCustom("scheme") && Naming.NameTable().size() == 1 && Naming.NameTable()[0].Prefix == "Mesh_", "legacy: a project's own naming table is the custom scheme");
+		Expect(PlanOf(Resolver, "Sound").IsCustom("sampleRates") && PlanOf(Resolver, "Sound").List("sampleRates") == std::vector<std::string>{ "48000" }, "legacy: custom sample rates");
+		Expect(Resolver.IsExcluded("/Game/ThirdParty/X") && !Resolver.IsExcluded("/Game/Developers/X"), "legacy: excluded folders replace the built-in ones");
+		Expect(Resolver.IsAssetIgnored("/Game/Env/Rock") && Resolver.IsIssueIgnored("Naming.Affix", "/Game/Env/Tree"), "legacy: ignore lists carry over");
+	}
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -631,6 +773,7 @@ int main()
 	FuzzCases();
 	StandardsCases();
 	ProfileCases();
+	LegacySettingsCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;

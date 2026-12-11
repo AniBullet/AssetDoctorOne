@@ -46,14 +46,15 @@ namespace AssetDoctor
 
 	// ---- Building entries ----
 
+	inline ERuleLevel LevelOf(ESeverity Severity)
+	{
+		return Severity == ESeverity::Error ? ERuleLevel::Error : Severity == ESeverity::Warning ? ERuleLevel::Warning : ERuleLevel::Info;
+	}
+
 	/** The level a rule has when an entry says nothing about it. */
 	inline ERuleLevel DefaultLevel(const FRule& Rule)
 	{
-		if (!Rule.bDefaultOn)
-		{
-			return ERuleLevel::Off;
-		}
-		return Rule.Severity == ESeverity::Error ? ERuleLevel::Error : Rule.Severity == ESeverity::Warning ? ERuleLevel::Warning : ERuleLevel::Info;
+		return Rule.bDefaultOn ? LevelOf(Rule.Severity) : ERuleLevel::Off;
 	}
 
 	/** Sets a parameter to an option value or a custom number / text. */
