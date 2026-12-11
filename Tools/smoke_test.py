@@ -12,6 +12,8 @@
 
 import json
 import os
+import shutil
+import tempfile
 
 import unreal
 
@@ -148,6 +150,118 @@ def profile_checks(expect, library):
         library.delete_directory(third)
 
 
+def issue_set(report):
+    """What a scan found, as comparable text: rule, asset or folder, severity."""
+    return sorted("%s|%s|%s" % (issue["rule"], issue.get("asset") or issue.get("folder"), issue["severity"]) for issue in report["issues"])
+
+
+def automation_checks(expect, library):
+    """The automation entry points of the profile: the standards catalog, checking a profile file, scanning with another file."""
+    api = unreal.AssetDoctorLibrary
+    path = profile_path()
+    saved = None
+    if os.path.exists(path):  # the project's own profile: put it back afterwards
+        with open(path, "rb") as handle:
+            saved = handle.read()
+        os.remove(path)
+    folder = tempfile.mkdtemp(prefix="adoprofile")
+
+    def write(name, text):
+        target = os.path.join(folder, name)
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return target
+
+    try:
+        # --- the catalog comes from the standard descriptions ---
+        catalog = json.loads(api.list_standards())
+        standards = {item["id"]: item for item in catalog["standards"]}
+        rules = {rule["id"]: rule for item in catalog["standards"] for rule in item["rules"]}
+        expect(catalog.get("tool") == "AssetDoctorOne", "catalog: has the tool name")
+        expect(sorted(standards) == sorted(["Naming", "Folder", "Location", "Texture", "StaticMesh", "Usage", "Blueprint", "Sound"]),
+               "catalog: the eight standards (got %s)" % sorted(standards))
+        expect(len(rules) == 26, "catalog: 26 rules (got %d)" % len(rules))
+        expect(all(rule["title"]["en"] and rule["title"]["zh"] and rule["why"]["en"] and rule["why"]["zh"] for rule in rules.values()),
+               "catalog: every rule has title and why in both languages")
+        expect(all(param["title"]["en"] and param["title"]["zh"] and param["options"] and param["default"] is not None
+                   for item in standards.values() for param in item["params"]),
+               "catalog: every parameter has both titles, options and a default")
+        max_size = [param for param in standards["Texture"]["params"] if param["id"] == "maxSize"][0]
+        expect([option["value"] for option in max_size["options"]] == [2048, 4096, 8192] and max_size["default"] == 8192,
+               "catalog: Texture.maxSize options and default (got %s)" % max_size["options"])
+        expect(rules["Texture.Suffix"]["defaultLevel"] == "off" and rules["Naming.Affix"]["defaultLevel"] == "warning",
+               "catalog: default levels")
+        expect(catalog["profile"]["file"] == "Config/AssetDoctorOne/Profile.json", "catalog: names the profile file")
+
+        # what the scan says (no profile file) is what the catalog says
+        report, found = scan()
+        expect(all(issue["severity"] == rules[issue["rule"]]["severity"] for issue in report["issues"]),
+               "catalog: the severities of a scan without a profile file are the catalog's defaults")
+        expect(set(report["byRule"]) <= set(rules), "catalog: every rule the scan reports is in the catalog")
+
+        # --- checking a profile file ---
+        result = json.loads(api.validate_profile(""))
+        expect(result["valid"] is True and result["file"] == "" and result["problems"] == [], "validate: the project has no file, nothing to be wrong")
+        good = write("good.json", json.dumps({
+            "version": 1,
+            "entries": [{"standard": "Texture", "params": {"maxSize": 4096}, "rules": {"Texture.PowerOfTwo": "off"}}],
+        }))
+        result = json.loads(api.validate_profile(good))
+        expect(result["valid"] is True and result["entries"] == 1 and result["problems"] == [], "validate: a good file is valid (got %s)" % result)
+        expect(os.path.normcase(os.path.normpath(result["file"])) == os.path.normcase(os.path.normpath(good)), "validate: names the file (got %s)" % result["file"])
+        bad = write("bad.json", json.dumps({
+            "version": 1,
+            "colour": "red",
+            "entries": [{"standard": "Texture", "params": {"maxSzie": 4096}}, {"standard": "Naming", "rules": {"Naming.Affix": "fatal"}}],
+        }))
+        result = json.loads(api.validate_profile(bad))
+        paths = sorted(problem["path"] for problem in result["problems"])
+        expect(result["valid"] is False and result["unreadable"] is False, "validate: a file with mistakes is not valid but readable")
+        expect(paths == ["colour", "entries[0].params.maxSzie", "entries[1].rules.Naming.Affix"], "validate: every mistake is listed with its place (got %s)" % paths)
+        expect(all(problem["message"]["en"] and problem["message"]["zh"] for problem in result["problems"]), "validate: every problem is explained in both languages")
+        expect({problem["kind"] for problem in result["problems"]} == {"unknownField", "invalidValue"}, "validate: unknown names and bad values are told apart")
+        result = json.loads(api.validate_profile(write("broken.json", '{ "version": 1, "entries": [ ')))
+        expect(result["valid"] is False and result["unreadable"] is True and len(result["problems"]) == 1, "validate: a file that is not JSON is unreadable")
+        missing = os.path.join(folder, "missing.json")
+        result = json.loads(api.validate_profile(missing))
+        expect(result["valid"] is False and result["unreadable"] is True, "validate: a missing file is unreadable")
+
+        # --- scanning with another profile file gives what that file says; the project's own profile stays ---
+        trial = write("trial.json", json.dumps({
+            "version": 1,
+            "entries": [
+                {"standard": "Naming", "rules": {"Naming.Affix": "error"}},
+                {"standard": "Folder", "rules": {"Folder.Casing": "off", "Folder.Empty": "error"}},
+            ],
+        }))
+        normal = issue_set(scan()[0])
+        trial_report = json.loads(api.scan_to_json_with_profile([ROOT], False, trial))
+        expect(trial_report.get("profile", {}).get("problems") == [] and os.path.normcase(os.path.normpath(trial_report["profile"]["file"])) == os.path.normcase(os.path.normpath(trial)),
+               "profile file argument: the report names the file it was scanned with")
+        expect(issue_set(trial_report) != normal, "profile file argument: the result differs from the default scan")
+        expect(not os.path.exists(path) and issue_set(scan()[0]) == normal, "profile file argument: the project is untouched, the next plain scan is as before")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(trial, "rb") as source, open(path, "wb") as target:
+            target.write(source.read())
+        in_project = scan()[0]
+        os.remove(path)
+        expect(issue_set(trial_report) == issue_set(in_project),
+               "profile file argument: the result is the same as with that file as the project's profile (%d vs %d issues)" % (len(trial_report["issues"]), len(in_project["issues"])))
+        affix = [issue["severity"] for issue in trial_report["issues"] if issue["rule"] == "Naming.Affix"]
+        expect(len(affix) > 0 and set(affix) == {"error"}, "profile file argument: its severities are in the report (got %s)" % affix)
+        refused = json.loads(api.scan_to_json_with_profile([ROOT], False, missing))
+        expect("error" in refused and "issues" not in refused and refused["profile"]["unreadable"] is True, "profile file argument: a missing file scans nothing and says why")
+        same = json.loads(api.scan_to_json_with_profile([ROOT], False, ""))
+        expect(issue_set(same) == normal, "profile file argument: an empty path is the project's own profile")
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+        if saved is not None:
+            with open(path, "wb") as handle:
+                handle.write(saved)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def run():
     failures = []
 
@@ -189,6 +303,9 @@ def run():
 
     # --- profile file: scoped overrides, rule off, severity, unknown fields, back to the default ---
     profile_checks(expect, library)
+
+    # --- automation entry points: standards catalog, profile check, scan with another file ---
+    automation_checks(expect, library)
 
     # --- fix ---
     changed = unreal.AssetDoctorLibrary.fix_all([ROOT])

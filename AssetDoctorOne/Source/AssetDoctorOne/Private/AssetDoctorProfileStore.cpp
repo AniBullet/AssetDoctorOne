@@ -186,7 +186,9 @@ void FAssetDoctorProfileStore::ParseText(const FString& Text, FLoaded& Out)
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
 		Out.bUnreadable = true;
-		Out.Problems.Add(FString::Printf(TEXT("%s (line %d)"), *Reader->GetErrorMessage(), int32(Reader->GetLineNumber())));
+		const FString Message = FString::Printf(TEXT("%s (line %d)"), *Reader->GetErrorMessage(), int32(Reader->GetLineNumber()));
+		Out.Problems.Add(Message);
+		Out.Details.push_back({ AssetDoctor::EProfileProblem::InvalidValue, std::string(), ToUtf8(Message), ToUtf8(Message) });
 		return;
 	}
 	AssetDoctor::FProfileRead Read = AssetDoctor::ReadProfile(ToNode(Root));
@@ -194,7 +196,74 @@ void FAssetDoctorProfileStore::ParseText(const FString& Text, FLoaded& Out)
 	for (const AssetDoctor::FProfileProblem& Problem : Read.Problems)
 	{
 		Out.Problems.Add(ProblemText(Problem));
+		Out.Details.push_back(Problem);
 	}
+}
+
+FString FAssetDoctorProfileStore::OverrideFile;
+
+FAssetDoctorProfileStore::FScopedFile::FScopedFile(const FString& File)
+	: Previous(OverrideFile)
+{
+	OverrideFile = File;
+}
+
+FAssetDoctorProfileStore::FScopedFile::~FScopedFile()
+{
+	OverrideFile = Previous;
+}
+
+FString FAssetDoctorProfileStore::ResolveFile(const FString& Path)
+{
+	if (Path.IsEmpty())
+	{
+		return Path;
+	}
+	return FPaths::ConvertRelativePathToFull(FPaths::IsRelative(Path) ? FPaths::ProjectDir() / Path : Path);
+}
+
+FString FAssetDoctorProfileStore::GetActiveFile()
+{
+	return OverrideFile.IsEmpty() ? GetProfilePath() : OverrideFile;
+}
+
+FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadFile(const FString& File)
+{
+	FLoaded Loaded;
+	Loaded.File = File;
+	FString Text;
+	if (!IFileManager::Get().FileExists(*File))
+	{
+		Loaded.bUnreadable = true;
+		Loaded.Problems.Add(AssetDoctor::Tr(TEXT("The file does not exist."), TEXT("文件不存在。")).ToString());
+		Loaded.Details.push_back({ AssetDoctor::EProfileProblem::InvalidValue, std::string(), "The file does not exist.", "文件不存在。" });
+	}
+	else if (!FFileHelper::LoadFileToString(Text, *File))
+	{
+		Loaded.bUnreadable = true;
+		Loaded.Problems.Add(AssetDoctor::Tr(TEXT("The file could not be read."), TEXT("读不了这个文件。")).ToString());
+		Loaded.Details.push_back({ AssetDoctor::EProfileProblem::InvalidValue, std::string(), "The file could not be read.", "读不了这个文件。" });
+	}
+	else
+	{
+		ParseText(Text, Loaded);
+	}
+	return Loaded;
+}
+
+bool FAssetDoctorProfileStore::IsClean(const FLoaded& Loaded)
+{
+	return !Loaded.bUnreadable && Loaded.Details.empty();
+}
+
+AssetDoctor::FJsonNode FAssetDoctorProfileStore::CheckNode(const FLoaded& Loaded)
+{
+	return AssetDoctor::ProfileCheckToNode(ToUtf8(Loaded.File), Loaded.bUnreadable, Loaded.Details, Loaded.Profile.Entries.size());
+}
+
+FString FAssetDoctorProfileStore::StandardsJson()
+{
+	return FromUtf8(AssetDoctor::ToJsonText(AssetDoctor::BuildCatalog()));
 }
 
 FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadWithInfo()
@@ -203,20 +272,11 @@ FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadWithInfo()
 	const UAssetDoctorOneSettings& Settings = *GetDefault<UAssetDoctorOneSettings>();
 	AssetDoctor::FLegacySettings Legacy = ReadSettings(Settings);
 
-	const FString File = GetProfilePath();
-	FString Text;
-	if (IFileManager::Get().FileExists(*File))
+	// A file asked for by name is read even when it is missing, so the problem is reported instead of quietly using the project's.
+	const FString File = GetActiveFile();
+	if (!OverrideFile.IsEmpty() || IFileManager::Get().FileExists(*File))
 	{
-		Loaded.File = File;
-		if (FFileHelper::LoadFileToString(Text, *File))
-		{
-			ParseText(Text, Loaded);
-		}
-		else
-		{
-			Loaded.bUnreadable = true;
-			Loaded.Problems.Add(AssetDoctor::Tr(TEXT("The file could not be read."), TEXT("读不了这个文件。")).ToString());
-		}
+		Loaded = LoadFile(File);
 		if (!Loaded.bUnreadable)
 		{
 			// Until "Ignore" writes the profile file, the panel still adds to the project settings: those ignore lists keep working.

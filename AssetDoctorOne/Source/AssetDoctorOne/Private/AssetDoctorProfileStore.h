@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Catalog.h"
 #include "Core/LegacySettings.h"
 #include "Core/NameSolver.h"
 #include "Core/Profile.h"
@@ -27,7 +28,38 @@ public:
 		bool bUnreadable = false;
 		/** What in the file could not be understood, one text each in the editor's language ("entries[0].params.maxSize: ..."). */
 		TArray<FString> Problems;
+		/** The same problems with both languages and the place in the file, for the check result. A file that is not JSON has one, without a place. */
+		std::vector<AssetDoctor::FProfileProblem> Details;
 	};
+
+	/** While one of these lives, scans and loads use this profile file instead of the project's (-Profile=<file>). Not nestable across threads. */
+	class FScopedFile
+	{
+	public:
+		explicit FScopedFile(const FString& File);
+		~FScopedFile();
+		FScopedFile(const FScopedFile&) = delete;
+		FScopedFile& operator=(const FScopedFile&) = delete;
+
+	private:
+		FString Previous;
+	};
+
+	/** A path given by the user as a full path: relative paths are taken from the project folder, like the baseline's. Empty stays empty. */
+	static FString ResolveFile(const FString& Path);
+
+	/** Reads one profile file on its own: no project settings mixed in. A missing file or one that is not JSON is bUnreadable with the reason in Problems. */
+	static FLoaded LoadFile(const FString& File);
+
+	/** The file scans run on: the one a FScopedFile names, otherwise the project's (which may not exist). */
+	static FString GetActiveFile();
+
+	/** The standards catalog (docs/AGENT_USAGE.md) as JSON text, built from the standard descriptions. */
+	static FString StandardsJson();
+
+	/** The check result of a loaded file as JSON (Core/Catalog.h ProfileCheckToNode). */
+	static AssetDoctor::FJsonNode CheckNode(const FLoaded& Loaded);
+	static bool IsClean(const FLoaded& Loaded);
 
 	/** Config/AssetDoctorOne/Profile.json of the project. The file may not exist. */
 	static FString GetProfilePath();
@@ -49,4 +81,8 @@ public:
 
 	/** The naming table the Naming plan stands for: the project's own table, or the built-in one. */
 	static std::vector<AssetDoctor::TRule<TCHAR>> GetNameRules(const AssetDoctor::FStandardPlan& Naming);
+
+private:
+	/** The file a FScopedFile asked for; empty = the project's. */
+	static FString OverrideFile;
 };

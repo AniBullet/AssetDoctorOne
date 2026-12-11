@@ -5,10 +5,12 @@
 #include "AssetDoctorLog.h"
 #include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
+#include "AssetDoctorText.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -80,7 +82,90 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	const bool bDeep = HasSwitch(TEXT("Deep"));
 	const FString Scope = FString::Join(Folders, TEXT(", "));
 
-	// The project's profile file, if it has one: what is wrong in it is said before the scan, so it cannot be missed in a CI log.
+	// -Json[=file] says where a JSON result goes; the reports and the two commands below share it.
+	auto JsonPathOr = [&Values](const TCHAR* DefaultName)
+	{
+		FString Path = Values.FindRef(TEXT("Json"));
+		if (Path.IsEmpty())
+		{
+			Path = FPaths::ProjectSavedDir() / TEXT("AssetDoctorOne") / DefaultName;
+		}
+		return FPaths::ConvertRelativePathToFull(Path);
+	};
+
+	// -ListStandards: the standards catalog (rules, parameters, options, defaults, texts in both languages) as JSON. Nothing is scanned.
+	if (HasSwitch(TEXT("ListStandards")))
+	{
+		const FString Path = JsonPathOr(TEXT("Standards.json"));
+		if (!FFileHelper::SaveStringToFile(FAssetDoctorProfileStore::StandardsJson(), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not write %s"), *Path);
+			return 2;
+		}
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: standards catalog: %s"), *Path);
+		return 0;
+	}
+
+	// -ValidateProfile[=file]: checks a profile file (the project's when no file is given) and lists every problem in it. Nothing is scanned.
+	// Exit code 0 = valid, 1 = the file has problems, 2 = the file is missing or is not JSON.
+	if (HasSwitch(TEXT("ValidateProfile")))
+	{
+		const FString Given = Values.FindRef(TEXT("ValidateProfile"));
+		const FString File = Given.IsEmpty() ? FAssetDoctorProfileStore::GetProfilePath() : FAssetDoctorProfileStore::ResolveFile(Given);
+		if (Given.IsEmpty() && !IFileManager::Get().FileExists(*File))
+		{
+			UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: the project has no profile file (%s); nothing to check."), *File);
+			return 0;
+		}
+		const FAssetDoctorProfileStore::FLoaded Checked = FAssetDoctorProfileStore::LoadFile(File);
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: checking profile file %s"), *File);
+		for (const FString& Problem : Checked.Problems)
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: profile: %s"), *Problem);
+		}
+		if (HasSwitch(TEXT("Json")))
+		{
+			const FString Path = JsonPathOr(TEXT("ProfileCheck.json"));
+			if (FFileHelper::SaveStringToFile(AssetDoctor::FromUtf8(AssetDoctor::ToJsonText(FAssetDoctorProfileStore::CheckNode(Checked))), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			{
+				UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: check result: %s"), *Path);
+			}
+			else
+			{
+				UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not write %s"), *Path);
+				return 2;
+			}
+		}
+		if (FAssetDoctorProfileStore::IsClean(Checked))
+		{
+			UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: the profile file is valid (%d entries)."), int32(Checked.Profile.Entries.size()));
+			return 0;
+		}
+		UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: the profile file has %d problem(s): %s"), Checked.Problems.Num(), *File);
+		return Checked.bUnreadable ? 2 : 1;
+	}
+
+	// -Profile=<file>: scan with this profile file instead of the project's, to try a new convention before it goes live.
+	TUniquePtr<FAssetDoctorProfileStore::FScopedFile> UseProfile;
+	if (HasSwitch(TEXT("Profile")))
+	{
+		const FString Given = Values.FindRef(TEXT("Profile"));
+		if (Given.IsEmpty())
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: -Profile needs a file: -Profile=<file>."));
+			return 2;
+		}
+		const FString File = FAssetDoctorProfileStore::ResolveFile(Given);
+		if (!IFileManager::Get().FileExists(*File))
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: the profile file given with -Profile does not exist: %s"), *File);
+			return 2;
+		}
+		UseProfile = MakeUnique<FAssetDoctorProfileStore::FScopedFile>(File);
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: using the profile file given with -Profile instead of the project's."));
+	}
+
+	// The profile file in force, if there is one: what is wrong in it is said before the scan, so it cannot be missed in a CI log.
 	const FAssetDoctorProfileStore::FLoaded Profile = FAssetDoctorProfileStore::LoadWithInfo();
 	if (!Profile.File.IsEmpty())
 	{

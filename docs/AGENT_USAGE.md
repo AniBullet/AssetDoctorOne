@@ -7,7 +7,7 @@ Asset Doctor 可以不开界面使用。三条路径，输出同一份 JSON。
 | 编辑器没开（CI、命令行 agent） | 命令行 `-run=AssetDoctor` |
 | 编辑器开着，能跑 Python（MCP、远程执行） | `unreal.AssetDoctorLibrary` |
 | 编辑器工具蓝图 | 节点分类 `Asset Doctor` |
-| 编辑器开着，项目启用了引擎自带的 MCP 插件（UE 5.8+） | MCP 工具 `asset_doctor_scan` / `asset_doctor_fix` / `asset_doctor_suggest_name`，参数说明随工具下发 |
+| 编辑器开着，项目启用了引擎自带的 MCP 插件（UE 5.8+） | MCP 工具 `asset_doctor_scan` / `asset_doctor_fix` / `asset_doctor_suggest_name` / `asset_doctor_list_standards` / `asset_doctor_validate_profile`，参数说明随工具下发 |
 
 ## 命令行
 
@@ -24,8 +24,9 @@ UnrealEditor-Cmd.exe "D:\Proj\Proj.uproject" -run=AssetDoctor /Game/Env /Game/Ch
 | `-FailOn=error\|warning\|info\|none` | 出现该级别及以上问题时退出码为 1 | `error` |
 | `-Baseline=文件` | 该文件（之前的 JSON 报告）里已有的问题视为已知：不列出、不计入退出码 | 不用 |
 | `-UpdateBaseline` | 用本次结果重写 `-Baseline` 指向的文件，退出码 0 | |
+| `-Profile=文件` | 这次扫描用这份检查配置，不用项目自己的（上线新约定前试跑），见下面“检查配置的入口” | 项目自己的 |
 
-退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去、基线读不了或检查配置文件不是合法 JSON。
+退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去、基线读不了、`-Profile` 指的文件不存在，或检查配置文件不是合法 JSON。
 
 老项目接入：先存一份基线，之后 CI 只拦新增的问题，老问题慢慢清。问题按“规则 + 资产路径”匹配，资产改名或移动后会算作新问题。带基线时 `-Json` / `-Html` 里也只有新增的问题。相对路径从项目目录算起。`-UpdateBaseline` 那一次只写基线，不写其他报告。
 
@@ -106,6 +107,55 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 - 文件里有读不懂的字段或无效值时，命令行每处打一行 `Warning`（`Asset Doctor: profile: entries[0].params.maxSzie: ...`），其余部分照常生效；JSON 报告多一个 `profile` 对象：`{"file": 路径, "unreadable": false, "problems": ["entries[0].params.maxSzie: ..."]}`，没有这个文件时报告里没有 `profile`
 - 文件不是合法 JSON 时：命令行报 `Error` 并以退出码 `2` 结束，什么都没检查；Python / MCP 的报告里 `profile.unreadable` 为 `true`，那次扫描改用项目设置
 - 面板里同样会在结果页上方列出这些问题
+
+## 检查配置的入口
+
+三件事，命令行、Python、MCP 都有：看规范目录、校验一份检查配置文件、扫描时用另一份检查配置文件。
+
+| 要做的 | 命令行（`-run=AssetDoctor`，不开界面） | Python（编辑器内） | MCP 工具 |
+|:---|:---|:---|:---|
+| 规范目录 | `-ListStandards [-Json=文件]`，默认写 `Saved/AssetDoctorOne/Standards.json` | `unreal.AssetDoctorLibrary.list_standards()` | `asset_doctor_list_standards` |
+| 校验配置文件 | `-ValidateProfile[=文件] [-Json[=文件]]`，不给文件就校验项目自己的 | `validate_profile(文件)`，空串 = 项目自己的 | `asset_doctor_validate_profile`（参数 `file`） |
+| 用另一份配置扫描 | `/Game ... -Profile=文件` | `scan_to_json_with_profile(["/Game"], False, 文件)` | `asset_doctor_scan` 的参数 `profile_file` |
+
+相对路径从项目目录算起。
+
+**规范目录**完全由规范描述生成，所以和代码永远一致，写配置文件前先读它，不要凭记忆：
+
+```json
+{
+  "tool": "AssetDoctorOne", "schema": 1,
+  "profile": { "file": "Config/AssetDoctorOne/Profile.json", "version": 1, "ruleLevels": ["off", "error", "warning", "info"],
+               "precedence": { "en": "...", "zh": "..." }, "fileFields": [ ... ], "entryFields": [ ... ] },
+  "standards": [
+    {
+      "id": "Texture", "title": { "en": "Textures", "zh": "贴图" }, "deep": false,
+      "rules": [ { "id": "Texture.TooBig", "severity": "warning", "defaultLevel": "warning", "defaultOn": true, "autoFix": true, "deep": false,
+                   "title": { "en": "...", "zh": "..." }, "why": { "en": "...", "zh": "..." }, "howToFix": { "en": "...", "zh": "..." } } ],
+      "params": [ { "id": "maxSize", "title": { "en": "Largest size", "zh": "最大尺寸" }, "kind": "number", "default": 8192,
+                    "options": [ { "value": 2048, "title": { "en": "2048", "zh": "2048" } }, ... ],
+                    "allowCustom": true, "custom": { "type": "number", "description": { "en": "...", "zh": "..." } } } ],
+      "defaultEntry": { "standard": "Texture", "params": { "maxSize": 8192, "...": "..." }, "rules": {} }
+    }
+  ]
+}
+```
+
+- `rules[].defaultLevel` 是不写时的级别（`off` = 默认不开，`defaultOn` 为 `false`）；`severity` 是打开后的级别；`deep` 的规则只在深度扫描里跑
+- `params[].options[].value` 就是配置文件里该参数要写的值（数字参数是数字）；`kind` 为 `list` 的选项多一个 `items`，是这个选项代表的列表；`custom` 说明自定义值写成什么形状；`allowCustom` 为 `false` 时只能选选项
+- `defaultEntry` 是这套规范没有条目管到时用的条目，写法就是配置文件里一个条目的写法
+- `profile.precedence` 说明多个条目都管到同一个资产时谁生效
+
+**校验结果**：
+
+```json
+{ "tool": "AssetDoctorOne", "schema": 1, "file": "D:/Proj/Config/trial.json", "valid": false, "unreadable": false, "entries": 2,
+  "problems": [ { "kind": "unknownField", "path": "entries[0].params.maxSzie", "message": { "en": "...", "zh": "..." } } ] }
+```
+
+`kind` 是 `unknownField`（不认识的字段、参数、规则、规范）或 `invalidValue`（认识但值不对）；`path` 是问题在文件里的位置；`unreadable` 为 `true` 是文件不存在或不是合法 JSON（`problems` 里写原因）。`valid` 为 `false` 时命令行 `-ValidateProfile` 以非零退出码结束：`1` 文件有问题，`2` 文件不存在或不是合法 JSON；每个问题打一行 `Error` 日志。没有项目自己的检查配置文件时 `-ValidateProfile` 说一声没有、退出码 `0`；Python / MCP 返回 `valid: true`、`file: ""`。
+
+**用另一份配置扫描**：结果和“把那个文件当作项目的检查配置再扫描”一致，JSON 报告的 `profile.file` 写的是那个文件，其余照常（基线、`-FailOn`、`-Json` 都能同时用）。项目自己的文件不会被改动。文件不存在或不是合法 JSON 时什么都不扫：命令行报 `Error` 退出码 `2`，Python / MCP 返回 `{"error": "...", "profile": {校验结果}}`（MCP 里是错误结果）。
 
 ## 忽略
 

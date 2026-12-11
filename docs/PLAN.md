@@ -61,6 +61,7 @@
 | 工具 | 批量改新名字、清理重定向器、导出 HTML 报告、忽略列表 | | | v0.1 |
 | 自动化 | 新建 / 导入资产命名不对时弹提示，点一下进面板修 | | | v0.1 |
 | | 命令行检查（CI）、Python / 蓝图接口、JSON 报告，见 [AGENT_USAGE.md](AGENT_USAGE.md) | | | v0.1 |
+| | 规范目录（`-ListStandards` / `list_standards` / MCP）、校验检查配置文件（`-ValidateProfile` / `validate_profile`）、扫描时指定另一份检查配置（`-Profile=` / `scan_to_json_with_profile`） | | | v0.2 |
 | 以后 | 蓝图变量命名、粒子发射器命名；文件夹改名修复（牵连面大，先不做） | | | 待定 |
 
 v0.2 的"深度检查"对应原 Linter 里需要加载资产的那批规则，会做成可选的第二遍扫描，不拖慢默认体检。
@@ -76,6 +77,7 @@ AssetDoctorOne (Editor 模块)
 │   ├─ Standards.h         规范描述：规则（id、中英文字、严重级别、自动修 / 深度）、参数及选项、默认条目；规则列表由它生成
 │   ├─ Profile.h           检查配置的内存结构与条目解析：哪个条目管这个资产（最具体者说了算）、跑哪些规则、级别、参数；排除与忽略
 │   ├─ ProfileReader.h     检查配置文件的 JSON 树 → 检查配置 + 读不懂的字段 / 无效值清单（中英说明）
+│   ├─ Catalog.h           规范目录、校验结果、单个条目的 JSON（由规范描述生成）+ 一个小的 JSON 文本输出
 │   └─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（过渡；迁移旧 ini 也用它）
 ├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader），没有文件时项目设置转成内存配置；设置字段只在这里读
 ├─ AssetDoctorPlanner    扫描用：按资产 / 文件夹解析条目，类继承链走资产注册表
@@ -114,6 +116,9 @@ AssetDoctorOne (Editor 模块)
 - 命名方案“Epic 官方”还没实现，选它与“Epic + Allar”用同一张内置表
 - 检查配置文件用 `FJsonSerializer::Deserialize(Reader, TSharedPtr<FJsonValue>&)`（接受任意根类型）读取，出错信息取 `TJsonReader::GetErrorMessage()` / `GetLineNumber()`；5.1–5.9 里这几个接口的名字和签名凭记忆写
 - `FPaths::ProjectConfigDir()` 在编辑器和 Commandlet 里都指向项目的 `Config/`
+- 命令行 `-ValidateProfile=<文件>` / `-Profile=<文件>` 用 `ParseCommandLine` 取到的 `Values`（和 `-Baseline=` 同一套）；带盘符的 Windows 路径不会被它拆开
+- `TUniquePtr` / `MakeUnique`（`-Profile` 的作用域对象）、`IFileManager::FileExists` 在 5.1–5.9 都在
+- MCP 工具 `asset_doctor_list_standards` / `asset_doctor_validate_profile` 沿用现有工具的写法（`ObjectSchema({}, {})` 表示没有参数），只在 UE 5.8+ 编译
 - `FJsonObject::Values` 遍历顺序等于文件里的书写顺序（命名前缀表的行序靠它，只影响同类多个前缀时报改名建议用哪个）
 - `Core/Standards.h` 里的中文是 UTF-8 窄字符串字面量，经 `UTF8_TO_TCHAR` 转成 `FString`（5.1 与 5.9 的 DLL 里已确认是 UTF-8 字节，其余版本待 `BuildAllEngines.ps1` 与面板里看中文）
 - 贴图尺寸取自资产注册表的 `Dimensions` 标签
