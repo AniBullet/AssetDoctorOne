@@ -3,8 +3,10 @@
 #include "SAssetDoctorPanel.h"
 
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorPlanner.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
+#include "SAssetDoctorRulesPage.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Core/NameDiff.h"
 #include "ContentBrowserModule.h"
@@ -24,7 +26,6 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "SourceControlHelpers.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -118,10 +119,10 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 	Rules = FAssetDoctorScanner::GetRules();
 	LoadLastScope();
 
-	ChildSlot
-	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[ MakeTopBar() ]
+	SAssignNew(RulesPage, SAssetDoctorRulesPage)
+		.OnProfileChanged_Lambda([this] { bProfileChangedSinceScan = true; });
+
+	const TSharedRef<SVerticalBox> ResultsPage = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ MakeHealthBar() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeFilterBar() ]
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(8.f, 0.f)
@@ -215,11 +216,69 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 		]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBulkBar() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBanner() ]
-		+ SVerticalBox::Slot().AutoHeight()[ MakeFooter() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeProfileNotice() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeFooter() ];
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ MakeTopBar() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakePageBar() ]
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this] { return Page == EAssetDoctorPage::Rules ? 1 : 0; })
+			+ SWidgetSwitcher::Slot()[ ResultsPage ]
+			+ SWidgetSwitcher::Slot()[ RulesPage.ToSharedRef() ]
+		]
 	];
 }
 
 // ---------------------------------------------------------------- building
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakePageBar()
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 8.f, 6.f)
+		[
+			SNew(SSegmentedControl<EAssetDoctorPage>)
+			.Value_Lambda([this] { return Page; })
+			.OnValueChanged_Lambda([this](EAssetDoctorPage Value) { ShowPage(Value); })
+			+ SSegmentedControl<EAssetDoctorPage>::Slot(EAssetDoctorPage::Results).Text(Tr(TEXT("Results"), TEXT("体检结果")))
+			+ SSegmentedControl<EAssetDoctorPage>::Slot(EAssetDoctorPage::Rules).Text(Tr(TEXT("Rules"), TEXT("规则")))
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ SNullWidget::NullWidget ]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 6.f)
+		[
+			SNew(SButton)
+			.Text(Tr(TEXT("Preferences"), TEXT("偏好")))
+			.ToolTipText(Tr(TEXT("Open Editor Preferences > Plugins > Asset Doctor One: your own settings. What the project checks is in Config/AssetDoctorOne/Profile.json."),
+				TEXT("打开 编辑器偏好设置 > 插件 > Asset Doctor One：只影响你自己。项目检查什么写在 Config/AssetDoctorOne/Profile.json。")))
+			.OnClicked(this, &SAssetDoctorPanel::OnOpenSettings)
+		];
+}
+
+void SAssetDoctorPanel::ShowPage(EAssetDoctorPage NewPage)
+{
+	if (NewPage == Page)
+	{
+		return;
+	}
+	Page = NewPage;
+	if (Page == EAssetDoctorPage::Rules)
+	{
+		RulesPage->Refresh(); // "Ignore" wrote to the file while the page was away
+	}
+	else if (bProfileChangedSinceScan)
+	{
+		// What was ticked on the rules page decides what the results mean: scan again so the list is the one the profile gives.
+		bProfileChangedSinceScan = false;
+		if (bHasScanned)
+		{
+			Rescan();
+		}
+	}
+}
 
 TSharedRef<SWidget> SAssetDoctorPanel::MakeTopBar()
 {
@@ -254,8 +313,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeTopBar()
 		[
 			SNew(SButton)
 			.Text(Tr(TEXT("Rules"), TEXT("规则")))
-			.ToolTipText(Tr(TEXT("Open Project Settings > Plugins > Asset Doctor One."), TEXT("打开 项目设置 > 插件 > Asset Doctor One。")))
-			.OnClicked(this, &SAssetDoctorPanel::OnOpenSettings)
+			.ToolTipText(Tr(TEXT("Open the Rules page: what is checked, where, and how strictly."), TEXT("打开“规则”页：查什么、查哪里、多严格。")))
+			.OnClicked_Lambda([this] { ShowPage(EAssetDoctorPage::Rules); return FReply::Handled(); })
 		];
 }
 
@@ -485,6 +544,17 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeBulkBar()
 		];
 }
 
+TSharedRef<SWidget> SAssetDoctorPanel::MakeProfileNotice()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(10.f, 6.f))
+		.Visibility_Lambda([this] { return ProfileNotice.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		[
+			SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(ColorWarning).Text_Lambda([this] { return ProfileNotice; })
+		];
+}
+
 TSharedRef<SWidget> SAssetDoctorPanel::MakeBanner()
 {
 	return SNew(SBorder)
@@ -588,10 +658,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeGroupRow(FNodePtr Node)
 	bool bAnyFixable = false;
 	for (const FNodePtr& Child : Node->Children)
 	{
-		if (const FAssetDoctorRuleInfo* Rule = FindRule(Child->Item->Issue.RuleId))
-		{
-			Worst = Rule->Severity < Worst ? Rule->Severity : Worst;
-		}
+		Worst = Child->Item->Issue.Severity < Worst ? Child->Item->Issue.Severity : Worst;
 		bAnyFixable = bAnyFixable || Child->Item->Issue.CanAutoFix();
 	}
 
@@ -788,8 +855,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeItemRow(FNodePtr Node)
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ContentPadding(FMargin(6.f, 1.f))
-			.ToolTipText(Tr(TEXT("Stop reporting this one finding; other rules still apply here. Saved to the project settings; undo it in Rules > Scan > Ignored Issues. Right-click for more."),
-				TEXT("以后不再报这一条，其他规则照常检查这里。写入项目设置，可在 规则 > Scan > 忽略的单条问题 里恢复。右键有更多选项。")))
+			.ToolTipText(Tr(TEXT("Stop reporting this one finding; other rules still apply here. Saved to the profile file (Config/AssetDoctorOne/Profile.json); undo it by deleting the line there. Right-click for more."),
+				TEXT("以后不再报这一条，其他规则照常检查这里。写入检查配置文件（Config/AssetDoctorOne/Profile.json），要恢复就删掉里面那一行。右键有更多选项。")))
 			.Text(Tr(TEXT("Ignore"), TEXT("忽略")))
 			.OnClicked_Lambda([this, Item] { IgnoreIssue(Item); return FReply::Handled(); })
 		];
@@ -846,13 +913,14 @@ TSharedPtr<SWidget> SAssetDoctorPanel::MakeContextMenu()
 	}
 	Menu.AddMenuEntry(
 		Tr(TEXT("Ignore Just This Issue"), TEXT("只忽略这一条")),
-		Tr(TEXT("Accept this one finding. Every other rule still applies here. Saved to the project settings (Rules > Scan > Ignored Issues), so the whole team shares it."),
-			TEXT("接受这一条发现，其他规则照常检查这里。写入项目设置（规则 > Scan > 忽略的单条问题），全队共享。")),
+		Tr(TEXT("Accept this one finding. Every other rule still applies here. Saved to the profile file (Config/AssetDoctorOne/Profile.json), so the whole team shares it."),
+			TEXT("接受这一条发现，其他规则照常检查这里。写入检查配置文件（Config/AssetDoctorOne/Profile.json），全队共享。")),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreIssue, Item)));
 	Menu.AddMenuEntry(
 		Item->Issue.IsFolderIssue() ? Tr(TEXT("Exclude This Folder from All Checks"), TEXT("这个文件夹里的东西都不查")) : Tr(TEXT("Ignore This Asset Entirely"), TEXT("这个资产什么都不查")),
-		Tr(TEXT("Saved to the project settings, so the whole team shares it. Undo it in Rules > Scan."), TEXT("写入项目设置，全队共享。可在 规则 > Scan 里恢复。")),
+		Tr(TEXT("Saved to the profile file (Config/AssetDoctorOne/Profile.json), so the whole team shares it. Undo it by deleting the line there."),
+			TEXT("写入检查配置文件（Config/AssetDoctorOne/Profile.json），全队共享。要恢复就删掉里面那一行。")),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SAssetDoctorPanel::IgnoreItem, Item)));
 	return Menu.MakeWidget();
@@ -881,18 +949,49 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	UndoRenames.Reset();
 	UndoFolders.Reset();
 
+	// One profile for the whole scan: gathering, the scan and the deep scan see the same file, read once.
+	FAssetDoctorPlanner Planner;
 	TArray<FAssetData> Assets;
-	FAssetDoctorScanner::GatherAssets(ScopeFolders, Assets);
+	FAssetDoctorScanner::GatherAssets(Planner, ScopeFolders, Assets);
 	for (const FAssetData& Asset : ScopeAssets)
 	{
 		Assets.AddUnique(Asset);
 	}
 
 	Rules = FAssetDoctorScanner::GetRules();
-	Report = FAssetDoctorScanner::Scan(Assets, ScopeFolders);
+	Report = FAssetDoctorScanner::Scan(Planner, Assets, ScopeFolders);
 	if (bDeepScan)
 	{
-		FAssetDoctorScanner::DeepScan(Assets, Report);
+		FAssetDoctorScanner::DeepScan(Planner, Assets, Report);
+	}
+
+	// What is wrong in the project's profile file stays on screen until the next scan: the scan did not run the way the file says.
+	ProfileNotice = FText::GetEmpty();
+	if (Report.ProfileProblems.Num() > 0)
+	{
+		constexpr int32 MaxListed = 6;
+		TArray<FText> Lines;
+		Lines.Add(Report.bProfileUnreadable
+			? FText::Format(Tr(TEXT("{0} is not valid JSON, so it was not used: this scan ran on the built-in defaults. Fix the file or restore the defaults."),
+				TEXT("{0} 不是合法的 JSON，没有生效：这次按插件内置默认检查。请改好文件或恢复默认。")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)))
+			: FText::Format(Tr(TEXT("{0} has {1} problem(s). The rest of it applies:"),
+				TEXT("{0} 里有 {1} 处读不懂。其余部分照常生效：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)), Report.ProfileProblems.Num()));
+		for (int32 Index = 0; Index < Report.ProfileProblems.Num() && Index < MaxListed; ++Index)
+		{
+			Lines.Add(FText::FromString(TEXT("  ") + Report.ProfileProblems[Index]));
+		}
+		if (Report.ProfileProblems.Num() > MaxListed)
+		{
+			Lines.Add(FText::Format(Tr(TEXT("  ... and {0} more"), TEXT("  ……另有 {0} 处")), Report.ProfileProblems.Num() - MaxListed));
+		}
+		ProfileNotice = FText::Join(FText::FromString(TEXT("\n")), Lines);
+	}
+	if (!Report.LegacyIniFile.IsEmpty())
+	{
+		// The editor turns the old settings file into the profile file when it opens the project; this is what is left when that did not work.
+		const FText Legacy = FText::Format(Tr(TEXT("This scan used the old project settings in {0}: the project has no Config/AssetDoctorOne/Profile.json yet, and it could not be written from them."),
+			TEXT("这次检查用的是 {0} 里的旧项目设置：项目还没有 Config/AssetDoctorOne/Profile.json，也没能由旧设置生成。")), FText::FromString(FPaths::GetCleanFilename(Report.LegacyIniFile)));
+		ProfileNotice = ProfileNotice.IsEmpty() ? Legacy : FText::Join(FText::FromString(TEXT("\n")), TArray<FText>{ ProfileNotice, Legacy });
 	}
 
 	// Things the user should know about this result, most important first. A message from the action that led here (a fix) stays.
@@ -928,10 +1027,7 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	for (const FItemPtr& Item : Items)
 	{
 		NumFixableTotal += Item->Issue.CanAutoFix() ? 1 : 0;
-		if (const FAssetDoctorRuleInfo* Rule = FindRule(Item->Issue.RuleId))
-		{
-			++SeverityCounts[int32(Rule->Severity)];
-		}
+		++SeverityCounts[int32(Item->Issue.Severity)];
 	}
 	RevalidateNames();
 	RebuildTree();
@@ -988,13 +1084,9 @@ void SAssetDoctorPanel::RevalidateNames()
 
 bool SAssetDoctorPanel::PassesFilter(const FAssetDoctorItem& Item) const
 {
-	if (SeverityFilter.IsSet())
+	if (SeverityFilter.IsSet() && Item.Issue.Severity != SeverityFilter.GetValue())
 	{
-		const FAssetDoctorRuleInfo* Rule = FindRule(Item.Issue.RuleId);
-		if (!Rule || Rule->Severity != SeverityFilter.GetValue())
-		{
-			return false;
-		}
+		return false;
 	}
 	return SearchText.IsEmpty()
 		|| DisplayName(Item.Issue).Contains(SearchText)
@@ -1353,7 +1445,6 @@ void SAssetDoctorPanel::ExportHtml()
 
 void SAssetDoctorPanel::CopyDiagnostics()
 {
-	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("AssetDoctorOne"));
 
 	TMap<FName, int32> PerRule;
@@ -1363,14 +1454,13 @@ void SAssetDoctorPanel::CopyDiagnostics()
 	}
 	FString Text = FString::Printf(
 		TEXT("AssetDoctorOne %s\nEngine %s\nLanguage %s\nScope %s%s\nAssets %d, with issues %d, issues %d, redirectors %d, %.2f s\n")
-		TEXT("Settings: %d naming rules, %d legacy prefixes, %d excluded folders, %d ignored assets, max path %d, max texture %d\n"),
+		TEXT("Profile: %s\n"),
 		Plugin.IsValid() ? *Plugin->GetDescriptor().VersionName : TEXT("?"),
 		*FEngineVersion::Current().ToString(),
 		*FInternationalization::Get().GetCurrentLanguage()->GetName(),
 		*GetScopeLabel(), bDeepScan ? TEXT(" (deep)") : TEXT(""),
 		Report.NumAssets, Report.NumAssetsWithIssues, Report.Issues.Num(), Report.NumRedirectors, Report.Seconds,
-		Settings->NamingRules.Num(), Settings->LegacyPrefixes.Num(), Settings->ExcludedFolders.Num(), Settings->IgnoredAssets.Num(),
-		Settings->MaxPathLength, Settings->MaxTextureSize);
+		!Report.ProfileFile.IsEmpty() ? *Report.ProfileFile : !Report.LegacyIniFile.IsEmpty() ? *Report.LegacyIniFile : TEXT("built-in defaults"));
 	for (const TPair<FName, int32>& Pair : PerRule)
 	{
 		Text += FString::Printf(TEXT("%s: %d\n"), *Pair.Key.ToString(), Pair.Value);
@@ -1435,51 +1525,23 @@ void SAssetDoctorPanel::OpenOrLocate(const FAssetDoctorItem& Item) const
 
 void SAssetDoctorPanel::IgnoreIssue(FItemPtr Item)
 {
-	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
-	Settings->IgnoredIssues.AddUnique(FAssetDoctorScanner::MakeIgnoreKey(Item->Issue));
-	Rescan();
-	SaveSharedSettings();
+	ApplyProfileChange(FAssetDoctorProfileStore::IgnoreIssue(FAssetDoctorScanner::MakeIgnoreKey(Item->Issue)));
 }
 
 void SAssetDoctorPanel::IgnoreItem(FItemPtr Item)
 {
-	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
-	if (Item->Issue.IsFolderIssue())
-	{
-		FDirectoryPath Folder;
-		Folder.Path = Item->Issue.FolderPath;
-		Settings->ExcludedFolders.Add(Folder);
-	}
-	else
-	{
-		Settings->IgnoredAssets.AddUnique(Item->Issue.Asset.PackageName.ToString());
-	}
-	Rescan();
-	SaveSharedSettings();
+	ApplyProfileChange(Item->Issue.IsFolderIssue()
+		? FAssetDoctorProfileStore::ExcludeFolder(Item->Issue.FolderPath)
+		: FAssetDoctorProfileStore::IgnoreAsset(Item->Issue.Asset.PackageName.ToString()));
 }
 
-void SAssetDoctorPanel::SaveSharedSettings()
+void SAssetDoctorPanel::ApplyProfileChange(const FAssetDoctorProfileStore::FWriteResult& Result)
 {
-	UAssetDoctorOneSettings* Settings = GetMutableDefault<UAssetDoctorOneSettings>();
-	const FString ConfigFile = FPaths::ConvertRelativePathToFull(Settings->GetDefaultConfigFilename());
-	const bool bExisted = FPaths::FileExists(ConfigFile);
-	const bool bSourceControl = USourceControlHelpers::IsEnabled();
-
-	// A file under source control is read-only until checked out; a new one is added once it exists.
-	if (bSourceControl && bExisted)
+	Rescan();
+	// The rescan starts with a clean banner: what the write has to say (file created, source control failed, session only) comes after it.
+	if (!Result.Notice.IsEmpty())
 	{
-		USourceControlHelpers::CheckOutOrAddFile(ConfigFile, true);
-	}
-	if (!Settings->TryUpdateDefaultConfigFile())
-	{
-		// Called after the rescan, which starts with a clean banner.
-		BannerText = FText::Format(Tr(TEXT("Ignored for this session only: {0} is read-only. Check it out and ignore again to share it with the team."),
-			TEXT("只在本次会话生效：{0} 是只读的。签出后再忽略一次，才会写进项目、全队共享。")), FText::FromString(FPaths::GetCleanFilename(ConfigFile)));
-		return;
-	}
-	if (bSourceControl && !bExisted)
-	{
-		USourceControlHelpers::CheckOutOrAddFile(ConfigFile, true);
+		BannerText = Result.Notice;
 	}
 }
 

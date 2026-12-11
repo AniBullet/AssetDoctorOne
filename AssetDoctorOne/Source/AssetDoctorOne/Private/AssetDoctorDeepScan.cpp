@@ -2,7 +2,7 @@
 //
 // The deep rules: everything that needs the asset loaded.
 
-#include "AssetDoctorOneSettings.h"
+#include "AssetDoctorPlanner.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
 #include "EdGraph/EdGraph.h"
@@ -29,6 +29,9 @@
 #include "Sound/SoundWave.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectGlobals.h"
+
+#include <algorithm>
+#include <string>
 
 using AssetDoctor::Tr;
 
@@ -84,7 +87,6 @@ namespace
 
 	struct FDeepContext
 	{
-		const UAssetDoctorOneSettings& Settings;
 		FAssetDoctorReport& Report;
 		const FAssetData& Asset;
 
@@ -98,11 +100,9 @@ namespace
 		}
 	};
 
-	void CheckBlueprint(const FDeepContext& Context, UBlueprint* Blueprint)
+	void CheckBlueprint(const FDeepContext& Context, const AssetDoctor::FStandardPlan& Plan, UBlueprint* Blueprint)
 	{
-		const UAssetDoctorOneSettings& Settings = Context.Settings;
-
-		if (Settings.bCheckBlueprintCompile)
+		if (Plan.IsOn("Blueprint.Compile"))
 		{
 			if (Blueprint->Status == BS_Error)
 			{
@@ -114,7 +114,7 @@ namespace
 			}
 		}
 
-		if (Settings.bCheckBlueprintLooseNodes)
+		if (Plan.IsOn("Blueprint.LooseNodes"))
 		{
 			TArray<UEdGraph*> Graphs;
 			Blueprint->GetAllGraphs(Graphs);
@@ -140,6 +140,8 @@ namespace
 			}
 		}
 
+		const int32 MaxFunctionNodes = Plan.IsOn("Blueprint.FunctionSize") ? int32(Plan.Number("maxFunctionNodes")) : 0;
+		const bool bCheckDescriptions = Plan.IsOn("Blueprint.FunctionDescription");
 		const bool bHasCallableFunctions = Blueprint->BlueprintType == BPTYPE_Normal || Blueprint->BlueprintType == BPTYPE_Const
 			|| Blueprint->BlueprintType == BPTYPE_LevelScript || Blueprint->BlueprintType == BPTYPE_FunctionLibrary;
 		TArray<FString> TooBig;
@@ -151,20 +153,20 @@ namespace
 				continue;
 			}
 
-			if (Settings.MaxFunctionNodes > 0 && Graph->Nodes.Num() > Settings.MaxFunctionNodes)
+			if (MaxFunctionNodes > 0 && Graph->Nodes.Num() > MaxFunctionNodes)
 			{
 				int32 NumNodes = 0;
 				for (const UEdGraphNode* Node : Graph->Nodes)
 				{
 					NumNodes += Node && !IsTrivialNode(Node) ? 1 : 0;
 				}
-				if (NumNodes > Settings.MaxFunctionNodes)
+				if (NumNodes > MaxFunctionNodes)
 				{
 					TooBig.Add(FString::Printf(TEXT("%s (%d)"), *Graph->GetName(), NumNodes));
 				}
 			}
 
-			if (Settings.bCheckFunctionDescriptions && bHasCallableFunctions)
+			if (bCheckDescriptions && bHasCallableFunctions)
 			{
 				TArray<UK2Node_FunctionEntry*> Entries;
 				Graph->GetNodesOfClass(Entries);
@@ -177,14 +179,14 @@ namespace
 		if (TooBig.Num() > 0)
 		{
 			Context.Add(AssetDoctorRules::BlueprintFunctionSize, FText::Format(
-				Tr(TEXT("{0}. The limit is {1} nodes."), TEXT("{0}。上限 {1} 个节点。")), ListNames(TooBig), Settings.MaxFunctionNodes));
+				Tr(TEXT("{0}. The limit is {1} nodes."), TEXT("{0}。上限 {1} 个节点。")), ListNames(TooBig), MaxFunctionNodes));
 		}
 		if (NoDescription.Num() > 0)
 		{
 			Context.Add(AssetDoctorRules::BlueprintFunctionDescription, ListNames(NoDescription));
 		}
 
-		if (Settings.bCheckVariableTooltips)
+		if (Plan.IsOn("Blueprint.VariableTooltip"))
 		{
 			TArray<FString> NoTooltip;
 			for (const FBPVariableDescription& Variable : Blueprint->NewVariables)
@@ -202,9 +204,9 @@ namespace
 		}
 	}
 
-	void CheckStaticMesh(const FDeepContext& Context, UStaticMesh* Mesh)
+	void CheckStaticMesh(const FDeepContext& Context, const AssetDoctor::FStandardPlan& Plan, UStaticMesh* Mesh)
 	{
-		if (!Context.Settings.bCheckLightmapUVs)
+		if (!Plan.IsOn("StaticMesh.LightmapUVs"))
 		{
 			return;
 		}
@@ -222,14 +224,19 @@ namespace
 		}
 	}
 
-	void CheckSoundWave(const FDeepContext& Context, USoundWave* Sound)
+	void CheckSoundWave(const FDeepContext& Context, const AssetDoctor::FStandardPlan& Plan, USoundWave* Sound)
 	{
-		if (Context.Settings.AllowedSampleRates.Num() == 0)
+		if (!Plan.IsOn("Sound.SampleRate"))
+		{
+			return;
+		}
+		const std::vector<std::string> AllowedRates = Plan.List("sampleRates");
+		if (AllowedRates.empty())
 		{
 			return;
 		}
 		const int32 SampleRate = FMath::RoundToInt(float(Sound->GetSampleRateForCurrentPlatform()));
-		if (SampleRate > 0 && !Context.Settings.AllowedSampleRates.Contains(SampleRate))
+		if (SampleRate > 0 && std::find(AllowedRates.begin(), AllowedRates.end(), std::to_string(SampleRate)) == AllowedRates.end())
 		{
 			Context.Add(AssetDoctorRules::SoundSampleRate, FText::Format(Tr(TEXT("{0} Hz"), TEXT("{0} Hz")), FText::AsNumber(SampleRate, &FNumberFormattingOptions::DefaultNoGrouping())));
 		}
@@ -238,8 +245,13 @@ namespace
 
 void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDoctorReport& Report)
 {
+	FAssetDoctorPlanner Planner;
+	DeepScan(Planner, Assets, Report);
+}
+
+void FAssetDoctorScanner::DeepScan(FAssetDoctorPlanner& Planner, const TArray<FAssetData>& Assets, FAssetDoctorReport& Report)
+{
 	const double StartTime = FPlatformTime::Seconds();
-	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
 	const UClass* BlueprintClass = UBlueprint::StaticClass();
 	const UClass* MeshClass = UStaticMesh::StaticClass();
 	const UClass* SoundClass = USoundWave::StaticClass();
@@ -249,7 +261,12 @@ void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDocto
 	for (const FAssetData& Asset : Assets)
 	{
 		const UClass* Class = FindObject<UClass>(nullptr, *Asset.AssetClassPath.ToString());
-		if (Class && Asset.IsUAsset() && (Class->IsChildOf(BlueprintClass) || Class->IsChildOf(MeshClass) || Class->IsChildOf(SoundClass)))
+		const char* StandardId = !Class || !Asset.IsUAsset() ? nullptr
+			: Class->IsChildOf(BlueprintClass) ? "Blueprint"
+			: Class->IsChildOf(MeshClass) ? "StaticMesh"
+			: Class->IsChildOf(SoundClass) ? "Sound" : nullptr;
+		// A standard that is switched off for the asset's folder has nothing to look at: no need to load it.
+		if (StandardId && Planner.ForAsset(StandardId, Asset).IsEnabled())
 		{
 			ToLoad.Add(&Asset);
 		}
@@ -269,18 +286,18 @@ void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDocto
 
 		const bool bWasLoaded = Asset->IsAssetLoaded();
 		UObject* Object = Asset->GetAsset();
-		const FDeepContext Context{ *Settings, Report, *Asset };
+		const FDeepContext Context{ Report, *Asset };
 		if (UBlueprint* Blueprint = Cast<UBlueprint>(Object))
 		{
-			CheckBlueprint(Context, Blueprint);
+			CheckBlueprint(Context, Planner.ForAsset("Blueprint", *Asset), Blueprint);
 		}
 		else if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
 		{
-			CheckStaticMesh(Context, Mesh);
+			CheckStaticMesh(Context, Planner.ForAsset("StaticMesh", *Asset), Mesh);
 		}
 		else if (USoundWave* Sound = Cast<USoundWave>(Object))
 		{
-			CheckSoundWave(Context, Sound);
+			CheckSoundWave(Context, Planner.ForAsset("Sound", *Asset), Sound);
 		}
 
 		// Keep memory flat on big projects: drop what this scan loaded every now and then.
@@ -291,16 +308,7 @@ void FAssetDoctorScanner::DeepScan(const TArray<FAssetData>& Assets, FAssetDocto
 		}
 	}
 
-	TSet<FName> PackagesWithIssues;
-	for (const FAssetDoctorIssue& Issue : Report.Issues)
-	{
-		if (!Issue.IsFolderIssue())
-		{
-			PackagesWithIssues.Add(Issue.Asset.PackageName);
-		}
-	}
-	Report.NumAssetsWithIssues = PackagesWithIssues.Num();
-	RemoveIgnoredIssues(Report);
+	Planner.Apply(Report);
 	Report.bDeep = true;
 	Report.Seconds += FPlatformTime::Seconds() - StartTime;
 }

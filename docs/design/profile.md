@@ -27,13 +27,13 @@
 | 规范 | 规则 | 主要参数（选项） |
 |:--|:--|:--|
 | Naming 命名 | Affix、Separators、Casing、Characters | 方案：Epic + Allar（默认）/ Epic 官方 / 自定义（展开前缀表）；旧前缀 |
-| Folder 文件夹 | Characters、Casing、Disallowed、Empty | 禁用名：常用（Assets、Meshes…）/ 无 / 自定义 |
+| Folder 文件夹 | Characters、Casing、Disallowed、Empty | 禁用名：常用（Assets、Asset）/ 自定义 |
 | Location 位置 | PathTooLong、TopLevel、Maps | 路径上限：100 / 140 / 180 / 自定义；关卡文件夹：Maps / 自定义 |
-| Texture 贴图 | PowerOfTwo、TooBig、Suffix、NormalMap、Linear | 最大尺寸：2048 / 4096 / 8192；后缀表：关 / 常用 / 自定义 |
+| Texture 贴图 | PowerOfTwo、TooBig、Suffix、NormalMap、Linear | 最大尺寸：2048 / 4096 / 8192；后缀表：常用 / 自定义（规则默认关，查不查由规则勾选决定） |
 | StaticMesh 静态网格 | NoLODs、LightmapUVs（深度） | 无 LOD 面数上限：2 万 / 5 万 / 10 万 |
 | Usage 引用 | BrokenReference、Unreferenced | — |
 | Blueprint 蓝图（深度） | Compile、LooseNodes、FunctionSize、FunctionDescription、VariableTooltip | 函数节点上限：30 / 50 / 100 |
-| Sound 音频（深度） | SampleRate | 允许采样率：关 / 44.1k+48k / 自定义 |
+| Sound 音频（深度） | SampleRate | 允许采样率：22.05k+44.1k+48k（默认）/ 44.1k+48k / 自定义 |
 
 深度规则仍只在深度扫描时跑，“深度”是规则的属性，不影响配置怎么写。
 
@@ -66,8 +66,21 @@
 ```
 
 - 第一次改动时写出完整内容（默认条目全写进去），所见即所得；之后只按用户操作增删。
+- 写出的文本格式固定：2 空格缩进，列表一项一行，成员顺序固定（`version`、`entries`、`excludedFolders`、`ignoredAssets`、`ignoredIssues`；条目内 `standard`、`folders`、`types`、`enabled`、`params`、`rules`），所以 diff 只出现真改动的行。条目里与规则默认级别相同的 `rules` 项不写（读回来也会丢掉）；参数写出当前值，默认值也写。
+- 写之前先签出已有的文件，新文件写完后标记添加；“恢复默认”删除文件（版本控制下标记删除），并清掉本次会话里没写进文件的改动。
 - `rules` 里一条规则可设 `off` / `error` / `warning` / `info`，不写就是默认。
-- 读不懂的字段保留不丢、在面板和命令行里报出来，不静默忽略。
+- 读不懂的字段保留不丢、在面板和命令行里报出来，不静默忽略。读取规则（`Core/ProfileReader.h`）：
+  - 不认识的字段名、参数名、规则 id、规范 id 是“未知字段”；认识的字段但值不合适是“无效值”。每一处报出位置（`entries[2].params.maxSize`）和中英说明。
+  - 无效值按没写处理（参数用默认、级别用默认），不会悄悄变成“关”；文件其余部分照常生效。
+  - 条目的 `folders` / `types` 写错（非列表、不以 `/` 开头、空项）时，整条条目不生效，免得范围被悄悄放宽成“全部”。条目缺 `standard` 或规范 id 不存在，整条不生效。
+  - 缺 `version` 或版本比插件认得的新，报出但仍按认得的部分读。
+  - `excludedFolders` 没写 = 内置的（`/Game/Developers`、`/Game/L10N`）；写 `[]` = 什么都不排除。`entries`、`ignoredAssets`、`ignoredIssues` 没写 = 空。
+  - 文件不是合法 JSON（或根不是对象）时整份不生效：面板和 Python 那次扫描用插件内置默认，并在横幅 / JSON 报告的 `profile`（`unreadable: true` 和原因）里报出；命令行不扫描，以退出码 2 结束。项目只要有 `Profile.json`，旧 `DefaultAssetDoctorOne.ini` 就不会被拿来顶替，读不懂也一样。
+  - 写文件（“忽略”）在读到的 JSON 上加一行，不重写整份，所以未知字段和成员顺序原样保留；文件不是合法 JSON、或要加的字段不是列表时不动文件，那次改动只在本次会话生效，并在横幅里说明。
+- 命名方案“自定义”的前缀表：键是完整类路径（`"/Script/Engine.StaticMesh"`，不是短名），值是前缀文本，或 `{ "prefix": "A_", "suffix": "_Cue", "parent": "/Script/Engine.ActorComponent" }`，同一个类要多个前缀时写成它们的数组（`"/Script/Engine.Material": ["M_", "PPM_"]`）。前缀和后缀至少有一个。
+- 选择器的两个字段叫 `folders` 和 `types`，都可省略（省略 = 全部）。
+- 参数值不在该参数的选项里就是自定义值：数字写数字，名称写字符串，列表写数组，命名前缀表写对象（`"scheme": { "/Script/Engine.StaticMesh": "SM_" }`，写法见下）。选项值写成字符串或数字（`"maxSize": 4096`、`"scheme": "epic"`）。
+- 参数的选项里没有“关”：要关一项检查就取消对应规则的勾选（`rules` 里写 `off`）；默认关的规则（`Texture.Suffix`、`Usage.Unreferenced`）勾选后写成它的严重级别。
 
 ## 界面（先改 `docs/design/ui-v2.html` 原型）
 
@@ -80,6 +93,14 @@
 
 界面按规范描述生成，所以新规范自动出现在下拉里。
 
+规则页的存取（`SAssetDoctorRulesPage`、`Core/ProfileEdit.h`、`AssetDoctorProfileStore::SaveProfile`）：
+
+- 每处改动（下拉、勾选、输入框回车 / 失焦、选择器、加删行）立刻存盘，没有“保存”按钮；没改动（选了同一项）不写文件。没有文件时第一次改动写出全部（旧项目设置在生效的话也一并写进去），之后在文件原样上替换条目、排除的文件夹和两个忽略列表，**根上不认识的成员和 `version` 原样保留**。
+- 文件里读不懂的部分（未知字段、无效值、范围写错的条目）页内用橙字列出，从这页保存时保留：没改动的条目原样不动（无效值也留着，照样报出）；改动的条目按页面重写，但条目里不认识的字段、参数名、规则 id 留着，只有无效值换成页面上显示的值；读不了的条目（范围写错、规范不存在）留在原位。条目靠读取时记下的位置（`FEntry::FileIndex`）对回文件。文件不是合法 JSON 时页面只读，只能“恢复默认”。
+- 写不进去（只读、磁盘错误）时不保存，页内提示原因，页面回到文件里实际的样子；版本控制签出 / 标记添加失败时已保存，提示请自己处理。
+- 输入框里的自定义值不合规时变红、不存；“自定义…”里的值恰好等于某个选项时，文件里写成那个选项（读回来就是选项），页面在你换走之前仍显示“自定义…”。
+- 回到“体检结果”页时，如果规则页改过配置，自动重扫一次。
+
 ## 代码改动
 
 | 位置 | 改什么 |
@@ -90,7 +111,7 @@
 | `AssetDoctorProfileStore`（新） | 读写 `Profile.json`（UE 的 JSON 解析 → Core 结构）、签出 / 标记添加、零文件默认、从旧 ini 迁移 |
 | `AssetDoctorScanner.cpp` | `Settings->bXxx` 换成“对这个资产 / 文件夹解析出的条目”；`GetRules` 来自规范描述 |
 | `AssetDoctorDeepScan.cpp` | 同上 |
-| `AssetDoctorOneSettings` | 只剩个人偏好，改成每人自己的编辑器设置；其余字段删除 |
+| `AssetDoctorOneSettings` | 只剩个人偏好（新资产命名提示、改名后清重定向器），改成每人自己的编辑器偏好设置；其余字段删除 |
 | `SAssetDoctorPanel` | 规则页；忽略写配置文件 |
 | 命令行 / Python / MCP | 新增：列出规范目录（JSON）、校验配置文件；扫描可指定另一份配置文件（CI 试新约定用） |
 | `Tools/smoke_test.py` | 加：写一份配置 → 扫描 → 文件夹覆盖生效 → 删配置回默认 |
@@ -98,7 +119,17 @@
 
 ### 迁移
 
-项目有 `DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，打开编辑器（或第一次扫描）把与默认不同的值转成配置文件，弹一次提示，提供“删除旧配置”按钮，不自动删。命令行遇到这种情况照旧值扫描并打一行警告。
+项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时：
+
+- 打开编辑器几秒后，把与默认不同的值转成 `Profile.json`（`Core/LegacyIni.h` 读 ini 文本，`LegacySettings.h` 拼成配置，`ProfileWriter.h` 写出），弹一次提示，带“删除旧配置”和“保留”两个按钮，**不自动删**。
+- 写出 `Profile.json` 后，在旧文件自己的段里加一行标记 `MigratedToProfile=True`（上面一行注释说明，其余内容原样不动；`Core/LegacyIni.h` 的 `MarkLegacyIniMigrated`），和 `Profile.json` 一样先签出、新文件标记添加，提交后全队都有这个标记。带标记的旧文件不再被读、不再迁移，**`Profile.json` 被删掉（“恢复默认”或手动删）之后也一样**，所以“恢复默认”就是插件内置默认，“保留”按钮说的“不会再问”也成立。
+- 标记写不进去（只读等）：`Profile.json` 照样生效，提示如实说明旧文件没标记上、`Profile.json` 被删后它会重新生效、请删掉它。
+- “恢复默认”删 `Profile.json` 之前，如果旧文件还会生效（没有标记、与默认不同），先给它补上标记；补不上就不删，提示原因，免得删完旧设置回来。
+- 旧文件里的值与默认全都相同（或只有空的段）：不生成文件，不提示。
+- 写不进去（目录建不了、只读）：提示说明，旧值照常生效，下次打开编辑器再试。
+- 命令行和 Python 不写文件：遇到这种项目按旧值在内存里扫描，JSON 报告多一个顶层 `legacyIni`（旧文件路径），命令行打一行 `Warning`。Python 里可以调 `migrate_legacy_settings()` 代替编辑器做迁移，`delete_legacy_settings()` 删旧文件。
+- 旧 ini 是 UE 写的：数组每项一行 `+Key=`，没有的键取默认（编辑器不写空数组，读回来也是默认），结构体 `(AssetClass="…",ParentClass=None,Prefix="…",Suffix="")`。命名表与内置表相同（`/Script/Engine.UserDefinedStruct` 与 `/Script/CoreUObject.UserDefinedStruct` 算同一个类，重复的行算一行）就不写自定义表。
+- 个人偏好（`bNotifyOnNewAssets`、`bFixRedirectorsAfterRename`）不进 `Profile.json`；旧文件里不是默认值时，迁移时写进执行迁移的人自己的编辑器偏好（`Saved/Config/…/EditorPerProjectUserSettings.ini`）。别的队友不受影响。
 
 ## 给 agent 的 skill
 

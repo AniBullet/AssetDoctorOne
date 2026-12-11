@@ -2,7 +2,8 @@
 // Editor: Tools > Session Frontend > Automation > AssetDoctorOne.
 
 #include "CoreMinimal.h"
-#include "AssetDoctorOneSettings.h"
+#include "AssetDoctorText.h"
+#include "Core/NamingTable.h"
 #include "Misc/AutomationTest.h"
 #include "Core/NameSolver.h"
 
@@ -48,13 +49,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetDoctorDefaultRulesTest, "AssetDoctorOne.N
 bool FAssetDoctorDefaultRulesTest::RunTest(const FString& Parameters)
 {
 	TSet<FString> Seen;
-	for (const FAssetDoctorNamingRule& Rule : UAssetDoctorOneSettings::MakeDefaultRules())
+	for (const AssetDoctor::FNameRow& Row : AssetDoctor::DefaultNameRows())
 	{
-		const FString Class = Rule.AssetClass.ToString();
+		const FString Class = AssetDoctor::FromUtf8(Row.AssetClass);
+		const FString Parent = AssetDoctor::FromUtf8(Row.ParentClass);
 		TestTrue(TEXT("Rule has an asset class"), !Class.IsEmpty());
 
 		bool bDuplicate = false;
-		Seen.Add(Class + TEXT("|") + Rule.ParentClass.ToString() + TEXT("|") + Rule.Prefix + TEXT("|") + Rule.Suffix, &bDuplicate);
+		Seen.Add(Class + TEXT("|") + Parent + TEXT("|") + AssetDoctor::FromUtf8(Row.Prefix) + TEXT("|") + AssetDoctor::FromUtf8(Row.Suffix), &bDuplicate);
 		TestFalse(*FString::Printf(TEXT("Duplicate rule for %s"), *Class), bDuplicate);
 
 		// Core engine classes must resolve; a typo here would silently disable the rule. Plugin classes may be absent.
@@ -63,7 +65,6 @@ bool FAssetDoctorDefaultRulesTest::RunTest(const FString& Parameters)
 		{
 			TestNotNull(*FString::Printf(TEXT("Class exists: %s"), *Class), FindObject<UClass>(nullptr, *Class));
 		}
-		const FString Parent = Rule.ParentClass.ToString();
 		if (Parent.StartsWith(TEXT("/Script/Engine.")) || Parent.StartsWith(TEXT("/Script/CoreUObject.")))
 		{
 			TestNotNull(*FString::Printf(TEXT("Parent class exists: %s"), *Parent), FindObject<UClass>(nullptr, *Parent));

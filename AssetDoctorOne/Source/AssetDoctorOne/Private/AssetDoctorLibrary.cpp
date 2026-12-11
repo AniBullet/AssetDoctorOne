@@ -2,16 +2,57 @@
 
 #include "AssetDoctorLibrary.h"
 
+#include "AssetDoctorLog.h"
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorPlanner.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
+#include "AssetDoctorText.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 
 FString UAssetDoctorLibrary::ScanToJson(const TArray<FString>& Folders, bool bDeep)
 {
 	return FAssetDoctorScanner::ToJson(FAssetDoctorScanner::ScanFolders(Folders, bDeep), FString::Join(Folders, TEXT(", ")));
+}
+
+FString UAssetDoctorLibrary::ScanToJsonWithProfile(const TArray<FString>& Folders, bool bDeep, const FString& ProfileFile)
+{
+	if (ProfileFile.IsEmpty())
+	{
+		return ScanToJson(Folders, bDeep);
+	}
+	const FString File = FAssetDoctorProfileStore::ResolveFile(ProfileFile);
+	FAssetDoctorProfileStore::FLoaded Loaded = FAssetDoctorProfileStore::LoadFile(File);
+	if (Loaded.bUnreadable)
+	{
+		using namespace AssetDoctor;
+		return FromUtf8(ToJsonText(FJsonNode::Object({
+			{ "tool", FJsonNode::String("AssetDoctorOne") },
+			{ "schema", FJsonNode::Number(1) },
+			{ "error", FJsonNode::String("The profile file cannot be used, nothing was scanned: " + ToUtf8(File)) },
+			{ "profile", FAssetDoctorProfileStore::CheckNode(Loaded) },
+		})));
+	}
+	// The file goes to this scan only: nothing else (an "Ignore" while it runs included) sees it instead of the project's.
+	FAssetDoctorPlanner Planner(MoveTemp(Loaded));
+	return FAssetDoctorScanner::ToJson(FAssetDoctorScanner::ScanFolders(Planner, Folders, bDeep), FString::Join(Folders, TEXT(", ")));
+}
+
+FString UAssetDoctorLibrary::ListStandards()
+{
+	return FAssetDoctorProfileStore::StandardsJson();
+}
+
+FString UAssetDoctorLibrary::ValidateProfile(const FString& ProfileFile)
+{
+	using namespace AssetDoctor;
+	const TOptional<FAssetDoctorProfileStore::FLoaded> Checked = FAssetDoctorProfileStore::LoadForCheck(ProfileFile);
+	// No profile file in the project: nothing to be wrong in.
+	return FromUtf8(ToJsonText(Checked.IsSet() ? FAssetDoctorProfileStore::CheckNode(Checked.GetValue()) : ProfileCheckToNode(std::string(), false, {}, 0)));
 }
 
 int32 UAssetDoctorLibrary::FixNaming(const TArray<FString>& Folders)
@@ -35,6 +76,88 @@ int32 UAssetDoctorLibrary::FixAll(const TArray<FString>& Folders)
 	const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Folders, false);
 	const int32 NumChanged = FAssetDoctorScanner::ApplySettingFixes(Report.Issues) + FAssetDoctorScanner::DeleteEmptyFolders(Report.Issues);
 	return NumChanged + FixNaming(Folders);
+}
+
+namespace
+{
+	bool Finish(const FAssetDoctorProfileStore::FWriteResult& Result)
+	{
+		if (!Result.Notice.IsEmpty())
+		{
+			if (Result.bSaved)
+			{
+				UE_LOG(LogAssetDoctor, Log, TEXT("%s"), *Result.Notice.ToString());
+			}
+			else
+			{
+				UE_LOG(LogAssetDoctor, Warning, TEXT("%s"), *Result.Notice.ToString());
+			}
+		}
+		return Result.bSaved;
+	}
+
+	bool IsContentPath(const FString& Path)
+	{
+		return Path.StartsWith(TEXT("/")) && Path.Len() > 1;
+	}
+}
+
+bool UAssetDoctorLibrary::IgnoreIssue(const FString& RuleId, const FString& Path)
+{
+	const AssetDoctor::FRule* Rule = AssetDoctor::FindRule(AssetDoctor::ToUtf8(RuleId), true);
+	if (!Rule || !IsContentPath(Path))
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("IgnoreIssue needs a rule id such as \"Naming.Affix\" and a content path such as \"/Game/Env/rock\"; got \"%s\" and \"%s\"."), *RuleId, *Path);
+		return false;
+	}
+	return Finish(FAssetDoctorProfileStore::IgnoreIssue(AssetDoctor::FromUtf8(Rule->Id) + TEXT("|") + FPackageName::ObjectPathToPackageName(Path)));
+}
+
+bool UAssetDoctorLibrary::IgnoreAsset(const FString& AssetPath)
+{
+	if (!IsContentPath(AssetPath))
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("IgnoreAsset needs a content path such as \"/Game/Env/rock\"; got \"%s\"."), *AssetPath);
+		return false;
+	}
+	return Finish(FAssetDoctorProfileStore::IgnoreAsset(FPackageName::ObjectPathToPackageName(AssetPath)));
+}
+
+bool UAssetDoctorLibrary::ExcludeFolder(const FString& Folder)
+{
+	if (!IsContentPath(Folder))
+	{
+		UE_LOG(LogAssetDoctor, Warning, TEXT("ExcludeFolder needs a content folder such as \"/Game/ThirdParty\"; got \"%s\"."), *Folder);
+		return false;
+	}
+	return Finish(FAssetDoctorProfileStore::ExcludeFolder(Folder));
+}
+
+bool UAssetDoctorLibrary::RestoreDefaultProfile()
+{
+	return Finish(FAssetDoctorProfileStore::RestoreDefault());
+}
+
+FString UAssetDoctorLibrary::MigrateLegacySettings()
+{
+	const FAssetDoctorProfileStore::FMigrationResult Result = FAssetDoctorProfileStore::MigrateLegacySettings();
+	if (!Result.Notice.IsEmpty())
+	{
+		UE_LOG(LogAssetDoctor, Log, TEXT("%s"), *Result.Notice.ToString());
+	}
+	using AssetDoctor::FJsonNode;
+	return AssetDoctor::FromUtf8(AssetDoctor::ToJsonText(FJsonNode::Object({
+		{ "migrated", FJsonNode::Bool(Result.bMigrated) },
+		{ "failed", FJsonNode::Bool(Result.bFailed) },
+		{ "legacyFile", FJsonNode::String(AssetDoctor::ToUtf8(Result.LegacyFile)) },
+		{ "profileFile", FJsonNode::String(AssetDoctor::ToUtf8(Result.ProfileFile)) },
+		{ "notice", FJsonNode::String(AssetDoctor::ToUtf8(Result.Notice.ToString())) },
+	})));
+}
+
+bool UAssetDoctorLibrary::DeleteLegacySettings()
+{
+	return Finish(FAssetDoctorProfileStore::DeleteLegacySettings());
 }
 
 FString UAssetDoctorLibrary::SuggestName(const FString& AssetPath)

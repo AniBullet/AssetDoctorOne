@@ -24,7 +24,7 @@
 ## 第一次在本地跑（按顺序）
 
 1. `.\Dev.ps1 link -Project <你的 .uproject>`，再 `.\Dev.ps1 build`。有编译错误：只贴**第一条** error 和它前后几行。
-2. `.\Dev.ps1 test`：引擎内跑命名用例，和 CI 上的主机测试是同一批。
+2. `.\Dev.ps1 test`：引擎内跑命名用例（和 CI 上的主机测试是同一批），以及 `AssetDoctorOne.Panel.RulesPage`：无界面把规则页和整个面板真的构造出来，每个规范的编辑器都展开一遍，改动写进 `Config/AssetDoctorOne/Profile.json` 再读回来。
 3. `.\Dev.ps1 smoke`：主流程（扫描、建议名、改名、清重定向器、JSON）走一遍，每项一行 `ok` / `FAIL`。也可以在编辑器里 `工具 > 执行 Python 脚本` 选 `Tools/smoke_test.py`；把脚本里 `KEEP` 改成 `True` 会留下测试资产，方便在面板上手点。
 4. 开面板手点一遍，对照 `docs/PLAN.md` 里“要顺带确认的假设”。
 5. `.\BuildAllEngines.ps1`：装了的引擎版本各编一次。
@@ -39,7 +39,7 @@
 | 每一条发现 | 启动参数 `-LogCmds="LogAssetDoctor Verbose"`，或控制台 `Log LogAssetDoctor Verbose` |
 | 怀疑是界面的问题还是扫描的问题 | 控制台 `AssetDoctor.Scan /Game/Env`（加 `deep` 跑深度检查）：不经过面板，结果直接进日志 |
 | 某个资产为什么报 / 不报 | Python：`unreal.AssetDoctorLibrary.suggest_name("/Game/Env/rock")`；规则匹配看 `Core/NameSolver.h` 的 `MatchRules` |
-| 用户反馈的问题怎么复现 | 让对方在面板 `导出 → 复制诊断信息` 贴过来（引擎 / 插件版本、设置概况、各规则命中数），再要一份 `导出 → JSON 文件` |
+| 用户反馈的问题怎么复现 | 让对方在面板 `导出 → 复制诊断信息` 贴过来（引擎 / 插件版本、生效的检查配置文件、各规则命中数），再要一份 `导出 → JSON 文件` |
 | 判断逻辑的 bug | 先在 `Tests/CoreTests.cpp` 或 `NameSolverCases.inl` 写一条会失败的用例，再改 `Core/` |
 
 ## 查 bug 的顺序

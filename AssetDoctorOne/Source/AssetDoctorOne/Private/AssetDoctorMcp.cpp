@@ -179,10 +179,21 @@ namespace
 			Params->TryGetNumberField(TEXT("max_issues"), MaxIssues);
 		}
 
-		TSharedPtr<FJsonObject> Report = ParseObject(UAssetDoctorLibrary::ScanToJson(Folders, ReadBool(Params, TEXT("deep"))));
+		FString ProfileFile;
+		if (Params.IsValid())
+		{
+			Params->TryGetStringField(TEXT("profile_file"), ProfileFile);
+		}
+
+		TSharedPtr<FJsonObject> Report = ParseObject(UAssetDoctorLibrary::ScanToJsonWithProfile(Folders, ReadBool(Params, TEXT("deep")), ProfileFile));
 		if (!Report.IsValid())
 		{
 			return UE::ModelContextProtocol::MakeErrorResult(TEXT("The scan produced no report; see LogAssetDoctor in the Output Log."));
+		}
+		if (Report->HasField(TEXT("error")))
+		{
+			// The profile file asked for cannot be used: the reply says why, with the check result.
+			return UE::ModelContextProtocol::MakeErrorResult(WriteObject(Report.ToSharedRef()));
 		}
 		// A big project can have thousands of findings: keep the reply small, the summary counts all of them.
 		const TArray<TSharedPtr<FJsonValue>>* Issues = nullptr;
@@ -194,6 +205,21 @@ namespace
 			Report->SetArrayField(TEXT("issues"), Shown);
 		}
 		return UE::ModelContextProtocol::MakeTextResult(WriteObject(Report.ToSharedRef()));
+	}
+
+	FModelContextProtocolToolResult ListStandards(const TSharedPtr<FJsonObject>&)
+	{
+		return UE::ModelContextProtocol::MakeTextResult(UAssetDoctorLibrary::ListStandards());
+	}
+
+	FModelContextProtocolToolResult ValidateProfile(const TSharedPtr<FJsonObject>& Params)
+	{
+		FString File;
+		if (Params.IsValid())
+		{
+			Params->TryGetStringField(TEXT("file"), File);
+		}
+		return UE::ModelContextProtocol::MakeTextResult(UAssetDoctorLibrary::ValidateProfile(File));
 	}
 
 	FModelContextProtocolToolResult Fix(const TSharedPtr<FJsonObject>& Params)
@@ -263,8 +289,25 @@ void AssetDoctorMcp::Register()
 			{ TEXT("folders"), FoldersProperty(TEXT("Content folders to check, recursive. Default [\"/Game\"].")) },
 			{ TEXT("deep"), Property(TEXT("boolean"), TEXT("Also run the rules that load assets: Blueprint compile state, loose nodes, function size, lightmap UVs, sound sample rates. Slow on big folders. Default false.")) },
 			{ TEXT("max_issues"), Property(TEXT("integer"), TEXT("Most issues to list; the summary still counts all of them. Default 200.")) },
+			{ TEXT("profile_file"), Property(TEXT("string"), TEXT("Check against this profile file instead of the project's own, to try a new convention before it goes live. A path; relative paths are taken from the project folder. An error, with the check result, when the file is missing or is not JSON.")) },
 		}, {}),
 		true, &Scan));
+
+	Tools.Add(MakeShared<FAssetDoctorTool>(TEXT("asset_doctor_list_standards"),
+		TEXT("The standards catalog of Asset Doctor One as JSON: every built-in standard (Naming, Folder, Location, Texture, StaticMesh, Usage, Blueprint, Sound) with its rules ")
+		TEXT("(default level, whether it is on by default, auto-fixable, deep), its parameters (options, default, the shape of a custom value) and its default entry, ")
+		TEXT("plus what the project's profile file Config/AssetDoctorOne/Profile.json is made of and which entry wins when several cover an asset. ")
+		TEXT("Texts come in English and Chinese. Read it before writing or changing a profile file; everything a valid file can say is in it. Read-only."),
+		ObjectSchema({}, {}),
+		true, &ListStandards));
+
+	Tools.Add(MakeShared<FAssetDoctorTool>(TEXT("asset_doctor_validate_profile"),
+		TEXT("Check a profile file against the standards catalog: returns valid, and every problem with its place in the file (e.g. entries[2].params.maxSize) and an English and a Chinese message. ")
+		TEXT("Unknown names and values that do not fit are problems; the rest of the file still applies when scanning. Run it after editing a profile file. Read-only."),
+		ObjectSchema({
+			{ TEXT("file"), Property(TEXT("string"), TEXT("Path of the profile file; relative paths are taken from the project folder. Default: the project's own Config/AssetDoctorOne/Profile.json (valid when there is none).")) },
+		}, {}),
+		true, &ValidateProfile));
 
 	Tools.Add(MakeShared<FAssetDoctorTool>(TEXT("asset_doctor_fix"),
 		TEXT("Apply Asset Doctor One's one-click fixes under the folders: rename assets to their suggested names (references are updated and redirectors ")

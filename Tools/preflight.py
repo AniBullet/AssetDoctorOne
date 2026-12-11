@@ -65,6 +65,65 @@ def check_descriptor(descriptor, where, packaged):
         notes.append(f"{where}: no MarketplaceURL / FabURL yet (fill it in after the first Fab listing)")
 
 
+SKILL_NAME = "asset-doctor"
+SKILL_MAX_LINES = 60     # the entry file is read in full by every agent that picks the skill up
+SKILL_MAX_RULE_IDS = 6   # the standards catalog comes from the tool; a few ids as examples are fine, a list is a copy
+
+
+def check_skill(plugin_dir):
+    """The agent skill shipped in <Plugin>/Skills: a short entry file, references it links, and nothing in it that the code does not have."""
+    folder = plugin_dir / "Skills" / SKILL_NAME
+    entry = folder / "SKILL.md"
+    if not entry.is_file():
+        fail(f"skill: {entry.relative_to(plugin_dir.parent).as_posix()} is missing")
+        return
+    text = entry.read_text(encoding="utf-8")
+    front = re.match(r"---\r?\n(.*?)\r?\n---\r?\n", text, re.S)
+    fields = dict(re.findall(r"(?m)^(\w+):\s*(.+?)\s*$", front.group(1))) if front else {}
+    if fields.get("name") != SKILL_NAME:
+        fail(f"skill: SKILL.md front matter needs name: {SKILL_NAME}")
+    if not fields.get("description"):
+        fail("skill: SKILL.md front matter needs a description (when to use the skill)")
+    lines = len(text.splitlines())
+    if lines > SKILL_MAX_LINES:
+        fail(f"skill: SKILL.md has {lines} lines, keep it under {SKILL_MAX_LINES} and move detail into references/")
+
+    # Every link points at a file, every reference is linked from the entry file.
+    linked = set(re.findall(r"\]\((references/[A-Za-z0-9_./\-]+)\)", text))
+    for target in sorted(linked):
+        if not (folder / target).is_file():
+            fail(f"skill: SKILL.md links {target}, which does not exist")
+    references = sorted((folder / "references").glob("*")) if (folder / "references").is_dir() else []
+    for reference in references:
+        if f"references/{reference.name}" not in linked:
+            fail(f"skill: references/{reference.name} is not linked from SKILL.md, so no agent would find it")
+
+    # The catalog is the tool's output: no list of rules in the documents.
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in sorted(folder.rglob("*")) if path.is_file())
+    module = plugin_dir / "Source" / plugin_dir.name
+    standards = module / "Private" / "Core" / "Standards.h"
+    if standards.is_file():
+        rule_ids = set(re.findall(r'\{ "([A-Z][A-Za-z]+\.[A-Za-z]+)", \d+,', standards.read_text(encoding="utf-8")))
+        mentioned = sorted(rule_id for rule_id in rule_ids if re.search(rf"\b{re.escape(rule_id)}\b", combined))
+        if len(mentioned) > SKILL_MAX_RULE_IDS:
+            fail(f"skill: the documents name {len(mentioned)} rule ids ({', '.join(mentioned)}); the catalog comes from -ListStandards, do not copy it here")
+
+    # Every command the documents name exists in the code.
+    commandlet = (module / "Private" / "AssetDoctorCommandlet.cpp").read_text(encoding="utf-8")
+    library = (module / "Public" / "AssetDoctorLibrary.h").read_text(encoding="utf-8")
+    mcp = (module / "Private" / "AssetDoctorMcp.cpp").read_text(encoding="utf-8")
+    for flag in sorted(set(re.findall(r"(?<![\w-])-([A-Z][A-Za-z]+)(?=[=\s`,.)\[]|$)", combined))):  # engine flags are lower case
+        if f'"{flag}"' not in commandlet:
+            fail(f"skill: the documents name the command line option -{flag}, which AssetDoctorCommandlet.cpp does not read")
+    for name in sorted(set(re.findall(r"AssetDoctorLibrary\.(\w+)", combined))):
+        pascal = "".join(part.capitalize() for part in name.split("_"))
+        if not re.search(rf"\bstatic\b[^;(]*\b{pascal}\(", library):
+            fail(f"skill: the documents call AssetDoctorLibrary.{name}, which AssetDoctorLibrary.h does not have")
+    for tool in sorted(set(re.findall(r"\basset_doctor_\w+", combined))):
+        if f'TEXT("{tool}")' not in mcp:
+            fail(f"skill: the documents name the MCP tool {tool}, which AssetDoctorMcp.cpp does not register")
+
+
 def check_source_tree(uplugin):
     plugin_dir = uplugin.parent
     name = uplugin.stem
@@ -85,6 +144,8 @@ def check_source_tree(uplugin):
             fail(f"{name}/{required} is missing")
     if not (plugin_dir / "Config" / "FilterPlugin.ini").is_file():
         notes.append("no Config/FilterPlugin.ini: extra folders (Config, docs) will not ship in engine-packaged builds")
+
+    check_skill(plugin_dir)
 
     copyright_line = None
     for path in sorted(plugin_dir.rglob("*")):
@@ -151,7 +212,7 @@ def check_zip(path, name, version_name):
             fail(f"{path.name}: must contain exactly one top folder named {name}, found {sorted(tops)}")
             return
         # Fab: "All Code Plugin products must contain: .uplugin file, Source, Content and Config directories."
-        for required in (f"{name}/{name}.uplugin", f"{name}/Source/", f"{name}/Config/", f"{name}/Content/"):
+        for required in (f"{name}/{name}.uplugin", f"{name}/Source/", f"{name}/Config/", f"{name}/Content/", f"{name}/Skills/{SKILL_NAME}/SKILL.md"):
             if not any(entry == required or entry.startswith(required) for entry in entries):
                 fail(f"{path.name}: {required} is missing")
         for entry in entries:

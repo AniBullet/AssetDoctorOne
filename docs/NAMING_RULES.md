@@ -1,6 +1,16 @@
-# 默认命名规则
+# 命名方案
 
-命名格式：`前缀_资产名_描述_变体`，例如 `SM_Rock_Mossy_01`。v0.1 检查前缀、后缀，以及名字主体的大小写和分隔符。
+命名规范（`Naming`）的“方案”参数决定类型前缀 / 后缀从哪张表来。检查配置里不写就用默认方案；要换方案或自己写表，见下面“怎么选方案”。
+
+| 方案（`scheme` 的值） | 说明 |
+|:---|:---|
+| `EpicAllar`（默认） | 本文档的表：Epic 官方推荐为主，官方没写的用 Gamemakin (Allar) 风格指南，两边都没有的用社区通行写法 |
+| `Epic` | 只用 Epic 官方页面上列出的前缀，官方没列的类型不查前后缀；表见下面“`Epic` 方案的表” |
+| 自定义 | 项目自己的前缀表（整张替换内置表），写法见 `docs/design/profile.md` 和规范目录里该参数的 `custom` |
+
+下面的表是内置方案 `EpicAllar` 的内容，代码里是 `Core/NamingTable.h`，改表时两处同步。
+
+命名格式：`前缀_资产名_描述_变体`，例如 `SM_Rock_Mossy_01`。检查前缀、后缀，以及名字主体的大小写和分隔符。
 
 取值顺序：**Epic 官方推荐** → 官方没写的用 **Gamemakin (Allar) 风格指南**（原 Linter 的规则）→ 两边都没有的新类型用**社区通行写法**。
 
@@ -55,7 +65,7 @@
 | | String Table | `ST_` | | 社区 | 新增 |
 | 输入 | Input Action / Mapping Context | `IA_` / `IMC_` | | 社区（Lyra） | 新增 |
 | 特效 | Niagara System / Emitter / Function | `FXS_` / `FXE_` / `FXF_` | | Epic | 新增 |
-| | Cascade Particle System | `PS_` | | Epic | |
+| | Cascade Particle System | `PS_` | | Allar | |
 | 音频 | Sound Wave | `A_` | | Allar | |
 | | Sound Cue | `A_` | `_Cue` | Allar | |
 | | Sound Attenuation / Mix / Reverb | `ATT_` / `Mix_` / `Reverb_` | | Allar | |
@@ -70,6 +80,36 @@
 | 其他 | Font / Slate Brush / Slate Style | `Font_` / `Brush_` / `Style_` | | Allar | |
 | | Force Feedback / Touch Interface | `FFE_` / `TI_` | | Allar | |
 | | OCIO Profile / Level Snapshot / Remote Control Preset | `OCIO_` / `SNAP_` / `RCP_` | | Epic | 新增 |
+
+## `Epic` 方案的表
+
+来源：Epic 文档 “Recommended Asset Naming Conventions”（UE 5.9 文档，2026-12-11 查阅，36 行）：
+https://dev.epicgames.com/documentation/en-us/unreal-engine/recommended-asset-naming-conventions-in-unreal-engine-projects
+
+代码里是 `Core/NamingTable.h` 的 `EpicNameRows()`，改表时两处同步。页面上的每一行对应一行（结构体两个类路径算一行），不加别的：
+
+| 页面分组 | 资产类型 | 前缀 |
+|:---|:---|:---|
+| General | HDRI（Texture Cube） / Material / Post Process Material / Material Instance | `HDR_` / `M_` / `PPM_` / `MI_` |
+| | Physics Asset / Physics Material / Skeletal Mesh / Static Mesh / Texture（Texture 2D） / OCIO Profile | `PHYS_` / `PM_` / `SK_` / `SM_` / `T_` / `OCIO_` |
+| Blueprints | Blueprint / Actor Component / Blueprint Interface / Animation Blueprint | `BP_` / `AC_` / `BI_` / `ABP_` |
+| | Curve Table / Data Table / Enum / Structure / Widget Blueprint | `CT_` / `DT_` / `E_` / `F_` / `WBP_` |
+| Particle Effects | Niagara Emitter / System / Function | `FXE_` / `FXS_` / `FXF_` |
+| Skeletal Mesh Animations | Rig（Control Rig） / Skeleton / Montage / Animation Sequence / Blend Space | `Rig_` / `SKEL_` / `AM_` / `AS_` / `BS_` |
+| ICVFX | nDisplay Configuration | `NDC_` |
+| Animation | Level Sequence | `LS_` |
+| Media | Media Source / Output / Player / Profile | `MS_` / `MO_` / `MP_` / `MPR_` |
+| Other | Level Snapshot / Remote Control Preset | `SNAP_` / `RCP_` |
+
+- 页面上的 “Sequencer Edits”（`EDIT_`）没有收：页面没说是哪种资产类。
+- nDisplay 配置的类路径（`/Script/DisplayCluster.DisplayClusterBlueprint`）凭记忆填写，需在引擎里核对。
+- 与 `EpicAllar` 的差别：`TC_`、`CR_` 这类备选前缀没有；材质函数、音频、AI、GAS、输入、Cascade、2D、字体等官方没列的类型都不查前后缀。`NDC_` 只在 `Epic` 里有。
+
+## 怎么选方案
+
+- 项目大体照这张表，个别类型不同：只写差异，一条限定该类型的条目 + 只含该类型的自定义表，其余类型照常用 `EpicAllar`。例子和完整步骤在 skill 的 `references/profile.md`（`AssetDoctorOne/Skills/asset-doctor/`）。
+- 某个文件夹（第三方包）不查命名：一条限定文件夹的条目，`enabled: false`。
+- 项目改过前缀、旧资产还带老前缀：把老前缀放进 `legacyPrefixes`，建议名会把老前缀换成新前缀，而不是叠在一起。
 
 ## 规则怎么匹配
 
@@ -92,7 +132,7 @@
 
 ## 名字主体（前后缀之间的部分）
 
-两项都默认开启，可在项目设置里分别关掉。没有前后缀规则的类型（比如关卡）也会查这两项。
+两项都默认开启，可在检查配置里分别关掉（`Naming.Casing`、`Naming.Separators` 设为 `off`）。没有前后缀规则的类型（比如关卡）也会查这两项。
 
 | 现名 | 建议名 | 说明 |
 |:---|:---|:---|

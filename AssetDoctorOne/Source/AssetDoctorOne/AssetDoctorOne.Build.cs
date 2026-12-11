@@ -23,6 +23,7 @@ public class AssetDoctorOne : ModuleRules
 			"AssetRegistry",
 			"AssetTools",
 			"BlueprintGraph",
+			"ClassViewer",
 			"ContentBrowser",
 			"ContentBrowserData",
 			"InputCore",

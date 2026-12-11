@@ -5,9 +5,14 @@
 #include "CoreMinimal.h"
 #include "AssetDoctorTypes.h"
 
+class FAssetDoctorPlanner;
+
 /**
  * Scan and fix. Scanning reads Asset Registry data only, so it never loads an asset;
  * assets are loaded when they are actually renamed.
+ *
+ * The scan functions without a planner load the project's profile themselves. A caller that runs several of them for one result
+ * (gather, scan, deep scan) passes one FAssetDoctorPlanner to all, so the profile is read once and every step sees the same one.
  */
 class ASSETDOCTORONE_API FAssetDoctorScanner
 {
@@ -17,29 +22,31 @@ public:
 
 	/** Assets under the given content folders (recursive), minus redirectors, external actors, excluded folders and ignored assets. */
 	static void GatherAssets(const TArray<FString>& Folders, TArray<FAssetData>& OutAssets);
+	static void GatherAssets(const FAssetDoctorPlanner& Planner, const TArray<FString>& Folders, TArray<FAssetData>& OutAssets);
 
 	/**
-	 * Runs every enabled rule from UAssetDoctorOneSettings over the assets.
+	 * Runs the rules the profile switches on over the assets: for each asset, the profile entry that rules it decides which rules run, at what level and with which parameters.
 	 * Folders is the scanned scope, if any: it adds the checks that are about folders rather than assets (empty folders, leftover redirectors).
 	 */
 	static FAssetDoctorReport Scan(const TArray<FAssetData>& Assets, const TArray<FString>& Folders = TArray<FString>());
+	static FAssetDoctorReport Scan(FAssetDoctorPlanner& Planner, const TArray<FAssetData>& Assets, const TArray<FString>& Folders = TArray<FString>());
 
 	/**
 	 * Adds the findings of the deep rules to a report made by Scan. Loads every Blueprint, static mesh and sound wave
 	 * in Assets, so it is slow on big folders; the user can cancel, which keeps what was found so far.
 	 */
 	static void DeepScan(const TArray<FAssetData>& Assets, FAssetDoctorReport& Report);
+	static void DeepScan(FAssetDoctorPlanner& Planner, const TArray<FAssetData>& Assets, FAssetDoctorReport& Report);
 
-	/** The entry that "Ignored Issues" in the settings holds for one finding: "RuleId|/Game/Path". */
+	/** The entry that the profile's ignored issues hold for one finding: "RuleId|/Game/Path". */
 	static FString MakeIgnoreKey(const FAssetDoctorIssue& Issue);
 
-	/** Drops the findings listed under "Ignored Issues" and recounts the assets with issues. Scan and DeepScan call it. */
-	static void RemoveIgnoredIssues(FAssetDoctorReport& Report);
 	/** Recomputes NumAssetsWithIssues after issues were removed from a report. */
 	static void RecountAssetsWithIssues(FAssetDoctorReport& Report);
 
 	/** GatherAssets + Scan (+ DeepScan) in one call, for scripts and the commandlet. */
 	static FAssetDoctorReport ScanFolders(const TArray<FString>& Folders, bool bDeep);
+	static FAssetDoctorReport ScanFolders(FAssetDoctorPlanner& Planner, const TArray<FString>& Folders, bool bDeep);
 
 	/** Auto-fixable issues of the report as renames, minus the ones whose new name is invalid or taken. */
 	static TArray<FAssetDoctorRename> MakeRenames(const FAssetDoctorReport& Report);

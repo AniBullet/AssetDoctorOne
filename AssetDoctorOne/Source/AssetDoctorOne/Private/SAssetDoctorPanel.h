@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorTypes.h"
 #include "Input/Reply.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
+
+class SAssetDoctorRulesPage;
 
 /** One issue as shown in the list, plus what the user decided about it. */
 struct FAssetDoctorItem
@@ -42,6 +45,12 @@ struct FAssetDoctorNode
 	bool IsGroup() const { return !Item.IsValid(); }
 };
 
+enum class EAssetDoctorPage : uint8
+{
+	Results,
+	Rules,
+};
+
 enum class EAssetDoctorGroupBy : uint8
 {
 	Rule,
@@ -74,10 +83,13 @@ private:
 
 	// Building
 	TSharedRef<SWidget> MakeTopBar();
+	TSharedRef<SWidget> MakePageBar();
+	void ShowPage(EAssetDoctorPage NewPage);
 	TSharedRef<SWidget> MakeHealthBar();
 	TSharedRef<SWidget> MakeFilterBar();
 	TSharedRef<SWidget> MakeBulkBar();
 	TSharedRef<SWidget> MakeBanner();
+	TSharedRef<SWidget> MakeProfileNotice();
 	TSharedRef<SWidget> MakeFooter();
 	TSharedRef<SWidget> MakeSeverityToggle(EAssetDoctorSeverity Severity, const FText& Label, const FLinearColor& Color);
 	TSharedRef<SWidget> MakeScanMenu();
@@ -88,8 +100,8 @@ private:
 
 	// State
 	void Rescan();
-	/** Writes the shared project settings to their Default*.ini, checking it out or adding it under source control. Sets the banner when it cannot. */
-	void SaveSharedSettings();
+	/** After "Ignore" changed the profile: scans again, then shows what the write has to say (file created, source control failed, this session only). */
+	void ApplyProfileChange(const FAssetDoctorProfileStore::FWriteResult& Result);
 	bool HasScanned() const { return bHasScanned; }
 	void ToggleDeepScan();
 	bool IsDeepScan() const { return bDeepScan; }
@@ -146,6 +158,12 @@ private:
 	int32 NumFixableTotal = 0;
 	TSet<FString> CollapsedGroups;
 
+	// Pages: the results, and the rules page that edits the profile.
+	EAssetDoctorPage Page = EAssetDoctorPage::Results;
+	TSharedPtr<SAssetDoctorRulesPage> RulesPage;
+	/** The rules page saved a change after the last scan, so that scan no longer shows what the profile says. */
+	bool bProfileChangedSinceScan = false;
+
 	// View
 	EAssetDoctorGroupBy GroupBy = EAssetDoctorGroupBy::Rule;
 	TOptional<EAssetDoctorSeverity> SeverityFilter;
@@ -153,6 +171,8 @@ private:
 	FString FindText;
 	FString ReplaceText;
 	FText BannerText;
+	/** What is wrong in the profile file of the last scan. Cleared by the next scan. */
+	FText ProfileNotice;
 	TArray<FString> RedirectorFolders;
 	/** The last Fix in reverse: each renamed asset as it is now, with the name it had before. Offered in the banner until the next scan. */
 	TArray<FAssetDoctorRename> UndoRenames;
