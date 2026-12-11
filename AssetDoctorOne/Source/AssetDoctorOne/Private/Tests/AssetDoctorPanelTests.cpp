@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "AssetDoctorProfileStore.h"
+#include "AssetDoctorText.h"
 #include "Core/NamingTable.h"
 #include "Core/ProfileEdit.h"
 #include "Core/ProfileWriter.h"
@@ -12,6 +13,12 @@
 #include "SAssetDoctorPanel.h"
 #include "SAssetDoctorRulesPage.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontCache.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -29,6 +36,23 @@ namespace PanelTestLocal
 		return std::size_t(-1);
 	}
 
+	/** Every text block on screen under Root, skipping what is collapsed or hidden. */
+	void CollectTexts(const TSharedRef<SWidget>& Root, TArray<TSharedRef<STextBlock>>& Out)
+	{
+		if (Root->GetType() == FName(TEXT("STextBlock")))
+		{
+			Out.Add(StaticCastSharedRef<STextBlock>(Root));
+		}
+		FChildren* Children = Root->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+		{
+			const TSharedRef<SWidget> Child = Children->GetChildAt(Index);
+			if (Child->GetVisibility().IsVisible())
+			{
+				CollectTexts(Child, Out);
+			}
+		}
+	}
 }
 
 using namespace PanelTestLocal;
@@ -133,6 +157,72 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 		const TSharedRef<SAssetDoctorPanel> Panel = SNew(SAssetDoctorPanel);
 		TestTrue(TEXT("the panel is built"), Panel->GetType() != NAME_None);
 	}
+	IFileManager::Get().Delete(*File, false, true, true);
+	return true;
+}
+
+// What the rules page shows, in both languages, with every row open in turn: no character the editor font cannot draw
+// (it would show as a box), the parameter in force says when it is the default, and a naming-table row for a Blueprint with
+// a parent class says which parent.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetDoctorRulesPageTextTest, "AssetDoctorOne.Panel.RulesPageText", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAssetDoctorRulesPageTextTest::RunTest(const FString& Parameters)
+{
+	if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		AddWarning(TEXT("Slate is not running, so the rules page was not built."));
+		return true;
+	}
+	using namespace AssetDoctor;
+	const FString File = FAssetDoctorProfileStore::GetProfilePath();
+	const TSharedRef<FSlateFontCache> Fonts = FSlateApplication::Get().GetRenderer()->GetFontCache();
+	// The page's texts all use the editor's default font family (STextBlock::GetFont is private in UE 5.1).
+	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", 10);
+	const FString Language = FInternationalization::Get().GetCurrentLanguage()->GetName();
+
+	for (const TCHAR* Culture : { TEXT("en"), TEXT("zh-Hans") })
+	{
+		FInternationalization::Get().SetCurrentLanguage(Culture);
+		const bool bChinese = IsChinese();
+		IFileManager::Get().Delete(*File, false, true, true);
+		const TSharedRef<SAssetDoctorRulesPage> Page = SNew(SAssetDoctorRulesPage);
+		Page->Edit([&](FProfile& Profile)
+		{
+			const std::size_t Naming = IndexOfStandard(Profile, "Naming");
+			ChooseCustom(Profile.Entries[Naming], *CatalogDetail::FindParam("Naming", "scheme"), SchemeNameRows("EpicAllar"));
+		});
+
+		TSet<FString> Missing;
+		TSet<FString> Shown;
+		for (int32 Index = INDEX_NONE; Index < int32(Page->GetProfile().Entries.size()); ++Index)
+		{
+			Page->Expand(Index);
+			Page->RebuildNow();
+			TArray<TSharedRef<STextBlock>> Texts;
+			CollectTexts(Page, Texts);
+			for (const TSharedRef<STextBlock>& Text : Texts)
+			{
+				const FString String = Text->GetText().ToString();
+				Shown.Add(String);
+				for (const TCHAR Char : String)
+				{
+					float Scale = 1.f;
+					if (Char >= 0x20 && !Fonts->CanLoadCodepoint(Fonts->GetFontDataForCodepoint(Font, UTF32CHAR(Char), Scale), UTF32CHAR(Char)))
+					{
+						Missing.Add(FString::Printf(TEXT("U+%04X in \"%s\""), int32(Char), *String));
+					}
+				}
+			}
+		}
+		for (const FString& Each : Missing)
+		{
+			AddError(FString::Printf(TEXT("%s: the editor font cannot draw %s"), Culture, *Each));
+		}
+		TestTrue(FString::Printf(TEXT("%s: the largest texture size in force is marked as the default"), Culture), Shown.Contains(bChinese ? TEXT("8192（默认）") : TEXT("8192 (default)")));
+		TestTrue(FString::Printf(TEXT("%s: a Blueprint row of the naming table names its parent class"), Culture), Shown.Contains(bChinese ? TEXT("Blueprint，父类 ActorComponent") : TEXT("Blueprint, parent ActorComponent")));
+	}
+
+	FInternationalization::Get().SetCurrentLanguage(Language);
 	IFileManager::Get().Delete(*File, false, true, true);
 	return true;
 }

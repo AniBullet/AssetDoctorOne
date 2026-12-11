@@ -13,6 +13,7 @@
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "UObject/Class.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -686,7 +687,6 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEntryRow(int32 Index)
 	const AssetDoctor::FEntry& Entry = Model.Entries[std::size_t(Index)];
 	const AssetDoctor::FStandard* Standard = AssetDoctor::FindStandard(Entry.Standard);
 	const FText StandardName = Standard ? StandardTitle(*Standard) : FText::FromString(FromUtf8(Entry.Standard));
-	const FText Open = FText::FromString(Index == Expanded ? TEXT("▾ ") : TEXT("▸ "));
 	const FText Count = !Entry.bEnabled ? Tr(TEXT("off"), TEXT("关"))
 		: FText::FromString(FString::Printf(TEXT("%d / %d"), AssetDoctor::CountRulesOn(Entry), Standard ? int32(Standard->Rules.size()) : 0));
 	const FSlateColor Color = Entry.bEnabled ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
@@ -711,7 +711,16 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeEntryRow(int32 Index)
 				]
 				+ SHorizontalBox::Slot().FillWidth(ColumnStandard).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(Color).Text(FText::Format(INVTEXT("{0}{1}"), Open, StandardName))
+					// An image: the editor font has no arrow glyph (▸ / ▾) and would draw a box.
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+					[
+						SNew(SImage).ColorAndOpacity(Color).Image(FAppStyle::GetBrush(Index == Expanded ? "TreeArrow_Expanded" : "TreeArrow_Collapsed"))
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(Color).Text(StandardName)
+					]
 				]
 				+ SHorizontalBox::Slot().FillWidth(ColumnParams).VAlign(VAlign_Center)
 				[
@@ -953,7 +962,8 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeParamEditor(int32 Index, const As
 		} });
 	}
 
-	const FText Current = bCustom ? Tr(TEXT("Custom..."), TEXT("自定义…")) : WithDefaultMark(Tr(Param.Options[std::size_t(AssetDoctor::SelectedOption(Entry, Param))].Title), false);
+	const AssetDoctor::FParamOption* Selected = bCustom ? nullptr : &Param.Options[std::size_t(AssetDoctor::SelectedOption(Entry, Param))];
+	const FText Current = Selected ? WithDefaultMark(Tr(Selected->Title), std::string(Selected->Value) == Param.Default) : Tr(TEXT("Custom..."), TEXT("自定义…"));
 	const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 	Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[ SNew(SBox).MinDesiredWidth(160.f)[ SNew(STextBlock).Text(Tr(Param.Title)) ] ];
@@ -987,6 +997,10 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index, const Asse
 	{
 		const AssetDoctor::FNameRow& Each = Entry.NameTable[std::size_t(Row)];
 		const FString Class = FromUtf8(Each.AssetClass);
+		// Several Blueprint rows differ only by their parent class, so the label names it.
+		const FText Label = Each.ParentClass.empty() ? FText::FromString(FromUtf8(AssetDoctor::SelectorLabel(Each.AssetClass)))
+			: FText::Format(Tr(TEXT("{0}, parent {1}"), TEXT("{0}，父类 {1}")), FText::FromString(FromUtf8(AssetDoctor::SelectorLabel(Each.AssetClass))), FText::FromString(FromUtf8(AssetDoctor::SelectorLabel(Each.ParentClass))));
+		const FString Tip = Each.ParentClass.empty() ? Class : Class + TEXT("\n") + FromUtf8(Each.ParentClass);
 		const FText Hint = Tr(TEXT("A prefix or a suffix is needed"), TEXT("前缀和后缀至少要有一个"));
 		// The prefix and the suffix may not both be empty: each box checks against what the other holds.
 		const std::string Suffix = Each.Suffix;
@@ -996,7 +1010,7 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index, const Asse
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
 			[
-				SNew(STextBlock).Text(FText::FromString(FromUtf8(AssetDoctor::SelectorLabel(Each.AssetClass)))).ToolTipText(FText::FromString(Class))
+				SNew(STextBlock).Text(Label).ToolTipText(FText::FromString(Tip))
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
 			[
