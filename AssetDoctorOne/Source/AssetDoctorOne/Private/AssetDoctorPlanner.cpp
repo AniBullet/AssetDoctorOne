@@ -3,6 +3,7 @@
 #include "AssetDoctorPlanner.h"
 
 #include "AssetDoctorProfileStore.h"
+#include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -11,13 +12,29 @@
 
 using AssetDoctor::ToUtf8;
 
-FAssetDoctorPlanner::FAssetDoctorPlanner()
-	: FAssetDoctorPlanner(FAssetDoctorProfileStore::LoadWithInfo())
+namespace
 {
+	/** A standard, rule or parameter id the scan code asks for and the descriptions do not have is a typo in the code: say so loudly. */
+	void EnsureKnownId(const std::string& StandardId, const std::string& Id)
+	{
+		ensureMsgf(false, TEXT("Asset Doctor: the scan asks for \"%s\" of standard \"%s\", which does not exist (Core/Standards.h). It reads as off."),
+			*AssetDoctor::FromUtf8(Id), *AssetDoctor::FromUtf8(StandardId));
+	}
+
+	struct FInstallUnknownIdHook
+	{
+		FInstallUnknownIdHook() { AssetDoctor::UnknownIdHook() = &EnsureKnownId; }
+	} InstallUnknownIdHook;
 }
 
-FAssetDoctorPlanner::FAssetDoctorPlanner(AssetDoctor::FProfile Profile)
-	: FAssetDoctorPlanner(FAssetDoctorProfileStore::FLoaded{ MoveTemp(Profile), FString(), false, TArray<FString>() })
+EAssetDoctorSeverity ToReportSeverity(AssetDoctor::ERuleLevel Level)
+{
+	return Level == AssetDoctor::ERuleLevel::Error ? EAssetDoctorSeverity::Error
+		: Level == AssetDoctor::ERuleLevel::Warning ? EAssetDoctorSeverity::Warning : EAssetDoctorSeverity::Info;
+}
+
+FAssetDoctorPlanner::FAssetDoctorPlanner()
+	: FAssetDoctorPlanner(FAssetDoctorProfileStore::LoadWithInfo())
 {
 }
 
@@ -38,20 +55,24 @@ EAssetDoctorSeverity FAssetDoctorPlanner::SeverityOf(const FAssetDoctorIssue& Is
 	if (Level == AssetDoctor::ERuleLevel::Off)
 	{
 		// Not expected for a finding that was made, but a report must never say less than it knows: fall back to the rule's own level.
-		for (const AssetDoctor::FRule* Rule : AssetDoctor::RulesInListOrder())
+		if (const AssetDoctor::FRule* Rule = AssetDoctor::FindRule(RuleId))
 		{
-			if (RuleId == Rule->Id)
-			{
-				Level = AssetDoctor::LevelOf(Rule->Severity);
-			}
+			Level = AssetDoctor::LevelOf(Rule->Severity);
 		}
 	}
-	return Level == AssetDoctor::ERuleLevel::Error ? EAssetDoctorSeverity::Error
-		: Level == AssetDoctor::ERuleLevel::Warning ? EAssetDoctorSeverity::Warning : EAssetDoctorSeverity::Info;
+	return ToReportSeverity(Level);
 }
 
 void FAssetDoctorPlanner::Apply(FAssetDoctorReport& Report)
 {
+	if (!Resolver->GetProfile().IgnoredIssues.empty())
+	{
+		Report.Issues.RemoveAll([this](const FAssetDoctorIssue& Issue)
+		{
+			return IsIssueIgnored(Issue.RuleId, Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString());
+		});
+	}
+	FAssetDoctorScanner::RecountAssetsWithIssues(Report);
 	for (FAssetDoctorIssue& Issue : Report.Issues)
 	{
 		Issue.Severity = SeverityOf(Issue);

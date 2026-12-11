@@ -3,6 +3,7 @@
 #include "SAssetDoctorPanel.h"
 
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorPlanner.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
 #include "SAssetDoctorRulesPage.h"
@@ -948,18 +949,20 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	UndoRenames.Reset();
 	UndoFolders.Reset();
 
+	// One profile for the whole scan: gathering, the scan and the deep scan see the same file, read once.
+	FAssetDoctorPlanner Planner;
 	TArray<FAssetData> Assets;
-	FAssetDoctorScanner::GatherAssets(ScopeFolders, Assets);
+	FAssetDoctorScanner::GatherAssets(Planner, ScopeFolders, Assets);
 	for (const FAssetData& Asset : ScopeAssets)
 	{
 		Assets.AddUnique(Asset);
 	}
 
 	Rules = FAssetDoctorScanner::GetRules();
-	Report = FAssetDoctorScanner::Scan(Assets, ScopeFolders);
+	Report = FAssetDoctorScanner::Scan(Planner, Assets, ScopeFolders);
 	if (bDeepScan)
 	{
-		FAssetDoctorScanner::DeepScan(Assets, Report);
+		FAssetDoctorScanner::DeepScan(Planner, Assets, Report);
 	}
 
 	// What is wrong in the project's profile file stays on screen until the next scan: the scan did not run the way the file says.
@@ -969,8 +972,8 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 		constexpr int32 MaxListed = 6;
 		TArray<FText> Lines;
 		Lines.Add(Report.bProfileUnreadable
-			? FText::Format(Tr(TEXT("{0} is not valid JSON, so it was not used:"),
-				TEXT("{0} 不是合法的 JSON，没有生效：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)))
+			? FText::Format(Tr(TEXT("{0} is not valid JSON, so it was not used: this scan ran on the built-in defaults. Fix the file or restore the defaults."),
+				TEXT("{0} 不是合法的 JSON，没有生效：这次按插件内置默认检查。请改好文件或恢复默认。")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)))
 			: FText::Format(Tr(TEXT("{0} has {1} problem(s). The rest of it applies:"),
 				TEXT("{0} 里有 {1} 处读不懂。其余部分照常生效：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)), Report.ProfileProblems.Num()));
 		for (int32 Index = 0; Index < Report.ProfileProblems.Num() && Index < MaxListed; ++Index)

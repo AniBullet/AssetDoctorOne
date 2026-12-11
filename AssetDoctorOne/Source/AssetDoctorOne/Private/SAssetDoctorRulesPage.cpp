@@ -5,6 +5,7 @@
 #include "AssetDoctorText.h"
 #include "ClassViewerModule.h"
 #include "ContentBrowserModule.h"
+#include "Core/NamingTable.h"
 #include "Core/ProfileWriter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -507,8 +508,8 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNotices()
 	}
 	if (Loaded.bUnreadable && !Loaded.File.IsEmpty())
 	{
-		AddNotice(FText::Format(Tr(TEXT("{0} is not valid JSON, so it is not in force (the project settings apply) and it cannot be edited here: {1}\nFix it by hand, or restore the defaults."),
-			TEXT("{0} 不是合法的 JSON，没有生效（改用项目设置），也不能在这里编辑：{1}\n请手动改好，或恢复默认。")),
+		AddNotice(FText::Format(Tr(TEXT("{0} is not valid JSON, so it is not in force (scans use the built-in defaults) and it cannot be edited here: {1}\nFix it by hand, or restore the defaults."),
+			TEXT("{0} 不是合法的 JSON，没有生效（检查按插件内置默认），也不能在这里编辑：{1}\n请手动改好，或恢复默认。")),
 			FText::FromString(ProfileName), FText::FromString(Loaded.Problems.Num() > 0 ? Loaded.Problems[0] : FString())), PageError);
 	}
 	else if (Loaded.Problems.Num() > 0)
@@ -944,7 +945,9 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeParamEditor(int32 Index, const As
 			{
 				if (AssetDoctor::FEntry* Target = EntryAt(Profile, Index))
 				{
-					AssetDoctor::ChooseCustom(*Target, *ParamPtr, FAssetDoctorProfileStore::BuiltInNameRows());
+					// A custom naming table starts from the table of the scheme the row had.
+					const bool bScheme = std::string(ParamPtr->Id) == "scheme";
+					AssetDoctor::ChooseCustom(*Target, *ParamPtr, bScheme ? AssetDoctor::SchemeNameRows(AssetDoctor::ProfileEditDetail::PlanOf(*Target).Text("scheme")) : std::vector<AssetDoctor::FNameRow>());
 				}
 			});
 		} });

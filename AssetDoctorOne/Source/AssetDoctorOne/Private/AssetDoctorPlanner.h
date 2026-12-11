@@ -12,9 +12,13 @@
 #include <string>
 #include <vector>
 
+/** A rule level as a report severity. Off has no severity; it maps to Info, callers never ask for it. */
+EAssetDoctorSeverity ToReportSeverity(AssetDoctor::ERuleLevel Level);
+
 /**
- * The scan's view of the profile: for an asset or a folder, what each standard runs. It holds one profile for the whole
- * scan, and answers class chains from the Asset Registry (unloaded Blueprint classes resolve too), cached per class.
+ * The scan's view of the profile: for an asset or a folder, what each standard runs. One planner holds one profile for a whole scan
+ * (gather, scan, deep scan, ignored findings), and answers class chains from the Asset Registry (unloaded Blueprint classes resolve
+ * too), cached per class.
  */
 class FAssetDoctorPlanner
 {
@@ -22,21 +26,19 @@ public:
 	using FClassChain = std::vector<std::basic_string<TCHAR>>;
 	using FChainRef = TSharedRef<const FClassChain>;
 
-	/** The profile in force. */
+	/** The project's profile in force. */
 	FAssetDoctorPlanner();
-	explicit FAssetDoctorPlanner(AssetDoctor::FProfile Profile);
+	/** A profile loaded by the caller: another file to try (-Profile=<file>, scan_to_json_with_profile). */
 	explicit FAssetDoctorPlanner(FAssetDoctorProfileStore::FLoaded Loaded);
 
-	/** Where the profile came from and what in it was not understood. */
-	const FAssetDoctorProfileStore::FLoaded& GetLoaded() const { return Loaded; }
-
-	/** Sets the severity of every issue to what the profile says for the asset or folder it is about, and notes the profile file and its problems on the report. */
+	/**
+	 * Finishes a report made with this profile: drops the findings it ignores, recounts the assets with issues, sets every severity to
+	 * what the profile says for the asset or folder, and notes the profile file and its problems. Running it again changes nothing.
+	 */
 	void Apply(FAssetDoctorReport& Report);
 
 	/** The severity the profile gives one finding. */
 	EAssetDoctorSeverity SeverityOf(const FAssetDoctorIssue& Issue);
-
-	const AssetDoctor::FResolver& GetResolver() const { return *Resolver; }
 
 	/** Class first, then ancestors. */
 	FChainRef GetClassChain(const FTopLevelAssetPath& ClassPath);
