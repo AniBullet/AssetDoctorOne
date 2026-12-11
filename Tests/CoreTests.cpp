@@ -2,6 +2,7 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameDiff.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Standards.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
 
@@ -388,6 +389,232 @@ static void StandardsCases()
 	Expect(FindStandard("Nope") == nullptr, "standards: unknown standard is not found");
 }
 
+// ---- Profile: which entry rules an asset, which rules run, at what level, with which parameters ----
+
+static AssetDoctor::FEntry Entry(const char* Standard, std::vector<std::string> Folders = {}, std::vector<std::string> Classes = {})
+{
+	AssetDoctor::FEntry E = AssetDoctor::DefaultEntry(*AssetDoctor::FindStandard(Standard));
+	E.Folders = std::move(Folders);
+	E.AssetClasses = std::move(Classes);
+	return E;
+}
+
+static std::string LevelName(AssetDoctor::ERuleLevel Level)
+{
+	switch (Level)
+	{
+	case AssetDoctor::ERuleLevel::Off: return "off";
+	case AssetDoctor::ERuleLevel::Error: return "error";
+	case AssetDoctor::ERuleLevel::Warning: return "warning";
+	default: return "info";
+	}
+}
+
+static void ExpectLevel(const AssetDoctor::FStandardPlan& Plan, const char* RuleId, AssetDoctor::ERuleLevel Want, const std::string& Where)
+{
+	Expect(Plan.Level(RuleId) == Want, Where + ": " + RuleId + " is " + LevelName(Plan.Level(RuleId)) + ", expected " + LevelName(Want));
+}
+
+static void ProfileCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+	const std::vector<std::string> Tex = { "/Script/Engine.Texture2D", "/Script/Engine.Texture", "/Script/CoreUObject.Object" };
+	const std::vector<std::string> Mesh = { "/Script/Engine.StaticMesh", "/Script/Engine.StreamableRenderAsset", "/Script/CoreUObject.Object" };
+
+	// The default profile: every standard on, every rule at its default level, parameters at their defaults.
+	{
+		const FResolver Resolver(DefaultProfile());
+		const FStandardPlan Texture = Resolver.Resolve("Texture", "/Game/Env", Tex);
+		Expect(Texture.IsEnabled() && Texture.EntryIndex >= 0, "profile: default profile has an entry for Texture");
+		ExpectLevel(Texture, "Texture.TooBig", L::Warning, "default");
+		ExpectLevel(Texture, "Texture.PowerOfTwo", L::Info, "default");
+		ExpectLevel(Texture, "Texture.Suffix", L::Off, "default (off by default)");
+		ExpectLevel(Texture, "Nope.Rule", L::Off, "default (unknown rule)");
+		Expect(Texture.Number("maxSize") == 8192, "profile: default max texture size");
+		Expect((Texture.List("normalSuffixes") == std::vector<std::string>{ "_N", "_Normal" }), "profile: default normal map suffixes come from the option");
+		ExpectLevel(Resolver.Resolve("Usage", "/Game/Env", Tex), "Usage.Unreferenced", L::Off, "default");
+		ExpectLevel(Resolver.Resolve("Usage", "/Game/Env", Tex), "Usage.BrokenReference", L::Error, "default");
+		ExpectLevel(Resolver.Resolve("Blueprint", "/Game/Env", {}), "Blueprint.Compile", L::Error, "default");
+		Expect(Resolver.Resolve("Location", "/Game", {}).Text("mapsFolder") == "Maps", "profile: default maps folder");
+		Expect(Resolver.IsExcluded("/Game/Developers/Bob") && Resolver.IsExcluded("/Game/L10N") && !Resolver.IsExcluded("/Game/Env"), "profile: default profile skips Developers and L10N");
+	}
+
+	// A standard the profile does not mention, and a standard no entry covers here, fall back to the built-in default.
+	{
+		FProfile Profile;
+		Profile.Entries.push_back(Entry("Naming", { "/Game/ThirdParty" }));
+		Profile.Entries.back().bEnabled = false;
+		const FResolver Resolver(Profile);
+		Expect(Resolver.Resolve("Texture", "/Game/Env", Tex).IsEnabled() && Resolver.Resolve("Texture", "/Game/Env", Tex).EntryIndex == -1, "profile: unmentioned standard uses the built-in default entry");
+		ExpectLevel(Resolver.Resolve("Texture", "/Game/Env", Tex), "Texture.TooBig", L::Warning, "unmentioned");
+		Expect(!Resolver.Resolve("Naming", "/Game/ThirdParty/Pack", {}).IsEnabled(), "profile: scoped entry switches the standard off inside its folder");
+		Expect(Resolver.Resolve("Naming", "/Game/ThirdParty", {}).EntryIndex == 0, "profile: the folder itself is covered");
+		Expect(Resolver.Resolve("Naming", "/Game/Env", {}).IsEnabled() && Resolver.Resolve("Naming", "/Game/Env", {}).EntryIndex == -1, "profile: outside the folder the default entry applies");
+		Expect(Resolver.Resolve("Naming", "/Game/ThirdPartyStuff", {}).IsEnabled(), "profile: a folder selector matches whole folder names only");
+		Expect(!Resolver.Resolve("Naming", "/game/thirdparty/pack", {}).IsEnabled(), "profile: folder selectors ignore letter case");
+		ExpectLevel(Resolver.Resolve("Naming", "/Game/ThirdParty/Pack", {}), "Naming.Affix", L::Off, "disabled standard");
+	}
+
+	// Most specific entry wins: deeper folder, then a type selector, then the later entry. It replaces, never merges.
+	{
+		FProfile Profile;
+		Profile.Entries.push_back(Entry("Texture"));                                    // 0: everywhere
+		Profile.Entries.back().Params = { { "maxSize", "4096" } };
+		Profile.Entries.push_back(Entry("Texture", { "/Game/UI" }));                     // 1: folder depth 2
+		Profile.Entries.push_back(Entry("Texture", { "/Game/UI/Icons" }));               // 2: folder depth 3
+		Profile.Entries.push_back(Entry("Texture", {}, { "/Script/Engine.Texture2D" })); // 3: type only
+		Profile.Entries.push_back(Entry("Texture", { "/Game" }));                        // 4: folder depth 1
+		const FResolver Resolver(Profile);
+		Expect(Resolver.Resolve("Texture", "/Game/Env", Tex).EntryIndex == 4, "profile: a folder selector beats a type-only one");
+		Expect(Resolver.Resolve("Texture", "/Game/UI", Tex).EntryIndex == 1, "profile: deeper folder beats shallower");
+		Expect(Resolver.Resolve("Texture", "/Game/UI/Icons/Small", Tex).EntryIndex == 2, "profile: deepest matching folder wins");
+		Expect(Resolver.Resolve("Texture", "/Game/UI/Icons", Mesh).EntryIndex == 2, "profile: folder depth decides before type");
+		Expect(Resolver.Resolve("Texture", "/Plugin/Stuff", Tex).EntryIndex == 3, "profile: type-only entry covers other roots");
+		Expect(Resolver.Resolve("Texture", "/Plugin/Stuff", Mesh).EntryIndex == 0, "profile: type-only entry does not cover other types");
+		Expect(Resolver.Resolve("Texture", "/Game/Env", Tex).Number("maxSize") == 8192, "profile: the winning entry replaces, the other entry's maxSize 4096 is not merged");
+		Expect(Resolver.Resolve("Texture", "/Plugin/Stuff", Mesh).Number("maxSize") == 4096, "profile: parameter value of the winning entry");
+
+		// Same folder depth: the entry naming a type wins; still equal: the later one.
+		FProfile Same;
+		Same.Entries.push_back(Entry("Texture", { "/Game/UI" }, { "/Script/Engine.Texture2D" }));
+		Same.Entries.push_back(Entry("Texture", { "/Game/UI" }));
+		Same.Entries.push_back(Entry("Texture", { "/Game/UI" }));
+		const FResolver SameResolver(Same);
+		Expect(SameResolver.Resolve("Texture", "/Game/UI", Tex).EntryIndex == 0, "profile: at equal folder depth the entry that names a type wins");
+		Expect(SameResolver.Resolve("Texture", "/Game/UI", Mesh).EntryIndex == 2, "profile: equally specific entries: the later one wins");
+
+		// A type selector matches subclasses (the class chain), by full path or by short name, ignoring case.
+		FProfile Types;
+		Types.Entries.push_back(Entry("Texture", {}, { "Texture" }));
+		const FResolver TypeResolver(Types);
+		Expect(TypeResolver.Resolve("Texture", "/Game/A", Tex).EntryIndex == 0, "profile: type selector matches an ancestor class by short name");
+		Expect(TypeResolver.Resolve("Texture", "/Game/A", Mesh).EntryIndex == -1, "profile: type selector skips other classes");
+		Expect(TypeResolver.Resolve("Texture", "/Game/A", {}).EntryIndex == -1, "profile: a folder has no type, so type selectors do not cover it");
+		FProfile Full;
+		Full.Entries.push_back(Entry("Texture", {}, { "/script/engine.texture2d" }));
+		Expect(FResolver(Full).Resolve("Texture", "/Game/A", Tex).EntryIndex == 0, "profile: type selector by full class path");
+	}
+
+	// Rule overrides and parameters of one entry.
+	{
+		FProfile Profile;
+		FEntry E = Entry("Texture", { "/Game/UI" });
+		SetRule(E, "Texture.PowerOfTwo", L::Off);
+		SetRule(E, "Texture.TooBig", L::Error);
+		SetRule(E, "Texture.Suffix", L::Warning);
+		SetParam(E, "maxSize", "1234");
+		SetList(E, "suffixes", { "_X", "_Y" });
+		SetList(E, "linearSuffixes", { "_ORM", "_ARM", "_MRA", "_RMA", "_R", "_AO", "_Mask", "_Roughness", "_Metallic", "_Height" });
+		Profile.Entries.push_back(E);
+		const FResolver Resolver(Profile);
+		const FStandardPlan Plan = Resolver.Resolve("Texture", "/Game/UI", Tex);
+		ExpectLevel(Plan, "Texture.PowerOfTwo", L::Off, "override");
+		ExpectLevel(Plan, "Texture.TooBig", L::Error, "override");
+		ExpectLevel(Plan, "Texture.Suffix", L::Warning, "override turns a default-off rule on");
+		ExpectLevel(Plan, "Texture.NormalMap", L::Warning, "override leaves other rules alone");
+		Expect(Plan.IsOn("Texture.TooBig") && !Plan.IsOn("Texture.PowerOfTwo"), "profile: IsOn follows the level");
+		Expect(Plan.Number("maxSize") == 1234, "profile: custom number");
+		Expect((Plan.List("suffixes") == std::vector<std::string>{ "_X", "_Y" }), "profile: custom list");
+		Expect(Plan.IsCustom("suffixes") && !Plan.IsCustom("normalSuffixes"), "profile: IsCustom tells a custom value from an option");
+		Expect(Plan.List("linearSuffixes").size() == 10 && !Plan.IsCustom("linearSuffixes"), "profile: a list equal to an option is stored as the option");
+		Expect(Plan.Number("nope") == 0 && Plan.Text("nope").empty() && Plan.List("nope").empty(), "profile: unknown parameter reads as empty");
+
+		// Partial entries: a parameter the entry does not mention keeps the standard's default.
+		FProfile Partial;
+		FEntry P;
+		P.Standard = "Texture";
+		P.Params = { { "maxSize", "2048" } };
+		Partial.Entries.push_back(P);
+		const FResolver PartialResolver(Partial);
+		const FStandardPlan PartialPlan = PartialResolver.Resolve("Texture", "/Game/A", Tex);
+		Expect(PartialPlan.Number("maxSize") == 2048 && PartialPlan.List("normalSuffixes").size() == 2, "profile: missing parameters fall back to the default");
+		ExpectLevel(PartialPlan, "Texture.TooBig", L::Warning, "partial entry");
+		ExpectLevel(PartialPlan, "Texture.Suffix", L::Off, "partial entry keeps default-off rules off");
+
+		// A value that is not a number reads as the default.
+		FProfile Bad;
+		Bad.Entries.push_back(Entry("Texture"));
+		SetParam(Bad.Entries.back(), "maxSize", "huge");
+		Expect(FResolver(Bad).Resolve("Texture", "/Game/A", Tex).Number("maxSize") == 8192, "profile: a value that is not a number reads as the default");
+
+		// Mesh limits and a custom text.
+		FProfile Misc;
+		Misc.Entries.push_back(Entry("StaticMesh"));
+		SetParam(Misc.Entries.back(), "maxTrianglesWithoutLODs", "20000");
+		Misc.Entries.push_back(Entry("Location"));
+		SetParam(Misc.Entries.back(), "mapsFolder", "Levels");
+		const FResolver MiscResolver(Misc);
+		Expect(MiscResolver.Resolve("StaticMesh", "/Game/A", Mesh).Number("maxTrianglesWithoutLODs") == 20000, "profile: triangle limit");
+		Expect(MiscResolver.Resolve("Location", "/Game/A", {}).Text("mapsFolder") == "Levels", "profile: custom text");
+	}
+
+	// The naming scheme: an option, or the project's own table.
+	{
+		FProfile Profile;
+		Profile.Entries.push_back(Entry("Naming", { "/Game/Custom" }));
+		SetNameTable(Profile.Entries.back(), { { "/Script/Engine.StaticMesh", "", "Mesh_", "" }, { "/Script/Engine.Blueprint", "/Script/Engine.Actor", "BPA_", "_X" } });
+		Profile.Entries.push_back(Entry("Naming"));
+		const FResolver Resolver(Profile);
+		const FStandardPlan Custom = Resolver.Resolve("Naming", "/Game/Custom", {});
+		Expect(Custom.IsCustom("scheme") && Custom.NameTable().size() == 2 && Custom.NameTable()[1].Suffix == "_X" && Custom.NameTable()[1].ParentClass == "/Script/Engine.Actor", "profile: custom naming table");
+		const FStandardPlan Plain = Resolver.Resolve("Naming", "/Game/Env", {});
+		Expect(!Plain.IsCustom("scheme") && Plain.Text("scheme") == "EpicAllar" && Plain.NameTable().empty(), "profile: default naming scheme has no table of its own");
+		Expect(Plain.List("legacyPrefixes").size() == 9, "profile: default legacy prefixes");
+	}
+
+	// Rule levels per rule: switching a rule off or changing its severity does not touch the others.
+	{
+		FProfile Profile;
+		Profile.Entries.push_back(Entry("Naming"));
+		SetRule(Profile.Entries.back(), "Naming.Casing", L::Off);
+		SetRule(Profile.Entries.back(), "Naming.Characters", L::Warning);
+		SetRule(Profile.Entries.back(), "Naming.Affix", L::Error);
+		const FResolver Resolver(Profile);
+		const FStandardPlan Plan = Resolver.Resolve("Naming", "/Game/A", {});
+		ExpectLevel(Plan, "Naming.Casing", L::Off, "rule off");
+		ExpectLevel(Plan, "Naming.Characters", L::Warning, "severity changed");
+		ExpectLevel(Plan, "Naming.Affix", L::Error, "severity changed");
+		ExpectLevel(Plan, "Naming.Separators", L::Warning, "untouched rule");
+		// Setting a rule back to its default removes the override: the file only holds differences.
+		SetRule(Profile.Entries.back(), "Naming.Affix", L::Warning);
+		Expect(Profile.Entries.back().Rules.size() == 2, "profile: SetRule to the default level removes the override");
+	}
+
+	// Excluded folders, ignored assets and ignored single issues.
+	{
+		FProfile Profile;
+		Profile.ExcludedFolders = { "/Game/ThirdParty/", "/Game/Developers" };
+		Profile.IgnoredAssets = { "/Game/Env/Rock" };
+		Profile.IgnoredIssues = { "Naming.Affix|/Game/Env/Tree", "Folder.Casing|/Game/env" };
+		const FResolver Resolver(Profile);
+		Expect(Resolver.IsExcluded("/Game/ThirdParty") && Resolver.IsExcluded("/Game/ThirdParty/Pack/Deep") && Resolver.IsExcluded("/game/developers/bob"), "profile: excluded folder covers itself and everything below, any letter case, trailing slash ignored");
+		Expect(!Resolver.IsExcluded("/Game/ThirdPartyStuff") && !Resolver.IsExcluded("/Game/Env"), "profile: excluded folder matches whole names only");
+		Expect(!Resolver.IsExcluded("/Game/L10N"), "profile: the built-in exclusions are part of the default profile, not of an empty one");
+		Expect(Resolver.IsAssetIgnored("/Game/Env/Rock") && Resolver.IsAssetIgnored("/game/env/rock") && !Resolver.IsAssetIgnored("/Game/Env/Rock2"), "profile: ignored asset by package name");
+		Expect(Resolver.IsIssueIgnored("Naming.Affix", "/Game/Env/Tree") && !Resolver.IsIssueIgnored("Naming.Casing", "/Game/Env/Tree"), "profile: ignored issue is one rule on one asset");
+		Expect(Resolver.IsIssueIgnored("Folder.Casing", "/Game/Env"), "profile: ignored issue key ignores letter case");
+	}
+
+	// Entries naming a standard that does not exist never match anything.
+	{
+		FProfile Profile;
+		FEntry E;
+		E.Standard = "Imaginary";
+		Profile.Entries.push_back(E);
+		const FResolver Resolver(Profile);
+		Expect(Resolver.Resolve("Imaginary", "/Game/A", {}).Standard == nullptr, "profile: unknown standard resolves to no plan");
+		Expect(!Resolver.Resolve("Imaginary", "/Game/A", {}).IsEnabled() && Resolver.Resolve("Imaginary", "/Game/A", {}).Level("X.Y") == L::Off, "profile: an unknown standard runs nothing");
+	}
+
+	// The default profile lists every standard once and its parameters; it is what a first edit writes out.
+	{
+		const FProfile Profile = DefaultProfile();
+		Expect(Profile.Entries.size() == GetStandards().size() && Profile.Version == 1, "profile: default profile has one entry per standard");
+		Expect((Profile.ExcludedFolders == std::vector<std::string>{ "/Game/Developers", "/Game/L10N" }), "profile: default excluded folders");
+	}
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -403,6 +630,7 @@ int main()
 	DiffTests();
 	FuzzCases();
 	StandardsCases();
+	ProfileCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
