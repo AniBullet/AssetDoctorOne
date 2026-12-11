@@ -107,6 +107,17 @@ public:
 	/** Back to the built-in profile: the profile file is deleted (marked for delete under source control) and the session's own changes are dropped. */
 	static FWriteResult RestoreDefault();
 
+	/**
+	 * Writes a whole profile: the rules page's save. A project without a profile file gets a new one with this content; with one, the
+	 * entries, excluded folders and ignore lists in it are replaced and every member the plugin does not know stays. Before writing,
+	 * a file under source control is checked out and a new file is marked for add. Nothing is held back for the session: when this
+	 * cannot write (read-only, not valid JSON), bSaved is false and Notice says why, and the caller shows what is really in force.
+	 */
+	static FWriteResult SaveProfile(const AssetDoctor::FProfile& Profile);
+
+	/** The table of the built-in naming scheme: where a custom scheme starts from. */
+	static const std::vector<AssetDoctor::FNameRow>& BuiltInNameRows();
+
 	// Migration of the old project settings file. A project that has Config/DefaultAssetDoctorOne.ini and no profile file gets
 	// the profile written from it once, and is told once. The old file stays until the user deletes it; nothing reads it after that.
 
