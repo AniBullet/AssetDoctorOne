@@ -4,10 +4,13 @@
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/LegacySettings.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/ProfileReader.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Standards.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/TextureRules.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <random>
@@ -758,6 +761,280 @@ static void LegacySettingsCases()
 	}
 }
 
+// ---- Reading a profile file ----
+
+// A just-enough JSON text reader for the tests: the editor module converts the engine's JSON tree into the same nodes.
+struct FMiniJson
+{
+	const std::string& Text;
+	std::size_t Pos = 0;
+
+	void Space() { while (Pos < Text.size() && (Text[Pos] == ' ' || Text[Pos] == '\n' || Text[Pos] == '\t' || Text[Pos] == '\r')) ++Pos; }
+
+	std::string Str()
+	{
+		std::string Out;
+		++Pos; // opening quote
+		while (Pos < Text.size() && Text[Pos] != '"')
+		{
+			Out += Text[Pos++];
+		}
+		++Pos;
+		return Out;
+	}
+
+	AssetDoctor::FJsonNode Value()
+	{
+		using AssetDoctor::FJsonNode;
+		Space();
+		if (Text[Pos] == '{')
+		{
+			std::vector<std::pair<std::string, FJsonNode>> Members;
+			++Pos;
+			Space();
+			while (Text[Pos] != '}')
+			{
+				Space();
+				const std::string Key = Str();
+				Space();
+				++Pos; // colon
+				Members.emplace_back(Key, Value());
+				Space();
+				if (Text[Pos] == ',') { ++Pos; Space(); }
+			}
+			++Pos;
+			return FJsonNode::Object(std::move(Members));
+		}
+		if (Text[Pos] == '[')
+		{
+			std::vector<FJsonNode> Items;
+			++Pos;
+			Space();
+			while (Text[Pos] != ']')
+			{
+				Items.push_back(Value());
+				Space();
+				if (Text[Pos] == ',') { ++Pos; Space(); }
+			}
+			++Pos;
+			return FJsonNode::Array(std::move(Items));
+		}
+		if (Text[Pos] == '"')
+		{
+			return FJsonNode::String(Str());
+		}
+		if (Text.compare(Pos, 4, "true") == 0) { Pos += 4; return FJsonNode::Bool(true); }
+		if (Text.compare(Pos, 5, "false") == 0) { Pos += 5; return FJsonNode::Bool(false); }
+		if (Text.compare(Pos, 4, "null") == 0) { Pos += 4; return FJsonNode(); }
+		char* End = nullptr;
+		const double Number = std::strtod(Text.c_str() + Pos, &End);
+		Pos = std::size_t(End - Text.c_str());
+		return FJsonNode::Number(Number);
+	}
+};
+
+static AssetDoctor::FProfileRead ReadText(const std::string& Json)
+{
+	FMiniJson Reader{ Json };
+	return AssetDoctor::ReadProfile(Reader.Value());
+}
+
+/** "unknown entries[0].colour" for every problem, sorted: the test compares the whole list. */
+static std::vector<std::string> ProblemList(const AssetDoctor::FProfileRead& Read)
+{
+	std::vector<std::string> Out;
+	for (const AssetDoctor::FProfileProblem& Problem : Read.Problems)
+	{
+		Out.push_back(std::string(Problem.Kind == AssetDoctor::EProfileProblem::UnknownField ? "unknown " : "invalid ") + Problem.Path);
+	}
+	std::sort(Out.begin(), Out.end());
+	return Out;
+}
+
+static void ExpectProblems(const AssetDoctor::FProfileRead& Read, std::vector<std::string> Want, const std::string& Where)
+{
+	std::sort(Want.begin(), Want.end());
+	const std::vector<std::string> Got = ProblemList(Read);
+	if (Got != Want)
+	{
+		std::string Text;
+		for (const std::string& Line : Got) { Text += "[" + Line + "] "; }
+		Expect(false, Where + ": problems were " + Text);
+	}
+}
+
+static void ProfileReadCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+	const std::vector<std::string> Tex = { "/Script/Engine.Texture2D", "/Script/Engine.Texture", "/Script/CoreUObject.Object" };
+
+	// Only a version: every standard runs on its defaults, the built-in folders are excluded.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1 })");
+		ExpectProblems(Read, {}, "read: bare version");
+		const FResolver Resolver(Read.Profile);
+		ExpectLevel(Resolver.Resolve("Texture", "/Game/Env", Tex), "Texture.TooBig", L::Warning, "read: bare version");
+		Expect(Resolver.IsExcluded("/Game/Developers/Bob"), "read: no excludedFolders keeps the built-in excluded folders");
+	}
+
+	// The example of docs/design/profile.md.
+	{
+		const FProfileRead Read = ReadText(R"({
+			"version": 1,
+			"entries": [
+				{ "standard": "Naming", "params": { "scheme": "EpicAllar" } },
+				{ "standard": "Naming", "folders": ["/Game/ThirdParty"], "enabled": false },
+				{ "standard": "Texture", "params": { "maxSize": 4096 },
+					"rules": { "Texture.PowerOfTwo": "off", "Texture.TooBig": "error" } },
+				{ "standard": "Texture", "folders": ["/Game/UI"], "types": ["/Script/Engine.Texture2D"], "rules": { "Texture.PowerOfTwo": "off" } }
+			],
+			"excludedFolders": ["/Game/Developers"],
+			"ignoredAssets": ["/Game/Env/Rock"],
+			"ignoredIssues": ["Naming.Affix|/Game/Env/rock"]
+		})");
+		ExpectProblems(Read, {}, "read: the documented example");
+		const FResolver Resolver(Read.Profile);
+		Expect(!Resolver.Resolve("Naming", "/Game/ThirdParty/Pack", {}).IsEnabled(), "read: folder entry switches Naming off");
+		Expect(Resolver.Resolve("Naming", "/Game/Env", {}).IsEnabled(), "read: Naming elsewhere stays on");
+		const FStandardPlan Env = Resolver.Resolve("Texture", "/Game/Env", Tex);
+		Expect(Env.Number("maxSize") == 4096, "read: a number parameter");
+		ExpectLevel(Env, "Texture.TooBig", L::Error, "read: severity override");
+		ExpectLevel(Env, "Texture.PowerOfTwo", L::Off, "read: rule off");
+		ExpectLevel(Env, "Texture.NormalMap", L::Warning, "read: other rules keep their default");
+		const FStandardPlan Ui = Resolver.Resolve("Texture", "/Game/UI/Icons", Tex);
+		Expect(Ui.EntryIndex == 3 && Ui.Number("maxSize") == 8192, "read: the UI entry replaces, it does not merge maxSize 4096");
+		ExpectLevel(Ui, "Texture.TooBig", L::Warning, "read: UI entry: default severity");
+		Expect(Resolver.IsExcluded("/Game/Developers") && !Resolver.IsExcluded("/Game/L10N"), "read: excludedFolders replaces the built-in ones");
+		Expect(Resolver.IsAssetIgnored("/Game/Env/Rock") && Resolver.IsIssueIgnored("Naming.Affix", "/Game/Env/rock"), "read: ignore lists");
+	}
+
+	// An explicit empty excludedFolders means nothing is excluded.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1, "excludedFolders": [] })");
+		Expect(!FResolver(Read.Profile).IsExcluded("/Game/Developers/Bob"), "read: empty excludedFolders excludes nothing");
+	}
+
+	// A default-off rule is switched on by naming a level; naming "off" for it is the default.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1, "entries": [ { "standard": "Usage", "rules": { "Usage.Unreferenced": "info", "Usage.BrokenReference": "off" } } ] })");
+		ExpectProblems(Read, {}, "read: switch a rule on");
+		const FResolver Resolver(Read.Profile);
+		const FStandardPlan Usage = Resolver.Resolve("Usage", "/Game", Tex);
+		ExpectLevel(Usage, "Usage.Unreferenced", L::Info, "read: default-off rule switched on");
+		ExpectLevel(Usage, "Usage.BrokenReference", L::Off, "read: rule switched off");
+	}
+
+	// Parameters: option values, custom numbers, custom texts, custom lists, a custom naming table.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1, "entries": [
+			{ "standard": "Location", "params": { "maxPathLength": 100, "mapsFolder": "Levels" } },
+			{ "standard": "Folder", "params": { "disallowedNames": ["Misc", "Temp"] } },
+			{ "standard": "Sound", "params": { "sampleRates": [44100, 48000] } },
+			{ "standard": "Texture", "params": { "maxSize": "4096", "suffixes": ["_X"], "normalSuffixes": "none" } },
+			{ "standard": "Naming", "folders": ["/Game/Mine"], "params": { "scheme": {
+				"/Script/Engine.StaticMesh": "Mesh_",
+				"/Script/Engine.SoundCue": { "prefix": "A_", "suffix": "_Cue" },
+				"/Script/Engine.Material": ["M_", "PPM_"],
+				"/Script/Engine.Blueprint": { "prefix": "AC_", "parent": "/Script/Engine.ActorComponent" } } } }
+		] })");
+		ExpectProblems(Read, {}, "read: parameters");
+		const FResolver Resolver(Read.Profile);
+		const FStandardPlan Location = Resolver.Resolve("Location", "/Game", {});
+		Expect(Location.Number("maxPathLength") == 100 && !Location.IsCustom("maxPathLength"), "read: number that is an option");
+		Expect(Location.Text("mapsFolder") == "Levels" && Location.IsCustom("mapsFolder"), "read: custom text");
+		const FStandardPlan Folder = Resolver.Resolve("Folder", "/Game", {});
+		Expect((Folder.List("disallowedNames") == std::vector<std::string>{ "Misc", "Temp" }) && Folder.IsCustom("disallowedNames"), "read: custom list");
+		Expect((Resolver.Resolve("Sound", "/Game", {}).List("sampleRates") == std::vector<std::string>{ "44100", "48000" }), "read: a list of numbers");
+		Expect(!Resolver.Resolve("Sound", "/Game", {}).IsCustom("sampleRates"), "read: a list equal to an option is that option");
+		const FStandardPlan Texture = Resolver.Resolve("Texture", "/Game", Tex);
+		Expect(Texture.Number("maxSize") == 4096, "read: number given as option text");
+		Expect((Texture.List("suffixes") == std::vector<std::string>{ "_X" }) && Texture.List("normalSuffixes").empty(), "read: custom list and the 'none' option");
+		const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/Mine/X", {});
+		Expect(Naming.IsCustom("scheme") && Naming.NameTable().size() == 5, "read: custom naming table has a row per prefix");
+		if (Naming.NameTable().size() == 5)
+		{
+			const std::vector<FNameRow>& Table = Naming.NameTable();
+			Expect(Table[0].AssetClass == "/Script/Engine.StaticMesh" && Table[0].Prefix == "Mesh_" && Table[0].Suffix.empty() && Table[0].ParentClass.empty(), "read: table row from a string");
+			Expect(Table[1].Prefix == "A_" && Table[1].Suffix == "_Cue", "read: table row with a suffix");
+			Expect(Table[2].Prefix == "M_" && Table[3].Prefix == "PPM_" && Table[3].AssetClass == "/Script/Engine.Material", "read: several prefixes for one class");
+			Expect(Table[4].ParentClass == "/Script/Engine.ActorComponent", "read: table row with a parent class");
+		}
+		Expect(!Resolver.Resolve("Naming", "/Game/Env", {}).IsCustom("scheme"), "read: the custom table is scoped to its folder");
+	}
+
+	// Unknown fields are reported, everything understood still applies.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1, "colour": 1, "entries": [
+			{ "standard": "Texture", "colour": "red", "params": { "maxSzie": 4096, "maxSize": 2048 }, "rules": { "Texture.Nope": "off", "Naming.Affix": "off", "Texture.TooBig": "info" } },
+			{ "standard": "Mesh" },
+			{ "standard": "Usage", "folders": ["/Game/A"] }
+		] })");
+		ExpectProblems(Read, { "unknown colour", "unknown entries[0].colour", "unknown entries[0].params.maxSzie", "unknown entries[0].rules.Texture.Nope",
+			"unknown entries[0].rules.Naming.Affix", "unknown entries[1].standard" }, "read: unknown fields");
+		const FResolver Resolver(Read.Profile);
+		const FStandardPlan Texture = Resolver.Resolve("Texture", "/Game", Tex);
+		Expect(Texture.Number("maxSize") == 2048, "read: known parameter of an entry with unknown fields applies");
+		ExpectLevel(Texture, "Texture.TooBig", L::Info, "read: known rule override applies");
+		Expect(Resolver.Resolve("Usage", "/Game/A", Tex).EntryIndex >= 0, "read: entries after a dropped one are kept");
+		Expect(Read.Profile.Entries.size() == 2, "read: the entry with an unknown standard is dropped");
+	}
+
+	// Invalid values are reported and fall back to the default, they are not silently taken.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": "one", "entries": [
+			{ "standard": "Texture", "enabled": "yes", "params": { "maxSize": "huge" }, "rules": { "Texture.TooBig": "fatal", "Texture.NormalMap": 3 } },
+			{ "standard": "Location", "folders": "/Game", "types": [1], "enabled": false },
+			{ "standard": "Naming", "folders": ["Game/UI", "/Game/Ok"], "enabled": false },
+			{ "standard": "Location", "params": { "maxPathLength": 12.5, "mapsFolder": "" } },
+			{ "standard": "Sound", "params": { "sampleRates": [44100, true], "x": 1 } },
+			{ "params": {} },
+			42
+		], "excludedFolders": "/Game/X", "ignoredAssets": [5], "ignoredIssues": ["NoPipe", "Naming.Affix|/Game/Ok", "Nope.Rule|/Game/Ok"] })");
+		ExpectProblems(Read, {
+			"invalid version", "invalid entries[0].enabled", "invalid entries[0].params.maxSize", "invalid entries[0].rules.Texture.TooBig", "invalid entries[0].rules.Texture.NormalMap",
+			"invalid entries[1].folders", "invalid entries[1].types[0]", "invalid entries[1]", "invalid entries[2].folders[0]", "invalid entries[2]",
+			"invalid entries[3].params.maxPathLength", "invalid entries[3].params.mapsFolder",
+			"invalid entries[4].params.sampleRates[1]", "unknown entries[4].params.x",
+			"invalid entries[5].standard", "invalid entries[6]", "invalid excludedFolders", "invalid ignoredAssets[0]", "invalid ignoredIssues[0]", "unknown ignoredIssues[2]" }, "read: invalid values");
+		const FResolver Resolver(Read.Profile);
+		const FStandardPlan Texture = Resolver.Resolve("Texture", "/Game", Tex);
+		Expect(Texture.IsEnabled() && Texture.Number("maxSize") == 8192, "read: invalid enabled / maxSize fall back to the defaults");
+		ExpectLevel(Texture, "Texture.TooBig", L::Warning, "read: invalid level falls back to the default");
+		const FStandardPlan Location = Resolver.Resolve("Location", "/Game", {});
+		Expect(Location.EntryIndex == 1 && Location.Number("maxPathLength") == 140 && Location.Text("mapsFolder") == "Maps", "read: invalid number / text fall back, the entry stays");
+		Expect(Location.IsEnabled(), "read: an entry with a wrong selector is dropped, not widened to everywhere");
+		Expect(Resolver.Resolve("Naming", "/Game/Ok", {}).IsEnabled() && Resolver.Resolve("Naming", "/Game/Other", {}).IsEnabled(), "read: an entry with a wrong folder is dropped as a whole");
+		Expect((Resolver.Resolve("Sound", "/Game", {}).List("sampleRates") == std::vector<std::string>{ "22050", "44100", "48000" }), "read: a list with a bad item falls back as a whole");
+		Expect(Resolver.IsExcluded("/Game/Developers/Bob"), "read: invalid excludedFolders falls back to the built-in ones");
+		Expect(Resolver.IsIssueIgnored("Naming.Affix", "/Game/Ok"), "read: valid ignored issue kept");
+		Expect(Read.Profile.Version == 1, "read: invalid version reads as 1");
+	}
+
+	// Version: missing and newer are reported, the file is still read.
+	{
+		ExpectProblems(ReadText(R"({ "entries": [] })"), { "invalid version" }, "read: missing version");
+		const FProfileRead Newer = ReadText(R"({ "version": 2, "entries": [ { "standard": "Usage", "folders": ["/Game/A"] } ] })");
+		ExpectProblems(Newer, { "invalid version" }, "read: newer version");
+		Expect(Newer.Profile.Entries.size() == 1, "read: a newer file is read as far as it is understood");
+	}
+
+	// Not an object at all.
+	{
+		const FProfileRead Read = ReadText(R"([1, 2])");
+		ExpectProblems(Read, { "invalid " }, "read: root is not an object");
+		Expect(FResolver(Read.Profile).Resolve("Texture", "/Game", Tex).Number("maxSize") == 8192, "read: not an object reads as the default profile");
+	}
+
+	// Every problem says where and what, in both languages.
+	{
+		const FProfileRead Read = ReadText(R"({ "version": 1, "entries": [ { "standard": "Texture", "params": { "maxSize": "huge" } } ] })");
+		Expect(Read.Problems.size() == 1 && Read.Problems[0].Path == "entries[0].params.maxSize"
+			&& !Read.Problems[0].MessageEn.empty() && !Read.Problems[0].MessageZh.empty()
+			&& Read.Problems[0].MessageEn.find("huge") != std::string::npos, "read: problem carries path and texts that quote the value");
+	}
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -775,6 +1052,7 @@ int main()
 	StandardsCases();
 	ProfileCases();
 	LegacySettingsCases();
+	ProfileReadCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;

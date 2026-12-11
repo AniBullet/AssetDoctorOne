@@ -622,6 +622,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 	}
 
 	DropIgnoredIssues(Report, Planner);
+	Planner.Apply(Report);
 
 	Report.Seconds = FPlatformTime::Seconds() - StartTime;
 	UE_LOG(LogAssetDoctor, Log, TEXT("Scan: %d assets, %d issues, %d rule combinations, %.3f s"), Report.NumAssets, Report.Issues.Num(), NumRuleCombinations, Report.Seconds);
@@ -903,9 +904,13 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 		++CountByRule.FindOrAdd(Issue.RuleId);
 		NumAutoFixable += Issue.CanAutoFix() ? 1 : 0;
 	}
-	for (const FAssetDoctorRuleInfo& Rule : Rules)
+	// A rule can be reported at different levels in different folders: its heading carries the most serious one.
+	TMap<FName, EAssetDoctorSeverity> WorstByRule;
+	for (const FAssetDoctorIssue& Issue : Report.Issues)
 	{
-		Counts[int32(Rule.Severity)] += CountByRule.FindRef(Rule.Id);
+		++Counts[int32(Issue.Severity)];
+		EAssetDoctorSeverity& Worst = WorstByRule.FindOrAdd(Issue.RuleId, Issue.Severity);
+		Worst = Issue.Severity < Worst ? Issue.Severity : Worst;
 	}
 	static const TCHAR* SeverityClass[] = { TEXT("e"), TEXT("w"), TEXT("i") };
 
@@ -952,7 +957,7 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 		if (const int32 Count = CountByRule.FindRef(Rule.Id))
 		{
 			Html += FString::Printf(TEXT("<a href=\"#r%d\"><span class=\"dot %s\"></span>%s (%d)</a>"),
-				RuleIndex, SeverityClass[int32(Rule.Severity)], *EscapeHtml(Rule.Title.ToString()), Count);
+				RuleIndex, SeverityClass[int32(WorstByRule.FindRef(Rule.Id))], *EscapeHtml(Rule.Title.ToString()), Count);
 		}
 	}
 	Html += TEXT("</p>");
@@ -967,7 +972,7 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 		}
 		const bool bAnyFixable = Issues.ContainsByPredicate([](const FAssetDoctorIssue& Issue) { return Issue.CanAutoFix(); });
 		Html += FString::Printf(TEXT("<h2 id=\"r%d\"><span class=\"dot %s\"></span>%s<span class=\"n\">%d</span><span class=\"tag%s\">%s</span></h2><p>%s</p>"),
-			RuleIndex, SeverityClass[int32(Rule.Severity)], *EscapeHtml(Rule.Title.ToString()), Issues.Num(),
+			RuleIndex, SeverityClass[int32(WorstByRule.FindRef(Rule.Id))], *EscapeHtml(Rule.Title.ToString()), Issues.Num(),
 			bAnyFixable ? TEXT(" fix") : TEXT(""),
 			*EscapeHtml((bAnyFixable ? Tr(TEXT("Auto fix"), TEXT("可自动修复")) : Tr(TEXT("Manual"), TEXT("需手动"))).ToString()),
 			*EscapeHtml(Rule.Why.ToString()));
@@ -1020,13 +1025,13 @@ FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FStr
 	for (const FAssetDoctorIssue& Issue : Report.Issues)
 	{
 		const FAssetDoctorRuleInfo Rule = RulesById.FindRef(Issue.RuleId);
-		++Counts[int32(Rule.Severity)];
+		++Counts[int32(Issue.Severity)];
 		++CountByRule.FindOrAdd(Issue.RuleId);
 		NumAutoFixable += Issue.CanAutoFix() ? 1 : 0;
 
 		const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 		Object->SetStringField(TEXT("rule"), Issue.RuleId.ToString());
-		Object->SetStringField(TEXT("severity"), SeverityName(Rule.Severity));
+		Object->SetStringField(TEXT("severity"), SeverityName(Issue.Severity));
 		Object->SetStringField(TEXT("title"), Rule.Title.ToString());
 		Object->SetStringField(TEXT("folder"), Issue.FolderPath);
 		if (!Issue.IsFolderIssue())
@@ -1074,6 +1079,20 @@ FString FAssetDoctorScanner::ToJson(const FAssetDoctorReport& Report, const FStr
 	}
 	Root->SetObjectField(TEXT("byRule"), ByRule);
 	Root->SetArrayField(TEXT("issues"), Issues);
+	if (!Report.ProfileFile.IsEmpty())
+	{
+		// Only when the project has a profile file: without one the report stays as it always was.
+		const TSharedRef<FJsonObject> Profile = MakeShared<FJsonObject>();
+		Profile->SetStringField(TEXT("file"), Report.ProfileFile);
+		Profile->SetBoolField(TEXT("unreadable"), Report.bProfileUnreadable);
+		TArray<TSharedPtr<FJsonValue>> Problems;
+		for (const FString& Problem : Report.ProfileProblems)
+		{
+			Problems.Add(MakeShared<FJsonValueString>(Problem));
+		}
+		Profile->SetArrayField(TEXT("problems"), Problems);
+		Root->SetObjectField(TEXT("profile"), Profile);
+	}
 
 	FString Json;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);

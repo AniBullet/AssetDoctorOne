@@ -64,6 +64,8 @@ struct ASSETDOCTORONE_API FAssetDoctorRuleInfo
 struct ASSETDOCTORONE_API FAssetDoctorIssue
 {
 	FName RuleId;
+	/** How serious the profile says this finding is where it was found: the rule's default level unless an entry overrides it. Set by Scan and DeepScan. */
+	EAssetDoctorSeverity Severity = EAssetDoctorSeverity::Warning;
 	/** The asset. Invalid when the issue is about a folder. */
 	FAssetData Asset;
 	/** The folder the issue is about, or the folder the asset is in: "/Game/Env/Rocks". */
@@ -94,6 +96,12 @@ struct ASSETDOCTORONE_API FAssetDoctorReport
 	int32 NumRedirectors = 0;
 	/** The deep rules ran as well. */
 	bool bDeep = false;
+	/** The profile file the scan ran with (Config/AssetDoctorOne/Profile.json). Empty when there is none and the built-in defaults applied. */
+	FString ProfileFile;
+	/** What in the profile file could not be understood, one text each in the editor's language. The rest of the file applied. */
+	TArray<FString> ProfileProblems;
+	/** The profile file is not valid JSON, so it did not apply: the project settings (or the defaults) were used. */
+	bool bProfileUnreadable = false;
 
 	/** Share of checked assets without any issue, 0..1. */
 	float GetHealth() const { return NumAssets > 0 ? float(NumAssets - NumAssetsWithIssues) / float(NumAssets) : 1.f; }

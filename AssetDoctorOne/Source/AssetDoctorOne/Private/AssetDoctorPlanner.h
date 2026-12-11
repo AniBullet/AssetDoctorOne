@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "AssetDoctorProfileStore.h"
+#include "AssetDoctorTypes.h"
 #include "AssetRegistry/AssetData.h"
 #include "CoreMinimal.h"
 #include "Core/Profile.h"
@@ -23,6 +25,16 @@ public:
 	/** The profile in force. */
 	FAssetDoctorPlanner();
 	explicit FAssetDoctorPlanner(AssetDoctor::FProfile Profile);
+	explicit FAssetDoctorPlanner(FAssetDoctorProfileStore::FLoaded Loaded);
+
+	/** Where the profile came from and what in it was not understood. */
+	const FAssetDoctorProfileStore::FLoaded& GetLoaded() const { return Loaded; }
+
+	/** Sets the severity of every issue to what the profile says for the asset or folder it is about, and notes the profile file and its problems on the report. */
+	void Apply(FAssetDoctorReport& Report);
+
+	/** The severity the profile gives one finding. */
+	EAssetDoctorSeverity SeverityOf(const FAssetDoctorIssue& Issue);
 
 	const AssetDoctor::FResolver& GetResolver() const { return *Resolver; }
 
@@ -40,6 +52,7 @@ public:
 	bool IsIssueIgnored(const FName RuleId, const FString& PathOrPackage) const;
 
 private:
+	FAssetDoctorProfileStore::FLoaded Loaded; // its Profile has moved into the resolver
 	std::unique_ptr<AssetDoctor::FResolver> Resolver;
 	TMap<FTopLevelAssetPath, FChainRef> ChainCache;
 	TMap<FTopLevelAssetPath, TSharedRef<const std::vector<std::string>>> Utf8ChainCache;

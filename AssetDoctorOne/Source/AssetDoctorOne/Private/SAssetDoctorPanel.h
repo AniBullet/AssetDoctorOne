@@ -78,6 +78,7 @@ private:
 	TSharedRef<SWidget> MakeFilterBar();
 	TSharedRef<SWidget> MakeBulkBar();
 	TSharedRef<SWidget> MakeBanner();
+	TSharedRef<SWidget> MakeProfileNotice();
 	TSharedRef<SWidget> MakeFooter();
 	TSharedRef<SWidget> MakeSeverityToggle(EAssetDoctorSeverity Severity, const FText& Label, const FLinearColor& Color);
 	TSharedRef<SWidget> MakeScanMenu();
@@ -153,6 +154,8 @@ private:
 	FString FindText;
 	FString ReplaceText;
 	FText BannerText;
+	/** What is wrong in the profile file of the last scan. Cleared by the next scan. */
+	FText ProfileNotice;
 	TArray<FString> RedirectorFolders;
 	/** The last Fix in reverse: each renamed asset as it is now, with the name it had before. Offered in the banner until the next scan. */
 	TArray<FAssetDoctorRename> UndoRenames;
