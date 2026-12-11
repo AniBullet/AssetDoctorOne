@@ -1283,9 +1283,12 @@ static void CatalogCases()
 	const FJsonNode* Rates = ById(Member(ById(Standards, "Sound"), "params"), "sampleRates");
 	Expect(TextOf(Member(Rates, "kind")) == "list" && TextOf(Member(Rates, "default")) == "common", "catalog: sampleRates is a list parameter, default common");
 	const FJsonNode* Common = nullptr;
-	for (const FJsonNode& Option : Member(Rates, "options") ? Member(Rates, "options")->Items : std::vector<FJsonNode>())
+	if (const FJsonNode* RateOptions = Member(Rates, "options"))
 	{
-		if (TextOf(Member(&Option, "value")) == "common") { Common = &Option; }
+		for (const FJsonNode& Option : RateOptions->Items)
+		{
+			if (TextOf(Member(&Option, "value")) == "common") { Common = &Option; }
+		}
 	}
 	Expect(CountOf(Member(Common, "items")) == 3 && NumberOf(&Member(Common, "items")->Items[0]) == 22050, "catalog: the sample rate list holds numbers");
 	Expect(TextOf(Member(Member(Rates, "custom"), "type")) == "array" && TextOf(Member(Member(Rates, "custom"), "itemType")) == "number", "catalog: a custom sample rate list is an array of numbers");
