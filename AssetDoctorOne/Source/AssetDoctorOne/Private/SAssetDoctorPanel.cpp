@@ -5,6 +5,7 @@
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorScanner.h"
 #include "AssetDoctorText.h"
+#include "SAssetDoctorRulesPage.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Core/NameDiff.h"
 #include "ContentBrowserModule.h"
@@ -117,10 +118,10 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 	Rules = FAssetDoctorScanner::GetRules();
 	LoadLastScope();
 
-	ChildSlot
-	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[ MakeTopBar() ]
+	SAssignNew(RulesPage, SAssetDoctorRulesPage)
+		.OnProfileChanged_Lambda([this] { bProfileChangedSinceScan = true; });
+
+	const TSharedRef<SVerticalBox> ResultsPage = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ MakeHealthBar() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeFilterBar() ]
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(8.f, 0.f)
@@ -215,11 +216,67 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBulkBar() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBanner() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeProfileNotice() ]
-		+ SVerticalBox::Slot().AutoHeight()[ MakeFooter() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeFooter() ];
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ MakeTopBar() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakePageBar() ]
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this] { return Page == EAssetDoctorPage::Rules ? 1 : 0; })
+			+ SWidgetSwitcher::Slot()[ ResultsPage ]
+			+ SWidgetSwitcher::Slot()[ RulesPage.ToSharedRef() ]
+		]
 	];
 }
 
 // ---------------------------------------------------------------- building
+
+TSharedRef<SWidget> SAssetDoctorPanel::MakePageBar()
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 8.f, 6.f)
+		[
+			SNew(SSegmentedControl<EAssetDoctorPage>)
+			.Value_Lambda([this] { return Page; })
+			.OnValueChanged_Lambda([this](EAssetDoctorPage Value) { ShowPage(Value); })
+			+ SSegmentedControl<EAssetDoctorPage>::Slot(EAssetDoctorPage::Results).Text(Tr(TEXT("Results"), TEXT("体检结果")))
+			+ SSegmentedControl<EAssetDoctorPage>::Slot(EAssetDoctorPage::Rules).Text(Tr(TEXT("Rules"), TEXT("规则")))
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ SNullWidget::NullWidget ]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 6.f)
+		[
+			SNew(SButton)
+			.Text(Tr(TEXT("Settings"), TEXT("设置")))
+			.ToolTipText(Tr(TEXT("Open Project Settings > Plugins > Asset Doctor One."), TEXT("打开 项目设置 > 插件 > Asset Doctor One。")))
+			.OnClicked(this, &SAssetDoctorPanel::OnOpenSettings)
+		];
+}
+
+void SAssetDoctorPanel::ShowPage(EAssetDoctorPage NewPage)
+{
+	if (NewPage == Page)
+	{
+		return;
+	}
+	Page = NewPage;
+	if (Page == EAssetDoctorPage::Rules)
+	{
+		RulesPage->Refresh(); // "Ignore" wrote to the file while the page was away
+	}
+	else if (bProfileChangedSinceScan)
+	{
+		// What was ticked on the rules page decides what the results mean: scan again so the list is the one the profile gives.
+		bProfileChangedSinceScan = false;
+		if (bHasScanned)
+		{
+			Rescan();
+		}
+	}
+}
 
 TSharedRef<SWidget> SAssetDoctorPanel::MakeTopBar()
 {
@@ -254,8 +311,8 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeTopBar()
 		[
 			SNew(SButton)
 			.Text(Tr(TEXT("Rules"), TEXT("规则")))
-			.ToolTipText(Tr(TEXT("Open Project Settings > Plugins > Asset Doctor One."), TEXT("打开 项目设置 > 插件 > Asset Doctor One。")))
-			.OnClicked(this, &SAssetDoctorPanel::OnOpenSettings)
+			.ToolTipText(Tr(TEXT("Open the Rules page: what is checked, where, and how strictly."), TEXT("打开“规则”页：查什么、查哪里、多严格。")))
+			.OnClicked_Lambda([this] { ShowPage(EAssetDoctorPage::Rules); return FReply::Handled(); })
 		];
 }
 

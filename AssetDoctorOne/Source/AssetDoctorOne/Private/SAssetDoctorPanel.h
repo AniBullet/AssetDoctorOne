@@ -10,6 +10,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
+class SAssetDoctorRulesPage;
+
 /** One issue as shown in the list, plus what the user decided about it. */
 struct FAssetDoctorItem
 {
@@ -41,6 +43,12 @@ struct FAssetDoctorNode
 	TSharedPtr<FAssetDoctorItem> Item; // null for group headers
 
 	bool IsGroup() const { return !Item.IsValid(); }
+};
+
+enum class EAssetDoctorPage : uint8
+{
+	Results,
+	Rules,
 };
 
 enum class EAssetDoctorGroupBy : uint8
@@ -75,6 +83,8 @@ private:
 
 	// Building
 	TSharedRef<SWidget> MakeTopBar();
+	TSharedRef<SWidget> MakePageBar();
+	void ShowPage(EAssetDoctorPage NewPage);
 	TSharedRef<SWidget> MakeHealthBar();
 	TSharedRef<SWidget> MakeFilterBar();
 	TSharedRef<SWidget> MakeBulkBar();
@@ -147,6 +157,12 @@ private:
 	int32 SeverityCounts[3] = { 0, 0, 0 };
 	int32 NumFixableTotal = 0;
 	TSet<FString> CollapsedGroups;
+
+	// Pages: the results, and the rules page that edits the profile.
+	EAssetDoctorPage Page = EAssetDoctorPage::Results;
+	TSharedPtr<SAssetDoctorRulesPage> RulesPage;
+	/** The rules page saved a change after the last scan, so that scan no longer shows what the profile says. */
+	bool bProfileChangedSinceScan = false;
 
 	// View
 	EAssetDoctorGroupBy GroupBy = EAssetDoctorGroupBy::Rule;

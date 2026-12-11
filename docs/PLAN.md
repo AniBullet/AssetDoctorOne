@@ -59,6 +59,7 @@
 | | 静态网格光照 UV | 警告 | 手动 | v0.1 |
 | | 音频采样率不在允许列表 | 警告 | 手动 | v0.1 |
 | 工具 | 批量改新名字、清理重定向器、导出 HTML 报告、忽略列表 | | | v0.1 |
+| | 面板“规则”页：总览表、点行展开编辑、加一行、自定义参数、排除的文件夹、恢复默认；控件由规范描述生成，每处改动立即写进检查配置 | | | v0.2 |
 | 自动化 | 新建 / 导入资产命名不对时弹提示，点一下进面板修 | | | v0.1 |
 | | 命令行检查（CI）、Python / 蓝图接口、JSON 报告，见 [AGENT_USAGE.md](AGENT_USAGE.md) | | | v0.1 |
 | | 规范目录（`-ListStandards` / `list_standards` / MCP）、校验检查配置文件（`-ValidateProfile` / `validate_profile`）、扫描时指定另一份检查配置（`-Profile=` / `scan_to_json_with_profile`） | | | v0.2 |
@@ -78,14 +79,16 @@ AssetDoctorOne (Editor 模块)
 │   ├─ Profile.h           检查配置的内存结构与条目解析：哪个条目管这个资产（最具体者说了算）、跑哪些规则、级别、参数；排除与忽略
 │   ├─ ProfileReader.h     检查配置文件的 JSON 树 → 检查配置 + 读不懂的字段 / 无效值清单（中英说明）
 │   ├─ Catalog.h           规范目录、校验结果、单个条目的 JSON（由规范描述生成）+ 一个小的 JSON 文本输出
-│   ├─ ProfileWriter.h     检查配置 → JSON 树（条目用 Catalog.h 的 EntryToNode）→ 固定格式的文本（每个列表项一行）；在读到的 JSON 树上加一条忽略（保留未知字段）
+│   ├─ ProfileWriter.h     检查配置 → JSON 树（条目用 Catalog.h 的 EntryToNode）→ 固定格式的文本（每个列表项一行）；在读到的 JSON 树上加一条忽略、或整份换成当前配置（ApplyProfile，保留不认识的根成员）
+│   ├─ ProfileEdit.h       规则页对配置做的事：勾选 / 严重级别、选参数选项或填自定义值（数字、文本、列表、前缀表）、加删行、换规范、选择器；全由规范描述驱动，主机可测
 │   └─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（过渡；迁移旧 ini 也用它）
-├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader），没有文件时项目设置转成内存配置；设置字段只在这里读。也管写：“忽略”、恢复默认（签出 / 标记添加 / 标记删除，写不进去时只在会话内生效）
+├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader），没有文件时项目设置转成内存配置；设置字段只在这里读。也管写：“忽略”、规则页的整份保存（SaveProfile，保留文件里不认识的根成员）、恢复默认（签出 / 标记添加 / 标记删除，“忽略”写不进去时只在会话内生效，规则页保存写不进去就如实报告、不保存）
 ├─ AssetDoctorPlanner    扫描用：按资产 / 文件夹解析条目，类继承链走资产注册表
 ├─ AssetDoctorScanner    收集资产 → 跑规则 → 报告；改名；清理重定向器；导出
 ├─ AssetDoctorTypes      规则、问题、报告的数据结构
 ├─ AssetDoctorOneSettings 规则与开关 (UDeveloperSettings → Config/DefaultAssetDoctorOne.ini)
-├─ SAssetDoctorPanel     面板 (Slate)
+├─ SAssetDoctorPanel     面板 (Slate)：体检结果、规则两页
+├─ SAssetDoctorRulesPage 规则页 (Slate)：总览表 + 展开编辑，按规范描述逐类生成控件（选项下拉、自定义输入框、规则勾选、文件夹 / 类选择器），没有逐个规范的代码
 └─ AssetDoctorOneModule  标签页 + 内容浏览器右键菜单 (UToolMenus)
 ```
 
@@ -126,6 +129,9 @@ AssetDoctorOne (Editor 模块)
 - `Core/Standards.h` 里的中文是 UTF-8 窄字符串字面量，经 `UTF8_TO_TCHAR` 转成 `FString`（5.1 与 5.9 的 DLL 里已确认是 UTF-8 字节，其余版本待 `BuildAllEngines.ps1` 与面板里看中文）
 - 贴图尺寸取自资产注册表的 `Dimensions` 标签
 - 内容浏览器路径视图返回的虚拟路径以 `/All/` 开头
+- 规则页（`SAssetDoctorRulesPage`）：`FContentBrowserModule::Get().CreatePathPicker(FPathPickerConfig)` 的 `OnPathSelected` 默认给内部路径（`/Game/UI`），在 5.1 与 5.9 的头文件里核对过；没有 `DefaultPath` 时不触发初始选中（凭记忆，手测）。类选择器用 `FClassViewerModule::CreateClassViewer`（模块 `ClassViewer`，`EClassViewerMode::ClassPicker`、`EClassViewerDisplayMode::ListView`、`bShowObjectRootClass`、`FOnClassPicked`），选中类写成 `UClass::GetPathName()`（`/Script/Engine.StaticMesh`）；默认不加过滤，类表是否包含所有资产类、搜索框好不好用待手测
+- 规则页下拉用 `FMenuBuilder` 菜单加 `SComboButton`，输入框出错用 `SEditableTextBox::SetError(FText)`，换行的标签用 `SWrapBox::UseAllottedSize`（5.1 与 5.9 的头文件里都有）；面板上两页用 `SSegmentedControl` + `SWidgetSwitcher`
+- 规则页在 `-nullrhi` 的 `UnrealEditor-Cmd` 里能构造出来：自动化测试 `AssetDoctorOne.Panel.RulesPage`（`Dev.ps1 test` 会跑）在 5.9 上通过；真窗口里的交互（点击、弹出菜单、选择器）没有自动化，按原型手测
 - 只改大小写的重命名（`sm_Rock` → `SM_Rock`）在 Windows 上能成功
 - 插件类型的类路径（Niagara、Control Rig、媒体等）
 - `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）
