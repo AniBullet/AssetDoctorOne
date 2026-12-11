@@ -47,17 +47,17 @@
 
 1. **先扫描，看前缀分布。** 不带配置文件扫一遍（没有 `Profile.json` 就是默认），看 `byRule` 里 `Naming.Affix` 占多少。差异太大时看每个类型实际用什么前缀；编辑器里可以直接统计：
 
-   ```python
-   import collections, unreal
-   registry = unreal.AssetRegistryHelpers.get_asset_registry()
-   count = collections.Counter()
-   for data in registry.get_assets_by_path("/Game", recursive=True):
-       name = str(data.asset_name)
-       prefix = name.split("_")[0] + "_" if "_" in name else ""
-       count[("%s.%s" % (data.asset_class_path.package_name, data.asset_class_path.asset_name), prefix)] += 1
-   for (asset_class, prefix), number in sorted(count.items(), key=lambda item: -item[1]):
-       print(number, asset_class, prefix or "(no prefix)")
-   ```
+```python
+import collections, unreal
+registry = unreal.AssetRegistryHelpers.get_asset_registry()
+count = collections.Counter()
+for data in registry.get_assets_by_path("/Game", recursive=True):
+    name = str(data.asset_name)
+    prefix = name.split("_")[0] + "_" if "_" in name else ""
+    count[("%s.%s" % (data.asset_class_path.package_name, data.asset_class_path.asset_name), prefix)] += 1
+for (asset_class, prefix), number in sorted(count.items(), key=lambda item: -item[1]):
+    print(number, asset_class, prefix or "(no prefix)")
+```
 
    没有编辑器时用报告里的 `Naming.Affix` 问题：每条带 `class`、`name`、`suggestedName`，把 `name` 的前缀和 `suggestedName` 的前缀按类型数一数。
 2. **选最接近的命名方案。** 目录里 Naming 的 `scheme` 参数列出现成方案。用另一份配置文件各扫一次（`scan_to_json_with_profile` 或 `-Profile=`），选 `Naming.Affix` 问题最少的；方案没区别就留默认，不写 `scheme`。
@@ -65,18 +65,18 @@
    - 某个类型整体用了别的前缀：写一条限定这个类型的条目，`scheme` 给自定义表，表里**只放这个类型**（自定义表是整张替换，限定了 `types` 就不影响别的类型）。
    - 某个文件夹不适用（第三方包、迁移中的老内容）：一条限定 `folders` 的条目，`enabled: false`，或只在 `rules` 里把对应规则设 `off`。
    - 某条规则项目就是不要：`rules` 里设 `off`；想降级就设 `warning` / `info`。
-   - 项目有历史前缀要认：Naming 的 `legacyPrefixes` 参数（选项或自定义列表）。
+   - 项目里有“旧前缀”的资产要改成新前缀（`M_Stone` → `MAT_Stone`）：把旧前缀写进这条的 `legacyPrefixes`（自定义列表）。不认识的前缀会被当成名字的一部分，建议名变成 `MAT_M_Stone`。
 4. **校验。** `-ValidateProfile` 或 `validate_profile`，必须 `valid: true`、没有 `problems`。
 5. **再扫描对比。** 用 `-Profile=` 试跑，对比前后的 `byRule`：被你改掉的那类问题应该消失，别的规则的数字不该变；问题全没了但你关了很多规则，说明写得太松。剩下的少数派就是项目里真正不一致的资产，汇报给人，不要为了让数字好看再加覆盖。
 6. **落盘。** 对比满意再把文件放到 `Config/AssetDoctorOne/Profile.json`，告诉人改了什么、为什么；资产本身不要自己改。
 
-例子：项目的材质都叫 `MAT_Brick`，其余类型照 Epic 的规矩，第三方包不检查。差异只有两条：
+例子：项目的材质叫 `MAT_Brick`（个别还是旧的 `M_Stone`），其余类型照 Epic 的规矩，第三方包不检查。差异只有两条：
 
 ```json
 {
   "version": 1,
   "entries": [
-    { "standard": "Naming", "types": ["/Script/Engine.Material"], "params": { "scheme": { "/Script/Engine.Material": "MAT_" } } },
+    { "standard": "Naming", "types": ["/Script/Engine.Material"], "params": { "scheme": { "/Script/Engine.Material": "MAT_" }, "legacyPrefixes": ["M_"] } },
     { "standard": "Naming", "folders": ["/Game/ThirdParty"], "enabled": false }
   ]
 }

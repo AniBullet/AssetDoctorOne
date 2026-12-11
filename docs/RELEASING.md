@@ -32,5 +32,6 @@
 - 模块的 `.Build.cs` 存在，`Config`、`Resources/Icon128.png` 存在，没有混入 `Binaries` / `Intermediate`
 - 源文件是合法 UTF-8、首行有一致的版权声明、路径长度和命名合规
 - 不用编译器也能查出的编译错误：`Printf` / `UE_LOG` 的格式串不是 `TEXT("...")` 字面量
+- 给 agent 的 skill（`Skills/asset-doctor/`）：入口 `SKILL.md` 有 `name` / `description`、不超过 60 行，参考文件都被它链到，文档里没有抄规则清单，文档里写到的命令行选项、Python 函数、MCP 工具在代码里都有
 - `CHANGELOG.md` 有当前版本的小节
-- zip：顶层只有插件文件夹、四项必备齐全、`EngineVersion` 和文件名一致、版本号和源码一致
+- zip：顶层只有插件文件夹、四项必备齐全、带 `Skills/asset-doctor/SKILL.md`、`EngineVersion` 和文件名一致、版本号和源码一致

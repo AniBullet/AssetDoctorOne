@@ -1399,12 +1399,13 @@ static void SkillCases()
 	// A project that follows the closest scheme except for one asset type writes that difference as one entry limited to the type.
 	{
 		const FProfileRead Read = ReadText(R"({ "version": 1, "entries": [
-			{ "standard": "Naming", "types": ["/Script/Engine.Material"], "params": { "scheme": { "/Script/Engine.Material": "MAT_" } } } ] })");
+			{ "standard": "Naming", "types": ["/Script/Engine.Material"], "params": { "scheme": { "/Script/Engine.Material": "MAT_" }, "legacyPrefixes": ["M_"] } } ] })");
 		ExpectProblems(Read, {}, "skill: a difference written as an entry for one type");
 		const FResolver Resolver(Read.Profile);
 		const FStandardPlan Material = Resolver.Resolve("Naming", "/Game/Env", { "/Script/Engine.Material", "/Script/Engine.MaterialInterface", "/Script/CoreUObject.Object" });
 		const FStandardPlan Mesh = Resolver.Resolve("Naming", "/Game/Env", { "/Script/Engine.StaticMesh", "/Script/CoreUObject.Object" });
 		Expect(Material.IsCustom("scheme") && Material.NameTable().size() == 1 && Material.NameTable()[0].Prefix == "MAT_", "skill: materials follow the project's own prefix");
+		Expect((Material.List("legacyPrefixes") == std::vector<std::string>{ "M_" }) && Mesh.List("legacyPrefixes") != Material.List("legacyPrefixes"), "skill: the old prefix is told to that entry only");
 		Expect(!Mesh.IsCustom("scheme") && Mesh.Text("scheme") == "EpicAllar", "skill: every other type keeps the scheme");
 	}
 
