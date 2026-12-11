@@ -73,7 +73,11 @@ AssetDoctorOne (Editor 模块)
 │   ├─ NameSolver.h        命名：规则匹配 + 建议名 + 改动原因
 │   ├─ PathRules.h         文件夹名、位置
 │   ├─ TextureRules.h      尺寸解析、2 的幂
-│   └─ Standards.h         规范描述：规则（id、中英文字、严重级别、自动修 / 深度）、参数及选项、默认条目；规则列表由它生成
+│   ├─ Standards.h         规范描述：规则（id、中英文字、严重级别、自动修 / 深度）、参数及选项、默认条目；规则列表由它生成
+│   ├─ Profile.h           检查配置的内存结构与条目解析：哪个条目管这个资产（最具体者说了算）、跑哪些规则、级别、参数；排除与忽略
+│   └─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（过渡；迁移旧 ini 也用它）
+├─ AssetDoctorProfileStore 当前生效的检查配置从哪来（现在：项目设置转成内存配置；设置字段只在这里读）
+├─ AssetDoctorPlanner    扫描用：按资产 / 文件夹解析条目，类继承链走资产注册表
 ├─ AssetDoctorScanner    收集资产 → 跑规则 → 报告；改名；清理重定向器；导出
 ├─ AssetDoctorTypes      规则、问题、报告的数据结构
 ├─ AssetDoctorOneSettings 规则与开关 (UDeveloperSettings → Config/DefaultAssetDoctorOne.ini)
@@ -105,6 +109,8 @@ AssetDoctorOne (Editor 模块)
 
 本地首次验证时要顺带确认的假设：
 
+- 条目解析里“没有任何条目管到这个资产的规范”也用内置默认条目（不只是“配置里没出现的规范”），所以只写一条“命名 · 关闭 · 第三方文件夹”不会让命名在别处也关掉
+- 命名方案“Epic 官方”还没实现，选它与“Epic + Allar”用同一张内置表
 - `Core/Standards.h` 里的中文是 UTF-8 窄字符串字面量，经 `UTF8_TO_TCHAR` 转成 `FString`（5.1 与 5.9 的 DLL 里已确认是 UTF-8 字节，其余版本待 `BuildAllEngines.ps1` 与面板里看中文）
 - 贴图尺寸取自资产注册表的 `Dimensions` 标签
 - 内容浏览器路径视图返回的虚拟路径以 `/All/` 开头
