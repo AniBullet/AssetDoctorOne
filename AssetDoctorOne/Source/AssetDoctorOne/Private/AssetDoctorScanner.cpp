@@ -3,7 +3,8 @@
 #include "AssetDoctorScanner.h"
 
 #include "AssetDoctorLog.h"
-#include "AssetDoctorOneSettings.h"
+#include "AssetDoctorPlanner.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorText.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -33,14 +34,13 @@
 #include "Serialization/JsonWriter.h"
 #include "UObject/ObjectRedirector.h"
 
+using AssetDoctor::FromUtf8;
 using AssetDoctor::Tr;
 
 namespace
 {
 	using FCoreString = std::basic_string<TCHAR>;
 	using FCoreRule = AssetDoctor::TRule<TCHAR>;
-	using FClassChain = std::vector<FCoreString>;
-	using FChainRef = TSharedRef<const FClassChain>;
 
 	const FTopLevelAssetPath Texture2DClass(TEXT("/Script/Engine"), TEXT("Texture2D"));
 	const FTopLevelAssetPath WorldClass(TEXT("/Script/Engine"), TEXT("World"));
@@ -79,69 +79,96 @@ namespace
 		return FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	}
 
-	/** Class first, then ancestors. Uses the Asset Registry so unloaded Blueprint classes resolve too. */
-	FChainRef GetClassChain(IAssetRegistry& Registry, const FTopLevelAssetPath& ClassPath, TMap<FTopLevelAssetPath, FChainRef>& Cache)
-	{
-		if (const FChainRef* Cached = Cache.Find(ClassPath))
-		{
-			return *Cached;
-		}
-
-		FClassChain Chain;
-		if (!ClassPath.IsNull())
-		{
-			Chain.push_back(ToCore(ClassPath.ToString()));
-
-			TArray<FTopLevelAssetPath> Ancestors;
-			Registry.GetAncestorClassNames(ClassPath, Ancestors);
-			for (const FTopLevelAssetPath& Ancestor : Ancestors)
-			{
-				Chain.push_back(ToCore(Ancestor.ToString()));
-			}
-
-			if (Ancestors.Num() == 0)
-			{
-				if (const UClass* Class = FindObject<UClass>(nullptr, *ClassPath.ToString()))
-				{
-					for (Class = Class->GetSuperClass(); Class; Class = Class->GetSuperClass())
-					{
-						Chain.push_back(ToCore(Class->GetPathName()));
-					}
-				}
-			}
-		}
-		return Cache.Add(ClassPath, MakeShared<FClassChain>(MoveTemp(Chain)));
-	}
-
 	bool IsInFolder(const FString& PackagePath, const FString& Folder)
 	{
 		return PackagePath.Equals(Folder, ESearchCase::IgnoreCase) || PackagePath.StartsWith(Folder + TEXT("/"), ESearchCase::IgnoreCase);
 	}
 
-	TArray<FString> GetExcludedFolders(const UAssetDoctorOneSettings& Settings)
-	{
-		TArray<FString> Excluded;
-		for (const FDirectoryPath& Folder : Settings.ExcludedFolders)
-		{
-			FString Path = Folder.Path;
-			while (Path.RemoveFromEnd(TEXT("/"))) {}
-			if (!Path.IsEmpty())
-			{
-				Excluded.Add(MoveTemp(Path));
-			}
-		}
-		return Excluded;
-	}
-
-	bool IsSkipped(const FAssetData& Asset, const TArray<FString>& ExcludedFolders, const TSet<FString>& IgnoredAssets)
+	bool IsSkipped(const FAssetData& Asset, const FAssetDoctorPlanner& Planner)
 	{
 		// IsUAsset is false for external actors/objects and for secondary objects inside a package.
-		if (!Asset.IsUAsset() || Asset.IsRedirector() || IgnoredAssets.Contains(Asset.PackageName.ToString()))
+		if (!Asset.IsUAsset() || Asset.IsRedirector() || Planner.IsAssetIgnored(Asset.PackageName))
 		{
 			return true;
 		}
-		const FString PackagePath = Asset.PackagePath.ToString();
-		return ExcludedFolders.ContainsByPredicate([&PackagePath](const FString& Folder) { return IsInFolder(PackagePath, Folder); });
+		return Planner.IsExcluded(Asset.PackagePath.ToString());
+	}
+
+	/** Drops the findings the profile lists as ignored, then recounts the assets with issues. */
+	void DropIgnoredIssues(FAssetDoctorReport& Report, const FAssetDoctorPlanner& Planner)
+	{
+		if (Planner.GetResolver().GetProfile().IgnoredIssues.empty())
+		{
+			return;
+		}
+		Report.Issues.RemoveAll([&Planner](const FAssetDoctorIssue& Issue)
+		{
+			return Planner.IsIssueIgnored(Issue.RuleId, Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString());
+		});
+		FAssetDoctorScanner::RecountAssetsWithIssues(Report);
+	}
+
+	/** The naming rules and body options of one Naming entry. */
+	struct FNamingSetup
+	{
+		std::vector<FCoreRule> Rules;
+		std::vector<FCoreString> KnownPrefixes;
+		std::vector<FCoreString> KnownSuffixes;
+		AssetDoctor::FBodyOptions Body;
+		bool bAffix = false;
+		/** Class / parent class combination -> the rules that apply. */
+		TMap<FString, TSharedRef<std::vector<std::size_t>>> MatchCache;
+	};
+
+	FNamingSetup MakeNamingSetup(const AssetDoctor::FStandardPlan& Naming)
+	{
+		FNamingSetup Setup;
+		for (FCoreRule& Rule : FAssetDoctorProfileStore::GetNameRules(Naming))
+		{
+			if (Rule.AssetClass.empty())
+			{
+				continue;
+			}
+			AddAffix(Setup.KnownPrefixes, FString(Rule.Prefix.c_str()));
+			AddAffix(Setup.KnownSuffixes, FString(Rule.Suffix.c_str()));
+			Setup.Rules.push_back(std::move(Rule));
+		}
+		for (const std::string& Prefix : Naming.List("legacyPrefixes"))
+		{
+			AddAffix(Setup.KnownPrefixes, FromUtf8(Prefix));
+		}
+		Setup.Body.bPascalCase = Naming.IsOn("Naming.Casing");
+		Setup.Body.bCleanSeparators = Naming.IsOn("Naming.Separators");
+		Setup.bAffix = Naming.IsOn("Naming.Affix");
+		return Setup;
+	}
+
+	/** The suffix lists of one Texture entry. */
+	struct FTextureSetup
+	{
+		std::vector<FCoreString> UsageSuffixes;
+		FString UsageSuffixText;
+		std::vector<FCoreString> NormalSuffixes;
+		std::vector<FCoreString> LinearSuffixes;
+	};
+
+	FTextureSetup MakeTextureSetup(const AssetDoctor::FStandardPlan& Texture)
+	{
+		FTextureSetup Setup;
+		for (const std::string& Suffix : Texture.List("suffixes"))
+		{
+			AddAffix(Setup.UsageSuffixes, FromUtf8(Suffix));
+			Setup.UsageSuffixText += (Setup.UsageSuffixText.IsEmpty() ? TEXT("") : TEXT(" ")) + FromUtf8(Suffix);
+		}
+		for (const std::string& Suffix : Texture.List("normalSuffixes"))
+		{
+			AddAffix(Setup.NormalSuffixes, FromUtf8(Suffix));
+		}
+		for (const std::string& Suffix : Texture.List("linearSuffixes"))
+		{
+			AddAffix(Setup.LinearSuffixes, FromUtf8(Suffix));
+		}
+		return Setup;
 	}
 
 	FName FolderRuleId(AssetDoctor::EFolderIssue Issue)
@@ -214,13 +241,10 @@ void FAssetDoctorScanner::GatherAssets(const TArray<FString>& Folders, TArray<FA
 	TArray<FAssetData> Found;
 	GetRegistry().GetAssets(Filter, Found);
 
-	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
-	const TArray<FString> Excluded = GetExcludedFolders(*Settings);
-	const TSet<FString> Ignored(Settings->IgnoredAssets);
-
+	const FAssetDoctorPlanner Planner;
 	for (FAssetData& Asset : Found)
 	{
-		if (!IsSkipped(Asset, Excluded, Ignored))
+		if (!IsSkipped(Asset, Planner))
 		{
 			OutAssets.Add(MoveTemp(Asset));
 		}
@@ -230,70 +254,13 @@ void FAssetDoctorScanner::GatherAssets(const TArray<FString>& Folders, TArray<FA
 FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, const TArray<FString>& Folders)
 {
 	const double StartTime = FPlatformTime::Seconds();
-	const UAssetDoctorOneSettings* Settings = GetDefault<UAssetDoctorOneSettings>();
+	FAssetDoctorPlanner Planner;
 	IAssetRegistry& Registry = GetRegistry();
 
-	// Naming setup
-	std::vector<FCoreRule> NameRules;
-	std::vector<FCoreString> KnownPrefixes;
-	std::vector<FCoreString> KnownSuffixes;
-	for (const FAssetDoctorNamingRule& Rule : Settings->NamingRules)
-	{
-		if (Rule.AssetClass.IsNull())
-		{
-			continue;
-		}
-		NameRules.push_back({ ToCore(Rule.AssetClass.ToString()), ToCore(Rule.ParentClass.ToString()), ToCore(Rule.Prefix), ToCore(Rule.Suffix) });
-		AddAffix(KnownPrefixes, Rule.Prefix);
-		AddAffix(KnownSuffixes, Rule.Suffix);
-	}
-	for (const FString& Prefix : Settings->LegacyPrefixes)
-	{
-		AddAffix(KnownPrefixes, Prefix);
-	}
-	AssetDoctor::FBodyOptions BodyOptions;
-	BodyOptions.bPascalCase = Settings->bEnforcePascalCase;
-	BodyOptions.bCleanSeparators = Settings->bCleanSeparators;
-
-	// Path setup
-	AssetDoctor::FPathOptions PathOptions;
-	PathOptions.bFolderCharacters = Settings->bCheckFolderCharacters;
-	PathOptions.bFolderPascalCase = Settings->bCheckFolderPascalCase;
-	PathOptions.bNoTopLevelAssets = Settings->bNoTopLevelAssets;
-	PathOptions.bMapsInMapsFolder = !Settings->MapsFolderName.IsEmpty();
-	PathOptions.MaxPathLength = Settings->MaxPathLength > 0 ? std::size_t(Settings->MaxPathLength) : 0;
-	const FCoreString MapsFolder = ToCore(Settings->MapsFolderName);
-	std::vector<FCoreString> DisallowedFolders;
-	for (const FString& Name : Settings->DisallowedFolderNames)
-	{
-		if (!Name.IsEmpty())
-		{
-			DisallowedFolders.push_back(ToCore(Name));
-		}
-	}
-
-	std::vector<FCoreString> TextureSuffixes;
-	for (const FString& Suffix : Settings->AllowedTextureSuffixes)
-	{
-		AddAffix(TextureSuffixes, Suffix);
-	}
-
-	std::vector<FCoreString> NormalSuffixes;
-	for (const FString& Suffix : Settings->NormalMapSuffixes)
-	{
-		AddAffix(NormalSuffixes, Suffix);
-	}
-	std::vector<FCoreString> LinearSuffixes;
-	for (const FString& Suffix : Settings->LinearTextureSuffixes)
-	{
-		AddAffix(LinearSuffixes, Suffix);
-	}
-
-	const TArray<FString> Excluded = GetExcludedFolders(*Settings);
-	const TSet<FString> Ignored(Settings->IgnoredAssets);
-
-	// Most assets share a handful of class / parent combinations: match the rules once per combination.
-	TMap<FString, TSharedRef<std::vector<std::size_t>>> MatchCache;
+	// What each entry stands for is worked out once per entry, not once per asset.
+	TMap<int32, FNamingSetup> NamingSetups;
+	TMap<int32, FTextureSetup> TextureSetups;
+	const std::vector<std::size_t> NoMatches;
 
 	// Only worth a progress dialog when the scope is huge.
 	TUniquePtr<FScopedSlowTask> SlowTask;
@@ -303,10 +270,10 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		SlowTask->MakeDialog();
 	}
 	int32 NumVisited = 0;
+	int32 NumRuleCombinations = 0;
 
 	FAssetDoctorReport Report;
-	TMap<FTopLevelAssetPath, FChainRef> ChainCache;
-	const FChainRef NoParent = MakeShared<FClassChain>();
+	const FAssetDoctorPlanner::FChainRef NoParent = MakeShared<FAssetDoctorPlanner::FClassChain>();
 	TMap<FString, int32> AssetsPerFolder; // folder path -> assets underneath, for "N assets affected"
 	TSet<FString> CheckedFolders;
 	TArray<int32> FolderIssueIndices;
@@ -318,7 +285,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		{
 			SlowTask->EnterProgressFrame(1000.f);
 		}
-		if (IsSkipped(Asset, Excluded, Ignored))
+		if (IsSkipped(Asset, Planner))
 		{
 			continue;
 		}
@@ -338,29 +305,45 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		};
 
 		// ---- Naming ----
+		const AssetDoctor::FStandardPlan Naming = Planner.ForAsset("Naming", Asset);
 		// The engine names a level's built data after the level ("Map_BuiltData") and finds it by that name.
-		if (Asset.AssetClassPath != MapBuildDataClass)
+		if (Asset.AssetClassPath != MapBuildDataClass
+			&& (Naming.IsOn("Naming.Affix") || Naming.IsOn("Naming.Separators") || Naming.IsOn("Naming.Casing")))
 		{
-			const FChainRef AssetChain = GetClassChain(Registry, Asset.AssetClassPath, ChainCache);
-
-			// Blueprint-like assets carry their parent class as a registry tag.
-			FChainRef ParentChain = NoParent;
-			FString ParentExportPath;
-			if (Asset.GetTagValue(FBlueprintTags::ParentClassPath, ParentExportPath) && !ParentExportPath.IsEmpty())
+			FNamingSetup* Setup = NamingSetups.Find(Naming.EntryIndex);
+			if (!Setup)
 			{
-				const FString ParentPath = FPackageName::ExportTextPathToObjectPath(ParentExportPath);
-				ParentChain = GetClassChain(Registry, FTopLevelAssetPath(FStringView(ParentPath)), ChainCache);
+				Setup = &NamingSetups.Add(Naming.EntryIndex, MakeNamingSetup(Naming));
 			}
 
-			const FString MatchKey = Asset.AssetClassPath.ToString() + TEXT("|") + ParentExportPath;
-			const TSharedRef<std::vector<std::size_t>>* Matched = MatchCache.Find(MatchKey);
-			if (!Matched)
+			// With the affix rule off no type prefix is required: nothing matches.
+			const std::vector<std::size_t>* Matches = &NoMatches;
+			if (Setup->bAffix)
 			{
-				Matched = &MatchCache.Add(MatchKey, MakeShared<std::vector<std::size_t>>(AssetDoctor::MatchRules<TCHAR>(*AssetChain, *ParentChain, NameRules)));
+				const FAssetDoctorPlanner::FChainRef AssetChain = Planner.GetClassChain(Asset.AssetClassPath);
+
+				// Blueprint-like assets carry their parent class as a registry tag.
+				FAssetDoctorPlanner::FChainRef ParentChain = NoParent;
+				FString ParentExportPath;
+				if (Asset.GetTagValue(FBlueprintTags::ParentClassPath, ParentExportPath) && !ParentExportPath.IsEmpty())
+				{
+					const FString ParentPath = FPackageName::ExportTextPathToObjectPath(ParentExportPath);
+					ParentChain = Planner.GetClassChain(FTopLevelAssetPath(FStringView(ParentPath)));
+				}
+
+				// Most assets share a handful of class / parent combinations: match the rules once per combination.
+				const FString MatchKey = Asset.AssetClassPath.ToString() + TEXT("|") + ParentExportPath;
+				const TSharedRef<std::vector<std::size_t>>* Matched = Setup->MatchCache.Find(MatchKey);
+				if (!Matched)
+				{
+					Matched = &Setup->MatchCache.Add(MatchKey, MakeShared<std::vector<std::size_t>>(AssetDoctor::MatchRules<TCHAR>(*AssetChain, *ParentChain, Setup->Rules)));
+					++NumRuleCombinations;
+				}
+				Matches = &**Matched;
 			}
 
 			const AssetDoctor::TNameCheck<TCHAR> Check = AssetDoctor::CheckName<TCHAR>(
-				ToCore(Name), NameRules, **Matched, KnownPrefixes, KnownSuffixes, BodyOptions);
+				ToCore(Name), Setup->Rules, *Matches, Setup->KnownPrefixes, Setup->KnownSuffixes, Setup->Body);
 			if (!Check.bCompliant)
 			{
 				// One issue per asset, filed under the most important reason; the suggested name fixes all of them at once.
@@ -371,7 +354,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			}
 		}
 
-		if (Settings->bCheckAssetNameCharacters)
+		if (Naming.IsOn("Naming.Characters"))
 		{
 			for (const TCHAR Ch : Name)
 			{
@@ -384,17 +367,24 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		}
 
 		// ---- Location ----
+		const AssetDoctor::FStandardPlan Location = Planner.ForAsset("Location", Asset);
+		AssetDoctor::FPathOptions LocationOptions;
+		const int32 MaxPathLength = int32(Location.Number("maxPathLength"));
+		LocationOptions.MaxPathLength = Location.IsOn("Location.PathTooLong") && MaxPathLength > 0 ? std::size_t(MaxPathLength) : 0;
+		LocationOptions.bNoTopLevelAssets = Location.IsOn("Location.TopLevel");
+		const FString MapsFolderName = FromUtf8(Location.Text("mapsFolder"));
+		LocationOptions.bMapsInMapsFolder = Location.IsOn("Location.Maps") && !MapsFolderName.IsEmpty();
 		const FCoreString CorePath = ToCore(PackagePath);
 		const bool bIsMap = Asset.AssetClassPath == WorldClass;
-		for (AssetDoctor::ELocationIssue Location : AssetDoctor::CheckLocation<TCHAR>(CorePath, ToCore(Name), bIsMap, PathOptions, MapsFolder))
+		for (AssetDoctor::ELocationIssue LocationIssue : AssetDoctor::CheckLocation<TCHAR>(CorePath, ToCore(Name), bIsMap, LocationOptions, ToCore(MapsFolderName)))
 		{
-			switch (Location)
+			switch (LocationIssue)
 			{
 			case AssetDoctor::ELocationIssue::PathTooLong:
 			{
 				const int32 Length = PackagePath.Len() + 1 + Name.Len();
 				AddAssetIssue(AssetDoctorRules::PathTooLong, FText::Format(
-					Tr(TEXT("{0} characters, {1} over the limit"), TEXT("路径 {0} 字符，超出 {1}")), Length, Length - Settings->MaxPathLength));
+					Tr(TEXT("{0} characters, {1} over the limit"), TEXT("路径 {0} 字符，超出 {1}")), Length, Length - MaxPathLength));
 				break;
 			}
 			case AssetDoctor::ELocationIssue::TopLevelAsset:
@@ -402,7 +392,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 				break;
 			case AssetDoctor::ELocationIssue::MapOutsideMaps:
 				AddAssetIssue(AssetDoctorRules::MapOutsideMaps, FText::Format(
-					Tr(TEXT("Move it under a folder named {0}"), TEXT("移到名为 {0} 的文件夹下")), FText::FromString(Settings->MapsFolderName)));
+					Tr(TEXT("Move it under a folder named {0}"), TEXT("移到名为 {0} 的文件夹下")), FText::FromString(MapsFolderName)));
 				break;
 			}
 		}
@@ -419,7 +409,22 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			{
 				continue;
 			}
-			for (AssetDoctor::EFolderIssue FolderIssue : AssetDoctor::CheckFolderName<TCHAR>(Folder.Name, PathOptions, DisallowedFolders))
+			const AssetDoctor::FStandardPlan FolderPlan = Planner.ForFolder("Folder", FolderPath);
+			AssetDoctor::FPathOptions FolderOptions;
+			FolderOptions.bFolderCharacters = FolderPlan.IsOn("Folder.Characters");
+			FolderOptions.bFolderPascalCase = FolderPlan.IsOn("Folder.Casing");
+			std::vector<FCoreString> DisallowedFolders;
+			if (FolderPlan.IsOn("Folder.Disallowed"))
+			{
+				for (const std::string& DisallowedName : FolderPlan.List("disallowedNames"))
+				{
+					if (!DisallowedName.empty())
+					{
+						DisallowedFolders.push_back(ToCore(FromUtf8(DisallowedName)));
+					}
+				}
+			}
+			for (AssetDoctor::EFolderIssue FolderIssue : AssetDoctor::CheckFolderName<TCHAR>(Folder.Name, FolderOptions, DisallowedFolders))
 			{
 				FolderIssueIndices.Add(Report.Issues.Num());
 				FAssetDoctorIssue& Issue = Report.Issues.AddDefaulted_GetRef();
@@ -431,10 +436,18 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		// ---- Textures ----
 		if (Asset.AssetClassPath == Texture2DClass)
 		{
-			if (!AssetDoctor::HasAllowedSuffix<TCHAR>(ToCore(Name), TextureSuffixes))
+			const AssetDoctor::FStandardPlan Texture = Planner.ForAsset("Texture", Asset);
+			FTextureSetup* Setup = TextureSetups.Find(Texture.EntryIndex);
+			if (!Setup)
+			{
+				Setup = &TextureSetups.Add(Texture.EntryIndex, MakeTextureSetup(Texture));
+			}
+			const FCoreString CoreName = ToCore(Name);
+
+			if (Texture.IsOn("Texture.Suffix") && !AssetDoctor::HasAllowedSuffix<TCHAR>(CoreName, Setup->UsageSuffixes))
 			{
 				AddAssetIssue(AssetDoctorRules::TextureSuffix, FText::Format(
-					Tr(TEXT("Should end with one of: {0}"), TEXT("应以这些后缀之一结尾：{0}")), FText::FromString(FString::Join(Settings->AllowedTextureSuffixes, TEXT(" ")))));
+					Tr(TEXT("Should end with one of: {0}"), TEXT("应以这些后缀之一结尾：{0}")), FText::FromString(Setup->UsageSuffixText)));
 			}
 
 			// Settings that must agree with what the name says the texture is. Only judged when the registry knows the setting.
@@ -442,8 +455,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			FString SRGBValue;
 			const bool bHasCompression = Asset.GetTagValue(CompressionTag, Compression);
 			const bool bSRGBOn = Asset.GetTagValue(SRGBTag, SRGBValue) && SRGBValue.Equals(TEXT("True"), ESearchCase::IgnoreCase);
-			const FCoreString CoreName = ToCore(Name);
-			if (AssetDoctor::EndsWithAny<TCHAR>(CoreName, NormalSuffixes))
+			if (Texture.IsOn("Texture.NormalMap") && AssetDoctor::EndsWithAny<TCHAR>(CoreName, Setup->NormalSuffixes))
 			{
 				const bool bWrongCompression = bHasCompression && !Compression.Equals(NormalMapCompression, ESearchCase::IgnoreCase);
 				if (bWrongCompression || bSRGBOn)
@@ -455,7 +467,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 					Issue.FixLabel = Tr(TEXT("Set Normalmap compression, sRGB off"), TEXT("改成 Normalmap 压缩并关闭 sRGB"));
 				}
 			}
-			else if (bSRGBOn && AssetDoctor::EndsWithAny<TCHAR>(CoreName, LinearSuffixes))
+			else if (bSRGBOn && Texture.IsOn("Texture.Linear") && AssetDoctor::EndsWithAny<TCHAR>(CoreName, Setup->LinearSuffixes))
 			{
 				AddAssetIssue(AssetDoctorRules::TextureLinear, Tr(TEXT("sRGB is on"), TEXT("开着 sRGB"))).FixLabel = Tr(TEXT("Turn off sRGB"), TEXT("关闭 sRGB"));
 			}
@@ -469,36 +481,39 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 				// UI textures have no mips and are not streamed, so their size is free.
 				FString TextureGroupValue;
 				const bool bUITexture = Asset.GetTagValue(TextureGroupTag, TextureGroupValue) && TextureGroupValue.EndsWith(TEXT("_UI"), ESearchCase::IgnoreCase);
-				if (Settings->bCheckTexturePowerOfTwo && !bUITexture && (!AssetDoctor::IsPowerOfTwo(Width) || !AssetDoctor::IsPowerOfTwo(Height)))
+				if (Texture.IsOn("Texture.PowerOfTwo") && !bUITexture && (!AssetDoctor::IsPowerOfTwo(Width) || !AssetDoctor::IsPowerOfTwo(Height)))
 				{
 					AddAssetIssue(AssetDoctorRules::TextureNotPowerOfTwo, Size);
 				}
 				// The source may be larger as long as "Maximum Texture Size" caps what gets built. That cap is also the fix:
 				// nothing is lost, the source image stays as it is.
+				const int32 MaxTextureSize = Texture.IsOn("Texture.TooBig") ? int32(Texture.Number("maxSize")) : 0;
 				FString CapValue;
 				Asset.GetTagValue(MaxTextureSizeTag, CapValue);
 				const int32 Cap = FCString::Atoi(*CapValue);
-				const bool bCapped = Cap > 0 && Cap <= Settings->MaxTextureSize;
-				if (Settings->MaxTextureSize > 0 && !bCapped && (Width > Settings->MaxTextureSize || Height > Settings->MaxTextureSize))
+				const bool bCapped = Cap > 0 && Cap <= MaxTextureSize;
+				if (MaxTextureSize > 0 && !bCapped && (Width > MaxTextureSize || Height > MaxTextureSize))
 				{
 					FAssetDoctorIssue& TooBig = AddAssetIssue(AssetDoctorRules::TextureTooBig, FText::Format(
-						Tr(TEXT("{0}, the limit is {1}"), TEXT("{0}，上限 {1}")), Size, Settings->MaxTextureSize));
-					TooBig.FixLabel = FText::Format(Tr(TEXT("Set Maximum Texture Size to {0}"), TEXT("把“最大纹理尺寸”设为 {0}")), Settings->MaxTextureSize);
+						Tr(TEXT("{0}, the limit is {1}"), TEXT("{0}，上限 {1}")), Size, MaxTextureSize));
+					TooBig.FixLabel = FText::Format(Tr(TEXT("Set Maximum Texture Size to {0}"), TEXT("把“最大纹理尺寸”设为 {0}")), MaxTextureSize);
 				}
 			}
 		}
 
 		// ---- Static meshes ----
-		if (Settings->MaxTrianglesWithoutLODs > 0 && Asset.AssetClassPath == StaticMeshClass)
+		if (Asset.AssetClassPath == StaticMeshClass)
 		{
+			const AssetDoctor::FStandardPlan Mesh = Planner.ForAsset("StaticMesh", Asset);
+			const int32 MaxTriangles = Mesh.IsOn("StaticMesh.NoLODs") ? int32(Mesh.Number("maxTrianglesWithoutLODs")) : 0;
 			FString Triangles;
 			FString LODs;
 			FString NaniteValue;
-			if (Asset.GetTagValue(TrianglesTag, Triangles) && Asset.GetTagValue(LODsTag, LODs))
+			if (MaxTriangles > 0 && Asset.GetTagValue(TrianglesTag, Triangles) && Asset.GetTagValue(LODsTag, LODs))
 			{
 				const int32 NumTriangles = FCString::Atoi(*Triangles);
 				const bool bNanite = Asset.GetTagValue(NaniteTag, NaniteValue) && NaniteValue.Equals(TEXT("True"), ESearchCase::IgnoreCase);
-				if (NumTriangles > Settings->MaxTrianglesWithoutLODs && FCString::Atoi(*LODs) <= 1 && !bNanite)
+				if (NumTriangles > MaxTriangles && FCString::Atoi(*LODs) <= 1 && !bNanite)
 				{
 					AddAssetIssue(AssetDoctorRules::MeshNoLODs, FText::Format(
 						Tr(TEXT("{0} triangles, a single LOD, Nanite off"), TEXT("{0} 个三角面，只有 1 级 LOD，未开 Nanite")), NumTriangles));
@@ -507,7 +522,8 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		}
 
 		// ---- Usage ----
-		if (Settings->bCheckUnreferenced && !bIsMap)
+		const AssetDoctor::FStandardPlan Usage = Planner.ForAsset("Usage", Asset);
+		if (Usage.IsOn("Usage.Unreferenced") && !bIsMap)
 		{
 			TArray<FName> Referencers;
 			Registry.GetReferencers(Asset.PackageName, Referencers);
@@ -519,7 +535,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			}
 		}
 
-		if (Settings->bCheckBrokenReferences)
+		if (Usage.IsOn("Usage.BrokenReference"))
 		{
 			TArray<FName> Dependencies;
 			Registry.GetDependencies(Asset.PackageName, Dependencies);
@@ -572,7 +588,7 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 
 	// ---- Scope-wide checks ----
 	// While the registry is still discovering assets, "no assets in here" is not a fact yet.
-	if (Settings->bCheckEmptyFolders && !Registry.IsLoadingAssets())
+	if (!Registry.IsLoadingAssets())
 	{
 		for (const FString& Folder : Folders)
 		{
@@ -584,8 +600,9 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 			{
 				// External actor / object folders are engine bookkeeping. A folder inside an empty folder is covered by its parent's row.
 				if (SubFolder.Contains(TEXT("/__External"))
-					|| Excluded.ContainsByPredicate([&SubFolder](const FString& ExcludedFolder) { return IsInFolder(SubFolder, ExcludedFolder); })
+					|| Planner.IsExcluded(SubFolder)
 					|| EmptyRoots.ContainsByPredicate([&SubFolder](const FString& Root) { return IsInFolder(SubFolder, Root); })
+					|| !Planner.ForFolder("Folder", SubFolder).IsOn("Folder.Empty")
 					|| Registry.HasAssets(FName(*SubFolder), true))
 				{
 					continue;
@@ -604,10 +621,10 @@ FAssetDoctorReport FAssetDoctorScanner::Scan(const TArray<FAssetData>& Assets, c
 		Report.NumRedirectors = Redirectors.Num();
 	}
 
-	RemoveIgnoredIssues(Report);
+	DropIgnoredIssues(Report, Planner);
 
 	Report.Seconds = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogAssetDoctor, Log, TEXT("Scan: %d assets, %d issues, %d rule combinations, %.3f s"), Report.NumAssets, Report.Issues.Num(), MatchCache.Num(), Report.Seconds);
+	UE_LOG(LogAssetDoctor, Log, TEXT("Scan: %d assets, %d issues, %d rule combinations, %.3f s"), Report.NumAssets, Report.Issues.Num(), NumRuleCombinations, Report.Seconds);
 	return Report;
 }
 
@@ -618,15 +635,7 @@ FString FAssetDoctorScanner::MakeIgnoreKey(const FAssetDoctorIssue& Issue)
 
 void FAssetDoctorScanner::RemoveIgnoredIssues(FAssetDoctorReport& Report)
 {
-	const TArray<FString>& IgnoredList = GetDefault<UAssetDoctorOneSettings>()->IgnoredIssues;
-	if (IgnoredList.Num() == 0)
-	{
-		return;
-	}
-	const TSet<FString> IgnoredKeys(IgnoredList);
-	Report.Issues.RemoveAll([&IgnoredKeys](const FAssetDoctorIssue& Issue) { return IgnoredKeys.Contains(MakeIgnoreKey(Issue)); });
-
-	RecountAssetsWithIssues(Report);
+	DropIgnoredIssues(Report, FAssetDoctorPlanner());
 }
 
 void FAssetDoctorScanner::RecountAssetsWithIssues(FAssetDoctorReport& Report)
@@ -749,6 +758,7 @@ int32 FAssetDoctorScanner::RenameAssets(const TArray<FAssetDoctorRename>& Rename
 int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Issues, int32* OutNumUnsaved)
 {
 	TArray<UPackage*> Packages;
+	FAssetDoctorPlanner Planner;
 	FScopedSlowTask SlowTask(float(Issues.Num()), Tr(TEXT("Fixing asset settings..."), TEXT("正在修改资产设置…")));
 	SlowTask.MakeDialog();
 	for (const FAssetDoctorIssue& Issue : Issues)
@@ -770,7 +780,7 @@ int32 FAssetDoctorScanner::ApplySettingFixes(const TArray<FAssetDoctorIssue>& Is
 			Texture->PreEditChange(nullptr);
 			if (bTooBig)
 			{
-				Texture->MaxTextureSize = GetDefault<UAssetDoctorOneSettings>()->MaxTextureSize;
+				Texture->MaxTextureSize = int32(Planner.ForAsset("Texture", Issue.Asset).Number("maxSize"));
 			}
 			else
 			{

@@ -19,7 +19,7 @@ public:
 	static void GatherAssets(const TArray<FString>& Folders, TArray<FAssetData>& OutAssets);
 
 	/**
-	 * Runs every enabled rule from UAssetDoctorOneSettings over the assets.
+	 * Runs the rules the profile switches on over the assets: for each asset, the profile entry that rules it decides which rules run, at what level and with which parameters.
 	 * Folders is the scanned scope, if any: it adds the checks that are about folders rather than assets (empty folders, leftover redirectors).
 	 */
 	static FAssetDoctorReport Scan(const TArray<FAssetData>& Assets, const TArray<FString>& Folders = TArray<FString>());
@@ -30,10 +30,10 @@ public:
 	 */
 	static void DeepScan(const TArray<FAssetData>& Assets, FAssetDoctorReport& Report);
 
-	/** The entry that "Ignored Issues" in the settings holds for one finding: "RuleId|/Game/Path". */
+	/** The entry that the profile's ignored issues hold for one finding: "RuleId|/Game/Path". */
 	static FString MakeIgnoreKey(const FAssetDoctorIssue& Issue);
 
-	/** Drops the findings listed under "Ignored Issues" and recounts the assets with issues. Scan and DeepScan call it. */
+	/** Drops the findings the profile lists as ignored and recounts the assets with issues. Scan and DeepScan call it. */
 	static void RemoveIgnoredIssues(FAssetDoctorReport& Report);
 	/** Recomputes NumAssetsWithIssues after issues were removed from a report. */
 	static void RecountAssetsWithIssues(FAssetDoctorReport& Report);

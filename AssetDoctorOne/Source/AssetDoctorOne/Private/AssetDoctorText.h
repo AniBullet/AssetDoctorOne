@@ -7,6 +7,8 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
 
+#include <string>
+
 namespace AssetDoctor
 {
 	/**
@@ -17,6 +19,17 @@ namespace AssetDoctor
 	{
 		const bool bChinese = FInternationalization::Get().GetCurrentLanguage()->GetName().StartsWith(TEXT("zh"));
 		return FText::FromString(bChinese ? Chinese : English);
+	}
+
+	/** Core code speaks UTF-8 std::string. */
+	inline std::string ToUtf8(const FString& In)
+	{
+		return std::string(TCHAR_TO_UTF8(*In));
+	}
+
+	inline FString FromUtf8(const std::string& In)
+	{
+		return FString(UTF8_TO_TCHAR(In.c_str()));
 	}
 
 	/** The same for a text from the standard descriptions (UTF-8 literals). */

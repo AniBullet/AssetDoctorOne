@@ -89,6 +89,15 @@ namespace AssetDoctor
 		Info,
 	};
 
+	/** One row of a project's own naming table: assets of AssetClass (and subclasses) carry Prefix and Suffix. */
+	struct FNameRow
+	{
+		std::string AssetClass;  // "/Script/Engine.StaticMesh"
+		std::string ParentClass; // Blueprint parent class, empty = any
+		std::string Prefix;
+		std::string Suffix;
+	};
+
 	/** One line of a profile. The default entry of a standard is what a profile gets for a standard it does not mention. */
 	struct FEntry
 	{
@@ -96,7 +105,10 @@ namespace AssetDoctor
 		std::vector<std::string> Folders;      // selector: empty = everywhere
 		std::vector<std::string> AssetClasses; // selector: empty = every type
 		bool bEnabled = true;
-		std::vector<std::pair<std::string, std::string>> Params; // parameter id -> option value or custom value
+		/** Parameter id -> option value, or the custom number / text. A custom list or table has the value "custom" here and its content below. */
+		std::vector<std::pair<std::string, std::string>> Params;
+		std::vector<std::pair<std::string, std::vector<std::string>>> Lists; // parameter id -> custom list
+		std::vector<FNameRow> NameTable;                         // Naming "scheme" = "custom": the project's own table
 		std::vector<std::pair<std::string, ERuleLevel>> Rules;   // rule id -> override; absent = the rule's default
 	};
 
