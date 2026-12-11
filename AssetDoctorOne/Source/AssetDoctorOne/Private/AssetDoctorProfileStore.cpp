@@ -4,6 +4,13 @@
 
 #include "AssetDoctorOneSettings.h"
 #include "AssetDoctorText.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace
 {
@@ -113,9 +120,125 @@ AssetDoctor::FLegacySettings FAssetDoctorProfileStore::ReadSettings(const UAsset
 	return Out;
 }
 
+FString FAssetDoctorProfileStore::GetProfilePath()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir() / TEXT("AssetDoctorOne") / TEXT("Profile.json"));
+}
+
+namespace
+{
+	/** The engine's JSON tree as the plain nodes the Core reader takes. */
+	AssetDoctor::FJsonNode ToNode(const TSharedPtr<FJsonValue>& Value)
+	{
+		using AssetDoctor::FJsonNode;
+		if (!Value.IsValid())
+		{
+			return FJsonNode();
+		}
+		switch (Value->Type)
+		{
+		case EJson::String:
+			return FJsonNode::String(ToUtf8(Value->AsString()));
+		case EJson::Number:
+			return FJsonNode::Number(Value->AsNumber());
+		case EJson::Boolean:
+			return FJsonNode::Bool(Value->AsBool());
+		case EJson::Array:
+		{
+			std::vector<FJsonNode> Items;
+			for (const TSharedPtr<FJsonValue>& Item : Value->AsArray())
+			{
+				Items.push_back(ToNode(Item));
+			}
+			return FJsonNode::Array(std::move(Items));
+		}
+		case EJson::Object:
+		{
+			std::vector<std::pair<std::string, FJsonNode>> Members;
+			const TSharedPtr<FJsonObject> Object = Value->AsObject();
+			if (Object.IsValid())
+			{
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& Member : Object->Values)
+				{
+					Members.emplace_back(ToUtf8(Member.Key), ToNode(Member.Value));
+				}
+			}
+			return FJsonNode::Object(std::move(Members));
+		}
+		default:
+			return FJsonNode();
+		}
+	}
+
+	FString ProblemText(const AssetDoctor::FProfileProblem& Problem)
+	{
+		const FString English = FromUtf8(Problem.MessageEn);
+		const FString Chinese = FromUtf8(Problem.MessageZh);
+		const FString Message = AssetDoctor::Tr(*English, *Chinese).ToString();
+		return Problem.Path.empty() ? Message : FromUtf8(Problem.Path) + TEXT(": ") + Message;
+	}
+}
+
+void FAssetDoctorProfileStore::ParseText(const FString& Text, FLoaded& Out)
+{
+	TSharedPtr<FJsonValue> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		Out.bUnreadable = true;
+		Out.Problems.Add(FString::Printf(TEXT("%s (line %d)"), *Reader->GetErrorMessage(), int32(Reader->GetLineNumber())));
+		return;
+	}
+	AssetDoctor::FProfileRead Read = AssetDoctor::ReadProfile(ToNode(Root));
+	Out.Profile = MoveTemp(Read.Profile);
+	for (const AssetDoctor::FProfileProblem& Problem : Read.Problems)
+	{
+		Out.Problems.Add(ProblemText(Problem));
+	}
+}
+
+FAssetDoctorProfileStore::FLoaded FAssetDoctorProfileStore::LoadWithInfo()
+{
+	FLoaded Loaded;
+	const UAssetDoctorOneSettings& Settings = *GetDefault<UAssetDoctorOneSettings>();
+	AssetDoctor::FLegacySettings Legacy = ReadSettings(Settings);
+
+	const FString File = GetProfilePath();
+	FString Text;
+	if (IFileManager::Get().FileExists(*File))
+	{
+		Loaded.File = File;
+		if (FFileHelper::LoadFileToString(Text, *File))
+		{
+			ParseText(Text, Loaded);
+		}
+		else
+		{
+			Loaded.bUnreadable = true;
+			Loaded.Problems.Add(AssetDoctor::Tr(TEXT("The file could not be read."), TEXT("读不了这个文件。")).ToString());
+		}
+		if (!Loaded.bUnreadable)
+		{
+			// Until "Ignore" writes the profile file, the panel still adds to the project settings: those ignore lists keep working.
+			// The settings' excluded folders are not merged: their default would bring back what the file left out.
+			for (const std::string& Asset : Legacy.IgnoredAssets)
+			{
+				Loaded.Profile.IgnoredAssets.push_back(Asset);
+			}
+			for (const std::string& Issue : Legacy.IgnoredIssues)
+			{
+				Loaded.Profile.IgnoredIssues.push_back(Issue);
+			}
+			return Loaded;
+		}
+	}
+	Loaded.Profile = AssetDoctor::ProfileFromLegacySettings(Legacy);
+	return Loaded;
+}
+
 AssetDoctor::FProfile FAssetDoctorProfileStore::Load()
 {
-	return AssetDoctor::ProfileFromLegacySettings(ReadSettings(*GetDefault<UAssetDoctorOneSettings>()));
+	return LoadWithInfo().Profile;
 }
 
 std::vector<AssetDoctor::TRule<TCHAR>> FAssetDoctorProfileStore::GetNameRules(const AssetDoctor::FStandardPlan& Naming)

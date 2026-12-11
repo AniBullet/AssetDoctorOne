@@ -215,6 +215,7 @@ void SAssetDoctorPanel::Construct(const FArguments& InArgs)
 		]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBulkBar() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeBanner() ]
+		+ SVerticalBox::Slot().AutoHeight()[ MakeProfileNotice() ]
 		+ SVerticalBox::Slot().AutoHeight()[ MakeFooter() ]
 	];
 }
@@ -485,6 +486,17 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeBulkBar()
 		];
 }
 
+TSharedRef<SWidget> SAssetDoctorPanel::MakeProfileNotice()
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(10.f, 6.f))
+		.Visibility_Lambda([this] { return ProfileNotice.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		[
+			SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(ColorWarning).Text_Lambda([this] { return ProfileNotice; })
+		];
+}
+
 TSharedRef<SWidget> SAssetDoctorPanel::MakeBanner()
 {
 	return SNew(SBorder)
@@ -588,10 +600,7 @@ TSharedRef<SWidget> SAssetDoctorPanel::MakeGroupRow(FNodePtr Node)
 	bool bAnyFixable = false;
 	for (const FNodePtr& Child : Node->Children)
 	{
-		if (const FAssetDoctorRuleInfo* Rule = FindRule(Child->Item->Issue.RuleId))
-		{
-			Worst = Rule->Severity < Worst ? Rule->Severity : Worst;
-		}
+		Worst = Child->Item->Issue.Severity < Worst ? Child->Item->Issue.Severity : Worst;
 		bAnyFixable = bAnyFixable || Child->Item->Issue.CanAutoFix();
 	}
 
@@ -895,6 +904,28 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 		FAssetDoctorScanner::DeepScan(Assets, Report);
 	}
 
+	// What is wrong in the project's profile file stays on screen until the next scan: the scan did not run the way the file says.
+	ProfileNotice = FText::GetEmpty();
+	if (Report.ProfileProblems.Num() > 0)
+	{
+		constexpr int32 MaxListed = 6;
+		TArray<FText> Lines;
+		Lines.Add(Report.bProfileUnreadable
+			? FText::Format(Tr(TEXT("{0} is not valid JSON, so it was not used (the project settings applied instead):"),
+				TEXT("{0} 不是合法的 JSON，没有生效（改用项目设置）：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)))
+			: FText::Format(Tr(TEXT("{0} has {1} problem(s). The rest of it applies:"),
+				TEXT("{0} 里有 {1} 处读不懂。其余部分照常生效：")), FText::FromString(FPaths::GetCleanFilename(Report.ProfileFile)), Report.ProfileProblems.Num()));
+		for (int32 Index = 0; Index < Report.ProfileProblems.Num() && Index < MaxListed; ++Index)
+		{
+			Lines.Add(FText::FromString(TEXT("  ") + Report.ProfileProblems[Index]));
+		}
+		if (Report.ProfileProblems.Num() > MaxListed)
+		{
+			Lines.Add(FText::Format(Tr(TEXT("  ... and {0} more"), TEXT("  ……另有 {0} 处")), Report.ProfileProblems.Num() - MaxListed));
+		}
+		ProfileNotice = FText::Join(FText::FromString(TEXT("\n")), Lines);
+	}
+
 	// Things the user should know about this result, most important first. A message from the action that led here (a fix) stays.
 	if (FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().IsLoadingAssets())
 	{
@@ -928,10 +959,7 @@ void SAssetDoctorPanel::Scan(const TArray<FString>& InFolders, const TArray<FAss
 	for (const FItemPtr& Item : Items)
 	{
 		NumFixableTotal += Item->Issue.CanAutoFix() ? 1 : 0;
-		if (const FAssetDoctorRuleInfo* Rule = FindRule(Item->Issue.RuleId))
-		{
-			++SeverityCounts[int32(Rule->Severity)];
-		}
+		++SeverityCounts[int32(Item->Issue.Severity)];
 	}
 	RevalidateNames();
 	RebuildTree();
@@ -988,13 +1016,9 @@ void SAssetDoctorPanel::RevalidateNames()
 
 bool SAssetDoctorPanel::PassesFilter(const FAssetDoctorItem& Item) const
 {
-	if (SeverityFilter.IsSet())
+	if (SeverityFilter.IsSet() && Item.Issue.Severity != SeverityFilter.GetValue())
 	{
-		const FAssetDoctorRuleInfo* Rule = FindRule(Item.Issue.RuleId);
-		if (!Rule || Rule->Severity != SeverityFilter.GetValue())
-		{
-			return false;
-		}
+		return false;
 	}
 	return SearchText.IsEmpty()
 		|| DisplayName(Item.Issue).Contains(SearchText)

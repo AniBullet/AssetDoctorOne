@@ -12,13 +12,53 @@
 using AssetDoctor::ToUtf8;
 
 FAssetDoctorPlanner::FAssetDoctorPlanner()
-	: FAssetDoctorPlanner(FAssetDoctorProfileStore::Load())
+	: FAssetDoctorPlanner(FAssetDoctorProfileStore::LoadWithInfo())
 {
 }
 
 FAssetDoctorPlanner::FAssetDoctorPlanner(AssetDoctor::FProfile Profile)
-	: Resolver(new AssetDoctor::FResolver(MoveTemp(Profile)))
+	: FAssetDoctorPlanner(FAssetDoctorProfileStore::FLoaded{ MoveTemp(Profile), FString(), false, TArray<FString>() })
 {
+}
+
+FAssetDoctorPlanner::FAssetDoctorPlanner(FAssetDoctorProfileStore::FLoaded InLoaded)
+	: Loaded(MoveTemp(InLoaded))
+	, Resolver(new AssetDoctor::FResolver(MoveTemp(Loaded.Profile)))
+{
+}
+
+EAssetDoctorSeverity FAssetDoctorPlanner::SeverityOf(const FAssetDoctorIssue& Issue)
+{
+	const std::string RuleId = ToUtf8(Issue.RuleId.ToString());
+	const std::string StandardId = AssetDoctor::StandardIdOfRule(RuleId);
+	const AssetDoctor::FStandardPlan Plan = Issue.IsFolderIssue()
+		? Resolver->Resolve(StandardId, ToUtf8(Issue.FolderPath), {})
+		: ForAsset(StandardId.c_str(), Issue.Asset);
+	AssetDoctor::ERuleLevel Level = Plan.Level(RuleId);
+	if (Level == AssetDoctor::ERuleLevel::Off)
+	{
+		// Not expected for a finding that was made, but a report must never say less than it knows: fall back to the rule's own level.
+		for (const AssetDoctor::FRule* Rule : AssetDoctor::RulesInListOrder())
+		{
+			if (RuleId == Rule->Id)
+			{
+				Level = AssetDoctor::LevelOf(Rule->Severity);
+			}
+		}
+	}
+	return Level == AssetDoctor::ERuleLevel::Error ? EAssetDoctorSeverity::Error
+		: Level == AssetDoctor::ERuleLevel::Warning ? EAssetDoctorSeverity::Warning : EAssetDoctorSeverity::Info;
+}
+
+void FAssetDoctorPlanner::Apply(FAssetDoctorReport& Report)
+{
+	for (FAssetDoctorIssue& Issue : Report.Issues)
+	{
+		Issue.Severity = SeverityOf(Issue);
+	}
+	Report.ProfileFile = Loaded.File;
+	Report.ProfileProblems = Loaded.Problems;
+	Report.bProfileUnreadable = Loaded.bUnreadable;
 }
 
 FAssetDoctorPlanner::FChainRef FAssetDoctorPlanner::GetClassChain(const FTopLevelAssetPath& ClassPath)

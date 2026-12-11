@@ -25,7 +25,7 @@ UnrealEditor-Cmd.exe "D:\Proj\Proj.uproject" -run=AssetDoctor /Game/Env /Game/Ch
 | `-Baseline=文件` | 该文件（之前的 JSON 报告）里已有的问题视为已知：不列出、不计入退出码 | 不用 |
 | `-UpdateBaseline` | 用本次结果重写 `-Baseline` 指向的文件，退出码 0 | |
 
-退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去或基线读不了。
+退出码：`0` 通过，`1` 有达到 `FailOn` 级别的问题，`2` 报告写不出去、基线读不了或检查配置文件不是合法 JSON。
 
 老项目接入：先存一份基线，之后 CI 只拦新增的问题，老问题慢慢清。问题按“规则 + 资产路径”匹配，资产改名或移动后会算作新问题。带基线时 `-Json` / `-Html` 里也只有新增的问题。相对路径从项目目录算起。`-UpdateBaseline` 那一次只写基线，不写其他报告。
 
@@ -97,6 +97,15 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 - 有 `suggestedName` = 可以自动改名修复；`suggestedName` 和 `fix` 都没有 = 需要人工处理，具体情况在 `detail`，做法在 `howToFix`
 - 没有 `asset` 字段 = 问题出在文件夹本身
 - `rule` 和字段名是稳定的，可以按它写判断；`title`、`detail`、`howToFix` 是给人看的文字，随编辑器语言变，不要解析
+
+## 检查配置文件
+
+项目里有 `Config/AssetDoctorOne/Profile.json` 时，面板、命令行、Python、MCP 的扫描都按它执行；没有这个文件就用内置默认（和旧版项目设置里的值）。结构和优先级规则见 [design/profile.md](design/profile.md)。
+
+- 每个问题的 `severity` 是检查配置给这条规则在这个位置定的级别，可能和规则的默认级别不同；顶层 `errors` / `warnings` / `infos` 按它统计，`-FailOn` 也按它判断
+- 文件里有读不懂的字段或无效值时，命令行每处打一行 `Warning`（`Asset Doctor: profile: entries[0].params.maxSzie: ...`），其余部分照常生效；JSON 报告多一个 `profile` 对象：`{"file": 路径, "unreadable": false, "problems": ["entries[0].params.maxSzie: ..."]}`，没有这个文件时报告里没有 `profile`
+- 文件不是合法 JSON 时：命令行报 `Error` 并以退出码 `2` 结束，什么都没检查；Python / MCP 的报告里 `profile.unreadable` 为 `true`，那次扫描改用项目设置
+- 面板里同样会在结果页上方列出这些问题
 
 ## 忽略
 

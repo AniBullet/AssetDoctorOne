@@ -3,6 +3,7 @@
 #include "AssetDoctorCommandlet.h"
 
 #include "AssetDoctorLog.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -79,17 +80,32 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	const bool bDeep = HasSwitch(TEXT("Deep"));
 	const FString Scope = FString::Join(Folders, TEXT(", "));
 
+	// The project's profile file, if it has one: what is wrong in it is said before the scan, so it cannot be missed in a CI log.
+	const FAssetDoctorProfileStore::FLoaded Profile = FAssetDoctorProfileStore::LoadWithInfo();
+	if (!Profile.File.IsEmpty())
+	{
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: profile file %s"), *Profile.File);
+		for (const FString& Problem : Profile.Problems)
+		{
+			UE_LOG(LogAssetDoctor, Warning, TEXT("Asset Doctor: profile: %s"), *Problem);
+		}
+		if (Profile.bUnreadable)
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: the profile file is not valid JSON, so nothing was checked. Fix or delete it: %s"), *Profile.File);
+			return 2;
+		}
+		if (Profile.Problems.Num() > 0)
+		{
+			UE_LOG(LogAssetDoctor, Warning, TEXT("Asset Doctor: %d problem(s) in the profile file; everything else in it applies."), Profile.Problems.Num());
+		}
+	}
+
 	UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: reading the asset registry..."));
 	FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().SearchAllAssets(true);
 
 	UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: checking %s%s"), *Scope, bDeep ? TEXT(" (deep)") : TEXT(""));
 	const FAssetDoctorReport Report = FAssetDoctorScanner::ScanFolders(Folders, bDeep);
 
-	TMap<FName, EAssetDoctorSeverity> Severities;
-	for (const FAssetDoctorRuleInfo& Rule : FAssetDoctorScanner::GetRules())
-	{
-		Severities.Add(Rule.Id, Rule.Severity);
-	}
 	// -Baseline=file: issues already in that earlier report are accepted as known, only new ones are listed and counted.
 	// -UpdateBaseline rewrites the file from this run. This is how a project with old content starts gating new content.
 	FString BaselinePath = Values.FindRef(TEXT("Baseline"));
@@ -120,7 +136,7 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	int32 NumKnown = 0;
 	for (const FAssetDoctorIssue& Issue : Report.Issues)
 	{
-		const int32 Severity = int32(Severities.FindRef(Issue.RuleId));
+		const int32 Severity = int32(Issue.Severity);
 		const FString Target = Issue.IsFolderIssue() ? Issue.FolderPath : Issue.Asset.PackageName.ToString();
 		if (Known.Contains(BaselineKey(Issue.RuleId.ToString(), Target)))
 		{
