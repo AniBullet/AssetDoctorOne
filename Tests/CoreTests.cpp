@@ -1756,7 +1756,8 @@ static void LegacyIniCases()
 			"+NamingRules=(AssetClass=\"/Script/Engine.SoundCue\",Prefix=\"A_\",Suffix=\"_Cue\")",
 			"+NamingRules=(AssetClass=None,Prefix=\"X_\")" }, false));
 		Expect(Migration.bDiffers, "ini: an own table is a difference");
-		const FStandardPlan Naming = FResolver(Migration.Profile).Resolve("Naming", "/Game/A", {});
+		const FResolver Resolver(Migration.Profile); // the plan points into the resolver, so it must outlive the plan
+		const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/A", {});
 		Expect(Naming.IsCustom("scheme"), "ini: an own table makes the scheme custom");
 		const std::vector<FNameRow>& Rows = Naming.NameTable();
 		Expect(Rows.size() == 3, "ini: a row without a class is left out, got " + std::to_string(Rows.size()));
