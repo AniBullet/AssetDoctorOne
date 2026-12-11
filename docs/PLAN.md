@@ -61,6 +61,7 @@
 | 工具 | 批量改新名字、清理重定向器、导出 HTML 报告、忽略列表 | | | v0.1 |
 | 自动化 | 新建 / 导入资产命名不对时弹提示，点一下进面板修 | | | v0.1 |
 | | 命令行检查（CI）、Python / 蓝图接口、JSON 报告，见 [AGENT_USAGE.md](AGENT_USAGE.md) | | | v0.1 |
+| | 旧项目设置（`DefaultAssetDoctorOne.ini`）自动迁移成检查配置，个人偏好改放编辑器偏好设置 | | | v0.2 |
 | | 规范目录（`-ListStandards` / `list_standards` / MCP）、校验检查配置文件（`-ValidateProfile` / `validate_profile`）、扫描时指定另一份检查配置（`-Profile=` / `scan_to_json_with_profile`） | | | v0.2 |
 | 以后 | 蓝图变量命名、粒子发射器命名；文件夹改名修复（牵连面大，先不做） | | | 待定 |
 
@@ -79,12 +80,14 @@ AssetDoctorOne (Editor 模块)
 │   ├─ ProfileReader.h     检查配置文件的 JSON 树 → 检查配置 + 读不懂的字段 / 无效值清单（中英说明）
 │   ├─ Catalog.h           规范目录、校验结果、单个条目的 JSON（由规范描述生成）+ 一个小的 JSON 文本输出
 │   ├─ ProfileWriter.h     检查配置 → JSON 树（条目用 Catalog.h 的 EntryToNode）→ 固定格式的文本（每个列表项一行）；在读到的 JSON 树上加一条忽略（保留未知字段）
-│   └─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（过渡；迁移旧 ini 也用它）
-├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader），没有文件时项目设置转成内存配置；设置字段只在这里读。也管写：“忽略”、恢复默认（签出 / 标记添加 / 标记删除，写不进去时只在会话内生效）
+│   ├─ NamingTable.h       内置命名表（“Epic + Allar”方案）
+│   ├─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（只给迁移用）
+│   └─ LegacyIni.h         旧的 Config/DefaultAssetDoctorOne.ini 文本 → 旧设置的值 → 检查配置；与默认相同则不必迁移；两项个人偏好单独读出
+├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader）；没有文件时，有旧 DefaultAssetDoctorOne.ini 且与默认不同就按它在内存里拼（命令行 / 未迁移时），否则内置默认。也管写：“忽略”、恢复默认（签出 / 标记添加 / 标记删除，写不进去时只在会话内生效），以及一次性迁移（MigrateLegacySettings：旧 ini → Profile.json）和删除旧 ini
 ├─ AssetDoctorPlanner    扫描用：按资产 / 文件夹解析条目，类继承链走资产注册表
 ├─ AssetDoctorScanner    收集资产 → 跑规则 → 报告；改名；清理重定向器；导出
 ├─ AssetDoctorTypes      规则、问题、报告的数据结构
-├─ AssetDoctorOneSettings 规则与开关 (UDeveloperSettings → Config/DefaultAssetDoctorOne.ini)
+├─ AssetDoctorOneSettings 个人偏好：新资产命名提示、改名后清重定向器（UDeveloperSettings，编辑器偏好设置，每人每项目，存在 Saved/Config 下）；检查什么不在这里，在 Profile.json
 ├─ SAssetDoctorPanel     面板 (Slate)
 └─ AssetDoctorOneModule  标签页 + 内容浏览器右键菜单 (UToolMenus)
 ```
@@ -94,7 +97,8 @@ AssetDoctorOne (Editor 模块)
 - **判断逻辑不依赖 UE**：这部分最绕，也最该测。脱离引擎后 CI 上几秒跑完；代价是核心里用 `std::basic_string`，由扫描器做一次转换。
 - **问题是数据，不是文本**：每个问题带规则 id、目标、建议名。面板、导出、以后的命令行都读同一份报告。
 - **规则用类路径字符串匹配**：Niagara、GAS 等插件没启用时规则自然不生效，不用硬依赖它们。
-- **规则放项目设置而不是数据资产**：团队共用一份、能 diff、能入库。代价是暂时不能一键切换多套预设。
+- **检查配置放 Config 里的 JSON 而不是项目设置或数据资产**：团队共用一份、能 diff、能入库、AI 不开编辑器也能读写，见 [ADR 0001](adr/0001-profile-as-json-in-config.md)。代价是不能一键切换多套预设，规则页要自己写。取代了原先“规则放项目设置”的做法。
+- **旧项目设置只迁移一次、不自动删**：项目有 `Config/DefaultAssetDoctorOne.ini` 而没有 `Profile.json` 时，编辑器打开后几秒把与默认不同的值写成 `Profile.json`，弹一次提示（“删除旧配置”“保留”）。之后有了 `Profile.json`，旧文件不再被读。命令行和 Python 在迁移前按旧值在内存里扫描，报告里带 `legacyIni`，命令行打一行警告。旧文件里与默认相同的值不迁移（不生成文件）。个人偏好不进共享文件，迁移时带给执行迁移的人自己的编辑器偏好。
 - **重命名、重定向器交给引擎**：版本控制签出、引用修复都由 `IAssetTools` 处理，不自己造。
 - **版本控制**：所有写操作都先签出。改名、清重定向器走 `IAssetTools`；改设置类修复走 `UEditorLoadingAndSavingUtils::SavePackages`（会先签出），保存后仍是脏的包算“没保存”，横幅如实报；“忽略”写 `Profile.json` 前用 `USourceControlHelpers` 签出，新文件写完后标记添加，写不进去（只读、不是合法 JSON）时横幅说明只在本次会话生效（改动存在内存里，直到编辑器关闭或“恢复默认”）；“恢复默认”删文件（版本控制下标记删除）。删空文件夹只删磁盘上没有任何文件的目录，Git 和 Perforce 都不跟踪空目录，不涉及签出。
 - **界面文字不用 LOCTEXT**：`Tr(英文, 中文)` 按编辑器语言取，不需要编译 .locres 就能带两种语言。代价是不走引擎本地化流程，加第三种语言要改代码。
@@ -115,6 +119,9 @@ AssetDoctorOne (Editor 模块)
 
 - 条目解析里“没有任何条目管到这个资产的规范”也用内置默认条目（不只是“配置里没出现的规范”），所以只写一条“命名 · 关闭 · 第三方文件夹”不会让命名在别处也关掉
 - 命名方案“Epic 官方”还没实现，选它与“Epic + Allar”用同一张内置表
+- 迁移旧设置（`AssetDoctorProfileStore::MigrateLegacySettings`、`LegacyIni.h`）：旧 ini 的格式照 UE 5.7 实际写出的文件（数组 `+Key=` 一行一项、结构体 `(AssetClass="…",ParentClass=None,Prefix="…",Suffix="")`、空数组不写）；别的版本写出的格式没逐个核对，读不懂的值按没写处理（取默认）。同一个文件里重复的命名行读成一行（编辑器读 `+` 行当集合）
+- 个人偏好类 `UAssetDoctorOneSettings` 用 `config = EditorPerProjectUserSettings`、`GetContainerName()` 返回 `Editor`，在编辑器偏好设置里出现，`SaveConfig()` 写到 `Saved/Config/<平台>/EditorPerProjectUserSettings.ini`（5.9 上冒烟验证了写入位置）
+- 迁移提示用 `FNotificationInfo::ButtonDetails` / `FNotificationButtonInfo(Text, ToolTip, Delegate, SNotificationItem::CS_Pending)`、`SubText`，`SNotificationItem::SetCompletionState` / `ExpireAndFadeout`（凭记忆，5.9 和 5.1 编译通过，提示本身没在带界面的编辑器里看过）
 - 检查配置文件用 `FJsonSerializer::Deserialize(Reader, TSharedPtr<FJsonValue>&)`（接受任意根类型）读取，出错信息取 `TJsonReader::GetErrorMessage()` / `GetLineNumber()`；5.1–5.9 里这几个接口的名字和签名凭记忆写
 - `FPaths::ProjectConfigDir()` 在编辑器和 Commandlet 里都指向项目的 `Config/`
 - 命令行 `-ValidateProfile=<文件>` / `-Profile=<文件>` 用 `ParseCommandLine` 取到的 `Values`（和 `-Baseline=` 同一套）；带盘符的 Windows 路径不会被它拆开

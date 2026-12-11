@@ -101,12 +101,20 @@ unreal.AssetDoctorLibrary.fix_all(["/Game/Env"])           # 改名 + 改设置�
 
 ## 检查配置文件
 
-项目里有 `Config/AssetDoctorOne/Profile.json` 时，面板、命令行、Python、MCP 的扫描都按它执行；没有这个文件就用内置默认（和旧版项目设置里的值）。结构和优先级规则见 [design/profile.md](design/profile.md)。
+项目里有 `Config/AssetDoctorOne/Profile.json` 时，面板、命令行、Python、MCP 的扫描都按它执行；没有这个文件就用内置默认；项目还留着旧版的 `Config/DefaultAssetDoctorOne.ini` 且值与默认不同时，按旧值扫描（见下面“旧项目设置的迁移”）。结构和优先级规则见 [design/profile.md](design/profile.md)。
 
 - 每个问题的 `severity` 是检查配置给这条规则在这个位置定的级别，可能和规则的默认级别不同；顶层 `errors` / `warnings` / `infos` 按它统计，`-FailOn` 也按它判断
 - 文件里有读不懂的字段或无效值时，命令行每处打一行 `Warning`（`Asset Doctor: profile: entries[0].params.maxSzie: ...`），其余部分照常生效；JSON 报告多一个 `profile` 对象：`{"file": 路径, "unreadable": false, "problems": ["entries[0].params.maxSzie: ..."]}`，没有这个文件时报告里没有 `profile`
-- 文件不是合法 JSON 时：命令行报 `Error` 并以退出码 `2` 结束，什么都没检查；Python / MCP 的报告里 `profile.unreadable` 为 `true`，那次扫描改用项目设置
+- 文件不是合法 JSON 时：命令行报 `Error` 并以退出码 `2` 结束，什么都没检查；Python / MCP 的报告里 `profile.unreadable` 为 `true`，那次扫描改用内置默认（有旧 ini 时按旧 ini）
 - 面板里同样会在结果页上方列出这些问题
+
+## 旧项目设置的迁移
+
+老版本把规则放在 `Config/DefaultAssetDoctorOne.ini`（项目设置）。新版本打开编辑器后把其中与默认不同的值转成 `Config/AssetDoctorOne/Profile.json`，弹一次提示，旧文件由人决定删不删。命令行和 Python 不写文件：
+
+- 项目有这个 ini、没有 `Profile.json` 时，扫描按旧值进行，JSON 报告顶层多一个 `"legacyIni": "<旧文件路径>"`，命令行打一行 `Warning`（`Asset Doctor: the project has no profile file, so the old project settings in ... were used`）。报告里的问题和迁移之后一致。
+- 想在没有编辑器界面的环境里完成迁移：`unreal.AssetDoctorLibrary.migrate_legacy_settings()`，返回 `{"migrated", "failed", "legacyFile", "profileFile", "notice"}`；已有 `Profile.json`、没有旧文件、旧值与默认相同时什么都不做（`migrated` 为 `false`）。迁移完用 `delete_legacy_settings()` 删旧文件（版本控制下标记删除）。
+- ini 里的“新资产命名提示”“改名后清重定向器”不进 `Profile.json`，是每人自己的编辑器偏好。
 
 ## 检查配置的入口
 
@@ -211,7 +219,7 @@ unreal.AssetDoctorLibrary.restore_default_profile()                        # 删
 
 ## 规则在哪改
 
-`Config/DefaultAssetDoctorOne.ini`（项目设置 → 插件 → Asset Doctor One 的落盘位置）。纯文本，可以直接读写；改完下次扫描生效。
+`Config/AssetDoctorOne/Profile.json`，见上面“检查配置文件”。纯文本，可以直接读写；改完下次扫描生效。老版本的 `Config/DefaultAssetDoctorOne.ini` 只在迁移时读一次，之后不再生效。
 
 ## 给 agent 的建议流程
 
