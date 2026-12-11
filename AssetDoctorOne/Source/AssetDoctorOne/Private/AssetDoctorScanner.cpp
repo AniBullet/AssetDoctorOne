@@ -11,6 +11,7 @@
 #include "AssetToolsModule.h"
 #include "Core/NameSolver.h"
 #include "Core/PathRules.h"
+#include "Core/Standards.h"
 #include "Core/TextureRules.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -178,158 +179,21 @@ namespace
 TArray<FAssetDoctorRuleInfo> FAssetDoctorScanner::GetRules()
 {
 	TArray<FAssetDoctorRuleInfo> Rules;
-	bool bDeep = false;
-	auto Add = [&Rules, &bDeep](FName Id, EAssetDoctorSeverity Severity, bool bAutoFix, FText Title, FText Why)
+	for (const AssetDoctor::FRule* Rule : AssetDoctor::RulesInListOrder())
 	{
-		FAssetDoctorRuleInfo& Rule = Rules.AddDefaulted_GetRef();
-		Rule.bDeep = bDeep;
-		Rule.Id = Id;
-		Rule.Severity = Severity;
-		Rule.bAutoFix = bAutoFix;
-		Rule.Title = MoveTemp(Title);
-		Rule.Why = MoveTemp(Why);
-	};
-
-	Add(AssetDoctorRules::NameAffix, EAssetDoctorSeverity::Warning, true,
-		Tr(TEXT("Naming · Type prefix / suffix"), TEXT("命名 · 类型前缀 / 后缀")),
-		Tr(TEXT("Names start with a type prefix so search and filters can be trusted: SM_ meshes, T_ textures, BP_ Blueprints..."),
-			TEXT("名字以类型前缀开头，搜索和筛选才靠得住：SM_ 网格、T_ 贴图、BP_ 蓝图…")));
-	Add(AssetDoctorRules::NameSeparators, EAssetDoctorSeverity::Warning, true,
-		Tr(TEXT("Naming · Separators"), TEXT("命名 · 分隔符")),
-		Tr(TEXT("Words are separated by a single underscore. Hyphens, spaces and doubled underscores become one \"_\"."),
-			TEXT("只用下划线分隔，连字符、空格、连续下划线统一成一个 _。")));
-	Add(AssetDoctorRules::NameCasing, EAssetDoctorSeverity::Warning, true,
-		Tr(TEXT("Naming · Capitalized words"), TEXT("命名 · 单词首字母大写")),
-		Tr(TEXT("Every word between underscores starts with a capital letter, so the whole team writes names the same way."),
-			TEXT("每个下划线分隔的单词以大写开头，全队写法一致。")));
-	Add(AssetDoctorRules::NameCharacters, EAssetDoctorSeverity::Error, false,
-		Tr(TEXT("Naming · Non-English characters"), TEXT("命名 · 非英文字符")),
-		Tr(TEXT("Asset names with non-English characters can break cooking, source control and command line tools on other machines."),
-			TEXT("资产名里有中文等非英文字符，换一台机器打包、走版本控制或命令行工具时容易出错。")));
-	Add(AssetDoctorRules::FolderCharacters, EAssetDoctorSeverity::Error, false,
-		Tr(TEXT("Folder · Illegal characters"), TEXT("文件夹 · 非法字符")),
-		Tr(TEXT("Folder names use letters, digits and underscores only. Spaces and non-English characters cause trouble in packaging, source control and command lines."),
-			TEXT("文件夹名只用字母、数字、下划线。空格和中文会在打包、版本控制、命令行里出问题。")));
-	Add(AssetDoctorRules::FolderCasing, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Folder · Capitalized name"), TEXT("文件夹 · 首字母大写")),
-		Tr(TEXT("Folder names start with a capital letter or a digit."), TEXT("文件夹名以大写字母或数字开头。")));
-	Add(AssetDoctorRules::FolderDisallowed, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Folder · Disallowed name"), TEXT("文件夹 · 禁用的名字")),
-		Tr(TEXT("This folder name is on the project's disallowed list. Everything is an asset, so a folder called \"Assets\" says nothing."),
-			TEXT("这个文件夹名在项目的禁用列表里。所有东西都是资产，叫 Assets 的文件夹等于没分类。")));
-	Add(AssetDoctorRules::PathTooLong, EAssetDoctorSeverity::Error, false,
-		Tr(TEXT("Location · Path too long"), TEXT("位置 · 路径过长")),
-		Tr(TEXT("Long asset paths hit the Windows 260 character limit and make cooking fail."),
-			TEXT("资产路径过长，Windows 上容易触发 260 字符限制导致打包失败。")));
-	Add(AssetDoctorRules::TopLevelAsset, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Location · Asset in the content root"), TEXT("位置 · 资产在内容根目录")),
-		Tr(TEXT("Assets belong in a top-level folder. A clean root makes migrating and merging content easier."),
-			TEXT("资产应放进顶层文件夹，根目录保持干净，方便迁移和合并。")));
-	Add(AssetDoctorRules::MapOutsideMaps, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Location · Level outside the maps folder"), TEXT("位置 · 关卡不在关卡文件夹")),
-		Tr(TEXT("Levels live under one maps folder so they are easy to find and to list for cooking."),
-			TEXT("关卡统一放在关卡文件夹下，好找，也方便配置打包列表。")));
-	Add(AssetDoctorRules::TextureNotPowerOfTwo, EAssetDoctorSeverity::Info, false,
-		Tr(TEXT("Texture · Size is not a power of two"), TEXT("贴图 · 尺寸不是 2 的幂")),
-		Tr(TEXT("Textures that are not a power of two get no mipmaps and cannot stream. UI textures are the usual exception."),
-			TEXT("非 2 的幂的贴图不能生成 Mipmap，也不能流送。UI 贴图通常例外。")));
-	Add(AssetDoctorRules::TextureTooBig, EAssetDoctorSeverity::Warning, true,
-		Tr(TEXT("Texture · Too large"), TEXT("贴图 · 尺寸过大")),
-		Tr(TEXT("Oversized textures cost memory and disk space on every platform."), TEXT("超大贴图在所有平台上都占内存和包体。")));
-	Add(AssetDoctorRules::TextureSuffix, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Texture · Usage suffix"), TEXT("贴图 · 用途后缀")),
-		Tr(TEXT("Texture names end with a suffix from the project's list, so everyone can tell what a texture is for: _D, _N, _ORM..."),
-			TEXT("贴图名以项目约定的后缀结尾，一眼看出用途：_D、_N、_ORM…")));
-
-	Add(AssetDoctorRules::TextureNormalMap, EAssetDoctorSeverity::Warning, true,
-		Tr(TEXT("Texture · Normal map settings"), TEXT("贴图 · 法线贴图设置")),
-		Tr(TEXT("A normal map with the wrong compression or with sRGB on shades wrong: lighting looks flat or blotchy."),
-			TEXT("法线贴图的压缩设置不对或开着 sRGB，光照会发平、出色块。")));
-	Add(AssetDoctorRules::TextureLinear, EAssetDoctorSeverity::Warning, true,
-		Tr(TEXT("Texture · Data texture with sRGB on"), TEXT("贴图 · 数据贴图开着 sRGB")),
-		Tr(TEXT("Roughness, masks and packed maps store numbers, not colors. With sRGB on the values are bent and materials look wrong."),
-			TEXT("粗糙度、遮罩、合并通道贴图存的是数值不是颜色，开着 sRGB 数值会被扭曲，材质效果不对。")));
-	Add(AssetDoctorRules::MeshNoLODs, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Static Mesh · Dense mesh without LODs"), TEXT("静态网格 · 高面数没有 LOD")),
-		Tr(TEXT("A dense mesh without LODs or Nanite is drawn at full detail at any distance."),
-			TEXT("高面数网格没有 LOD 也没开 Nanite，再远也按满面数渲染。")));
-	Add(AssetDoctorRules::FolderEmpty, EAssetDoctorSeverity::Info, true,
-		Tr(TEXT("Folder · Empty"), TEXT("文件夹 · 空文件夹")),
-		Tr(TEXT("Empty folders are clutter, and they come back from source control for everyone."),
-			TEXT("空文件夹是杂物，还会通过版本控制同步给所有人。")));
-	Add(AssetDoctorRules::Unreferenced, EAssetDoctorSeverity::Info, false,
-		Tr(TEXT("Usage · Not referenced by any asset"), TEXT("使用 · 没有被任何资产引用")),
-		Tr(TEXT("Possibly unused. Assets loaded from C++, config files or by path are not referenced by other assets either, so review before deleting."),
-			TEXT("可能没在用。但由 C++、配置文件或路径加载的资产同样查不到引用，删除前要确认。")));
-	Add(AssetDoctorRules::BrokenReference, EAssetDoctorSeverity::Error, false,
-		Tr(TEXT("Usage · References something that no longer exists"), TEXT("使用 · 引用了已经不存在的资产")),
-		Tr(TEXT("The referenced asset was deleted, moved without fixing redirectors, or belongs to a plugin that is not enabled. The slot is empty at runtime and cooking logs errors."),
-			TEXT("被引用的资产已删除、移动后没修重定向器，或属于没启用的插件。运行时这个位置是空的，打包时会报错。")));
-
-	bDeep = true;
-	Add(AssetDoctorRules::BlueprintCompile, EAssetDoctorSeverity::Error, false,
-		Tr(TEXT("Blueprint · Does not compile cleanly"), TEXT("蓝图 · 编译有问题")),
-		Tr(TEXT("Blueprints with compile errors break at runtime and can fail the cook. Warnings usually point at real mistakes."),
-			TEXT("编译报错的蓝图运行时会出问题，还可能导致打包失败。警告通常也指向真实的错误。")));
-	Add(AssetDoctorRules::BlueprintLooseNodes, EAssetDoctorSeverity::Info, false,
-		Tr(TEXT("Blueprint · Loose nodes"), TEXT("蓝图 · 游离节点")),
-		Tr(TEXT("Nodes connected to nothing do nothing. They are leftovers that confuse the next reader."),
-			TEXT("没有任何连线的节点不会执行，是残留物，会误导后来看图的人。")));
-	Add(AssetDoctorRules::BlueprintFunctionSize, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Blueprint · Function too big"), TEXT("蓝图 · 函数过大")),
-		Tr(TEXT("Big functions are hard to read and to debug. Split them into smaller ones."),
-			TEXT("函数太大难读也难调试，拆成几个小函数。")));
-	Add(AssetDoctorRules::BlueprintFunctionDescription, EAssetDoctorSeverity::Info, false,
-		Tr(TEXT("Blueprint · Public function without description"), TEXT("蓝图 · 公开函数没有描述")),
-		Tr(TEXT("Other people call public functions. A description tells them what it does without opening the graph."),
-			TEXT("公开函数是给别人调用的，有描述别人不用点进去就知道它做什么。")));
-	Add(AssetDoctorRules::BlueprintVariableTooltip, EAssetDoctorSeverity::Info, false,
-		Tr(TEXT("Blueprint · Editable variable without tooltip"), TEXT("蓝图 · 可编辑变量没有提示")),
-		Tr(TEXT("Instance-editable variables show up in the Details panel for designers. A tooltip tells them what the value does."),
-			TEXT("可编辑变量会出现在细节面板里给设计师调，有提示他们才知道这个值的作用。")));
-	Add(AssetDoctorRules::MeshLightmapUVs, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Static Mesh · Lightmap UVs"), TEXT("静态网格 · 光照 UV")),
-		Tr(TEXT("Missing, overlapping or wrapping lightmap UVs give broken baked lighting."),
-			TEXT("光照 UV 缺失、重叠或越界，烘焙出的光照会出错。")));
-	Add(AssetDoctorRules::SoundSampleRate, EAssetDoctorSeverity::Warning, false,
-		Tr(TEXT("Sound · Sample rate"), TEXT("音频 · 采样率")),
-		Tr(TEXT("Sound waves use one of the project's sample rates, so quality and memory stay predictable."),
-			TEXT("音频使用项目约定的采样率，音质和内存才可控。")));
-
-	auto SetFix = [&Rules](FName Id, FText HowToFix)
-	{
-		if (FAssetDoctorRuleInfo* Rule = Rules.FindByPredicate([Id](const FAssetDoctorRuleInfo& Candidate) { return Candidate.Id == Id; }))
+		FAssetDoctorRuleInfo& Info = Rules.AddDefaulted_GetRef();
+		Info.Id = FName(UTF8_TO_TCHAR(Rule->Id));
+		Info.Title = Tr(Rule->Title);
+		Info.Why = Tr(Rule->Why);
+		if (Rule->HowToFix.En[0] != '\0')
 		{
-			Rule->HowToFix = MoveTemp(HowToFix);
+			Info.HowToFix = Tr(Rule->HowToFix);
 		}
-	};
-	const FText RenameFolder = Tr(TEXT("Rename the folder in the Content Browser, then fix up redirectors on its parent folder."),
-		TEXT("在内容浏览器里给文件夹改名，再对上级文件夹执行“修复重定向器”。"));
-	const FText MoveAsset = Tr(TEXT("Drag the asset to the right folder in the Content Browser and choose Move Here."),
-		TEXT("在内容浏览器里把资产拖到合适的文件夹，选“移动到此处”。"));
-	SetFix(AssetDoctorRules::NameCharacters, Tr(TEXT("Rename the asset using English letters, digits and underscores."), TEXT("用英文字母、数字、下划线给资产改名。")));
-	SetFix(AssetDoctorRules::FolderCharacters, RenameFolder);
-	SetFix(AssetDoctorRules::FolderCasing, RenameFolder);
-	SetFix(AssetDoctorRules::FolderDisallowed, Tr(TEXT("Move the content into folders named after what it is, then delete this one."), TEXT("把里面的内容按用途移到别的文件夹，再删掉这个文件夹。")));
-	SetFix(AssetDoctorRules::PathTooLong, Tr(TEXT("Shorten the asset name or move it to a shallower folder."), TEXT("缩短资产名，或移到层级更浅的文件夹。")));
-	SetFix(AssetDoctorRules::TopLevelAsset, MoveAsset);
-	SetFix(AssetDoctorRules::MapOutsideMaps, MoveAsset);
-	SetFix(AssetDoctorRules::TextureNotPowerOfTwo, Tr(TEXT("Resize the source image to a power of two (256, 512, 1024...) and reimport. For UI textures, set Texture Group to UI and they are no longer reported."),
-		TEXT("把源图改成 2 的幂（256、512、1024…）后重新导入。UI 贴图把“纹理组”设成 UI 就不再报。")));
-	SetFix(AssetDoctorRules::TextureTooBig, Tr(TEXT("Shrink the source image, or set Maximum Texture Size in the texture editor."), TEXT("缩小源图，或在贴图编辑器里设置“最大纹理尺寸”。")));
-	SetFix(AssetDoctorRules::TextureSuffix, Tr(TEXT("Rename the texture so it ends with the suffix for its usage."), TEXT("给贴图改名，以对应用途的后缀结尾。")));
-	SetFix(AssetDoctorRules::MeshNoLODs, Tr(TEXT("Open the static mesh and enable Nanite, or pick a LOD Group in LOD Settings."), TEXT("打开静态网格，启用 Nanite，或在“LOD 设置”里选一个 LOD 组。")));
-	SetFix(AssetDoctorRules::FolderEmpty, Tr(TEXT("Delete the folder in the Content Browser."), TEXT("在内容浏览器里删掉这个文件夹。")));
-	SetFix(AssetDoctorRules::Unreferenced, Tr(TEXT("Right-click the asset > Reference Viewer to double-check, then delete it or ignore it here."), TEXT("右键资产 →“引用查看器”再确认一次，然后删除，或在这里忽略。")));
-	SetFix(AssetDoctorRules::BrokenReference, Tr(TEXT("Open the asset, assign the missing reference again or clear it, then save. If the content comes from a plugin, enable that plugin."),
-		TEXT("打开资产，把丢失的引用重新指定或清空，然后保存。如果内容来自某个插件，启用该插件。")));
-	SetFix(AssetDoctorRules::BlueprintCompile, Tr(TEXT("Open the Blueprint, click Compile and resolve the messages in the Compiler Results."), TEXT("打开蓝图点“编译”，按“编译器结果”里的信息逐条解决。")));
-	SetFix(AssetDoctorRules::BlueprintLooseNodes, Tr(TEXT("Open the Blueprint and delete the unconnected nodes, or wire them up."), TEXT("打开蓝图，删掉没连线的节点，或把它们接上。")));
-	SetFix(AssetDoctorRules::BlueprintFunctionSize, Tr(TEXT("Select part of the function's nodes, right-click and choose Collapse to Function."), TEXT("选中函数里的一部分节点，右键“折叠到函数”。")));
-	SetFix(AssetDoctorRules::BlueprintFunctionDescription, Tr(TEXT("Select the function in My Blueprint and fill in Description in the Details panel."), TEXT("在“我的蓝图”里选中函数，在细节面板填“描述”。")));
-	SetFix(AssetDoctorRules::BlueprintVariableTooltip, Tr(TEXT("Select the variable and fill in Tooltip in the Details panel, or turn off Instance Editable."), TEXT("选中变量，在细节面板填“提示文本”，或关掉“可编辑实例”。")));
-	SetFix(AssetDoctorRules::MeshLightmapUVs, Tr(TEXT("Turn on Generate Lightmap UVs in the static mesh's build settings, or author a second UV channel without overlaps."), TEXT("在静态网格的构建设置里打开“生成光照贴图 UV”，或自己做一套不重叠的第二 UV。")));
-	SetFix(AssetDoctorRules::SoundSampleRate, Tr(TEXT("Resample the source file and reimport."), TEXT("把源文件重采样后重新导入。")));
+		Info.Severity = Rule->Severity == AssetDoctor::ESeverity::Error ? EAssetDoctorSeverity::Error
+			: Rule->Severity == AssetDoctor::ESeverity::Warning ? EAssetDoctorSeverity::Warning : EAssetDoctorSeverity::Info;
+		Info.bAutoFix = Rule->bAutoFix;
+		Info.bDeep = Rule->bDeep;
+	}
 	return Rules;
 }
 

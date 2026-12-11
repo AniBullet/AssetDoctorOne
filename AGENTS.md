@@ -17,7 +17,7 @@
 ## 改动规则
 
 - 改判断逻辑：先在 `Tests/CoreTests.cpp`（命名用例在 `Private/Tests/NameSolverCases.inl`）加用例，再改 `Core/`，跑 `./Tests/run.sh`
-- 加一条规则：`AssetDoctorTypes.h` 加 id → `AssetDoctorScanner.cpp` 的 `GetRules` 和 `Scan` → 设置开关 → `docs/PLAN.md` 功能表 → `docs/AGENT_USAGE.md` 规则 id 表
+- 加一条规则：`AssetDoctorTypes.h` 加 id → `Core/Standards.h` 的规范描述（规则列表由它生成）→ `AssetDoctorScanner.cpp` 的 `Scan` → 设置开关 → `docs/PLAN.md` 功能表 → `docs/AGENT_USAGE.md` 规则 id 表
 - 改默认命名规则表：同步改 `docs/NAMING_RULES.md`
 - 界面文字用 `Tr(英文, 中文)`，两种语言都要写
 - `FString::Printf` / `UE_LOG` 的格式串必须是 `TEXT("...")` 字面量，不能是三元表达式或变量；按语言二选一时把三元写在 `Printf` 外面（预检会查）

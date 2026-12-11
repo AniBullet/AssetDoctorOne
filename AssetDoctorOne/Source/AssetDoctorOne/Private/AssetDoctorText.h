@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/Standards.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
 
@@ -16,5 +17,11 @@ namespace AssetDoctor
 	{
 		const bool bChinese = FInternationalization::Get().GetCurrentLanguage()->GetName().StartsWith(TEXT("zh"));
 		return FText::FromString(bChinese ? Chinese : English);
+	}
+
+	/** The same for a text from the standard descriptions (UTF-8 literals). */
+	inline FText Tr(const FLabel& Label)
+	{
+		return Tr(*FString(UTF8_TO_TCHAR(Label.En)), *FString(UTF8_TO_TCHAR(Label.Zh)));
 	}
 }
