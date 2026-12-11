@@ -3,15 +3,57 @@
 #include "AssetDoctorLibrary.h"
 
 #include "AssetDoctorOneSettings.h"
+#include "AssetDoctorProfileStore.h"
 #include "AssetDoctorScanner.h"
+#include "AssetDoctorText.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 
 FString UAssetDoctorLibrary::ScanToJson(const TArray<FString>& Folders, bool bDeep)
 {
 	return FAssetDoctorScanner::ToJson(FAssetDoctorScanner::ScanFolders(Folders, bDeep), FString::Join(Folders, TEXT(", ")));
+}
+
+FString UAssetDoctorLibrary::ScanToJsonWithProfile(const TArray<FString>& Folders, bool bDeep, const FString& ProfileFile)
+{
+	if (ProfileFile.IsEmpty())
+	{
+		return ScanToJson(Folders, bDeep);
+	}
+	const FString File = FAssetDoctorProfileStore::ResolveFile(ProfileFile);
+	const FAssetDoctorProfileStore::FLoaded Check = FAssetDoctorProfileStore::LoadFile(File);
+	if (Check.bUnreadable)
+	{
+		using namespace AssetDoctor;
+		return FromUtf8(ToJsonText(FJsonNode::Object({
+			{ "tool", FJsonNode::String("AssetDoctorOne") },
+			{ "schema", FJsonNode::Number(1) },
+			{ "error", FJsonNode::String("The profile file cannot be used, nothing was scanned: " + ToUtf8(File)) },
+			{ "profile", FAssetDoctorProfileStore::CheckNode(Check) },
+		})));
+	}
+	const FAssetDoctorProfileStore::FScopedFile UseFile(File);
+	return ScanToJson(Folders, bDeep);
+}
+
+FString UAssetDoctorLibrary::ListStandards()
+{
+	return FAssetDoctorProfileStore::StandardsJson();
+}
+
+FString UAssetDoctorLibrary::ValidateProfile(const FString& ProfileFile)
+{
+	using namespace AssetDoctor;
+	const FString File = ProfileFile.IsEmpty() ? FAssetDoctorProfileStore::GetProfilePath() : FAssetDoctorProfileStore::ResolveFile(ProfileFile);
+	if (ProfileFile.IsEmpty() && !IFileManager::Get().FileExists(*File))
+	{
+		// No profile file in the project: nothing to be wrong in.
+		return FromUtf8(ToJsonText(ProfileCheckToNode(std::string(), false, {}, 0)));
+	}
+	return FromUtf8(ToJsonText(FAssetDoctorProfileStore::CheckNode(FAssetDoctorProfileStore::LoadFile(File))));
 }
 
 int32 UAssetDoctorLibrary::FixNaming(const TArray<FString>& Folders)

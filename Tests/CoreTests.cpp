@@ -1,6 +1,7 @@
 // Host tests for the pure C++ core (naming, path and texture rules). Build and run: ./Tests/run.sh
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameDiff.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/NameSolver.h"
+#include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Catalog.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/LegacySettings.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/PathRules.h"
 #include "../AssetDoctorOne/Source/AssetDoctorOne/Private/Core/Profile.h"
@@ -777,6 +778,17 @@ struct FMiniJson
 		++Pos; // opening quote
 		while (Pos < Text.size() && Text[Pos] != '"')
 		{
+			if (Text[Pos] == '\\' && Pos + 1 < Text.size())
+			{
+				const char Next = Text[Pos + 1];
+				Pos += 2;
+				Out += Next == 'n' ? '\n' : Next == 't' ? '\t' : Next == 'r' ? '\r' : Next;
+				if (Next == 'u')
+				{
+					Pos += 4; // the tests never need the character itself
+				}
+				continue;
+			}
 			Out += Text[Pos++];
 		}
 		++Pos;
@@ -1035,6 +1047,312 @@ static void ProfileReadCases()
 	}
 }
 
+// ---- Standards catalog, profile check result, JSON text ----
+
+static const AssetDoctor::FJsonNode* Member(const AssetDoctor::FJsonNode* Node, const std::string& Key)
+{
+	if (!Node || !Node->IsObject())
+	{
+		return nullptr;
+	}
+	for (std::size_t Index = 0; Index < Node->Keys.size(); ++Index)
+	{
+		if (Node->Keys[Index] == Key)
+		{
+			return &Node->Items[Index];
+		}
+	}
+	return nullptr;
+}
+
+/** The item of an array whose "id" is Id. */
+static const AssetDoctor::FJsonNode* ById(const AssetDoctor::FJsonNode* Array, const std::string& Id)
+{
+	if (!Array || !Array->IsArray())
+	{
+		return nullptr;
+	}
+	for (const AssetDoctor::FJsonNode& Item : Array->Items)
+	{
+		const AssetDoctor::FJsonNode* Value = Member(&Item, "id");
+		if (Value && Value->IsString() && Value->Text == Id)
+		{
+			return &Item;
+		}
+	}
+	return nullptr;
+}
+
+static std::string TextOf(const AssetDoctor::FJsonNode* Node)
+{
+	return Node && Node->IsString() ? Node->Text : std::string("<not a string>");
+}
+
+static double NumberOf(const AssetDoctor::FJsonNode* Node)
+{
+	return Node && Node->IsNumber() ? Node->Num : -1.0;
+}
+
+static bool BoolOf(const AssetDoctor::FJsonNode* Node, bool bFallback)
+{
+	return Node && Node->Type == AssetDoctor::FJsonNode::EType::Bool ? Node->bValue : bFallback;
+}
+
+static std::size_t CountOf(const AssetDoctor::FJsonNode* Node)
+{
+	return Node && Node->IsArray() ? Node->Items.size() : 9999;
+}
+
+static bool HasBothLanguages(const AssetDoctor::FJsonNode* Label)
+{
+	const AssetDoctor::FJsonNode* En = Member(Label, "en");
+	const AssetDoctor::FJsonNode* Zh = Member(Label, "zh");
+	return En && Zh && En->IsString() && Zh->IsString() && !En->Text.empty() && !Zh->Text.empty();
+}
+
+static AssetDoctor::FJsonNode ParseJson(const std::string& Text)
+{
+	FMiniJson Reader{ Text };
+	return Reader.Value();
+}
+
+static void JsonTextCases()
+{
+	using namespace AssetDoctor;
+	Expect(ToJsonText(FJsonNode::Number(4096)) == "4096", "json text: a whole number has no decimals");
+	Expect(ToJsonText(FJsonNode::Number(-3)) == "-3", "json text: negative number");
+	Expect(ToJsonText(FJsonNode::Number(0.5)) == "0.5", "json text: fraction");
+	Expect(ToJsonText(FJsonNode::Bool(true)) == "true" && ToJsonText(FJsonNode::Bool(false)) == "false", "json text: booleans");
+	Expect(ToJsonText(FJsonNode()) == "null", "json text: null");
+	Expect(ToJsonText(FJsonNode::String(std::string("a\"b\\c\nd\te\x01") + "\xE4\xB8\xAD")) == "\"a\\\"b\\\\c\\nd\\te\\u0001\xE4\xB8\xAD\"", "json text: escapes quotes, backslash, control characters and keeps UTF-8");
+	Expect(ToJsonText(FJsonNode::Array({})) == "[]" && ToJsonText(FJsonNode::Object({})) == "{}", "json text: empty array and object");
+	const FJsonNode Sample = FJsonNode::Object({
+		{ "a", FJsonNode::Number(1) },
+		{ "b", FJsonNode::Array({ FJsonNode::Number(1), FJsonNode::String("x") }) },
+		{ "c", FJsonNode::Array({ FJsonNode::Object({ { "d", FJsonNode::Bool(true) } }) }) },
+	});
+	Expect(ToJsonText(Sample) == "{\n  \"a\": 1,\n  \"b\": [1, \"x\"],\n  \"c\": [\n    {\n      \"d\": true\n    }\n  ]\n}",
+		"json text: 2-space indent, lists of plain values on one line, got:\n" + ToJsonText(Sample));
+}
+
+static void CatalogCases()
+{
+	using namespace AssetDoctor;
+	const FJsonNode Catalog = ParseJson(ToJsonText(BuildCatalog()));
+	const FJsonNode* Standards = Member(&Catalog, "standards");
+
+	Expect(TextOf(Member(&Catalog, "tool")) == "AssetDoctorOne" && NumberOf(Member(&Catalog, "schema")) == 1, "catalog: tool and schema");
+	const FJsonNode* File = Member(&Catalog, "profile");
+	Expect(TextOf(Member(File, "file")) == "Config/AssetDoctorOne/Profile.json" && NumberOf(Member(File, "version")) == 1, "catalog: names the profile file and its version");
+	Expect(CountOf(Member(File, "ruleLevels")) == 4 && TextOf(&Member(File, "ruleLevels")->Items[0]) == "off", "catalog: the four rule levels");
+	Expect(HasBothLanguages(Member(File, "precedence")), "catalog: the precedence rule is explained in both languages");
+	Expect(CountOf(Member(File, "entryFields")) >= 5, "catalog: the entry fields are described");
+	if (Member(File, "entryFields"))
+	{
+		for (const FJsonNode& Field : Member(File, "entryFields")->Items)
+		{
+			Expect(HasBothLanguages(Member(&Field, "description")), "catalog: entry field " + TextOf(Member(&Field, "name")) + " has both languages");
+		}
+	}
+
+	std::vector<std::string> Ids;
+	std::size_t NumRules = 0;
+	if (Standards && Standards->IsArray())
+	{
+		for (const FJsonNode& Standard : Standards->Items)
+		{
+			Ids.push_back(TextOf(Member(&Standard, "id")));
+			NumRules += CountOf(Member(&Standard, "rules"));
+			Expect(HasBothLanguages(Member(&Standard, "title")), "catalog: standard " + Ids.back() + " has a title in both languages");
+			Expect(Member(&Standard, "defaultEntry") != nullptr, "catalog: standard " + Ids.back() + " has a default entry");
+		}
+	}
+	Expect(Ids == std::vector<std::string>({ "Naming", "Folder", "Location", "Texture", "StaticMesh", "Usage", "Blueprint", "Sound" }), "catalog: the eight standards in order");
+	Expect(NumRules == 26, "catalog: 26 rules in all");
+
+	const FJsonNode* Texture = ById(Standards, "Texture");
+	const FJsonNode* Rules = Member(Texture, "rules");
+	const FJsonNode* TooBig = ById(Rules, "Texture.TooBig");
+	Expect(TextOf(Member(TooBig, "severity")) == "warning" && TextOf(Member(TooBig, "defaultLevel")) == "warning", "catalog: Texture.TooBig is a warning by default");
+	Expect(BoolOf(Member(TooBig, "autoFix"), false) && !BoolOf(Member(TooBig, "deep"), true) && BoolOf(Member(TooBig, "defaultOn"), false), "catalog: Texture.TooBig is auto-fixable, not deep, on by default");
+	Expect(HasBothLanguages(Member(TooBig, "title")) && HasBothLanguages(Member(TooBig, "why")) && HasBothLanguages(Member(TooBig, "howToFix")), "catalog: Texture.TooBig has title, why and howToFix in both languages");
+	const FJsonNode* Suffix = ById(Rules, "Texture.Suffix");
+	Expect(TextOf(Member(Suffix, "defaultLevel")) == "off" && !BoolOf(Member(Suffix, "defaultOn"), true) && TextOf(Member(Suffix, "severity")) == "warning", "catalog: Texture.Suffix is off by default and a warning when switched on");
+	Expect(BoolOf(Member(ById(Member(ById(Standards, "Blueprint"), "rules"), "Blueprint.Compile"), "deep"), false), "catalog: Blueprint.Compile is a deep rule");
+	const FJsonNode* Affix = ById(Member(ById(Standards, "Naming"), "rules"), "Naming.Affix");
+	Expect(Affix && Member(Affix, "howToFix") == nullptr && BoolOf(Member(Affix, "autoFix"), false), "catalog: a rule the one-click fix handles has no howToFix text");
+
+	const FJsonNode* MaxSize = ById(Member(Texture, "params"), "maxSize");
+	Expect(TextOf(Member(MaxSize, "kind")) == "number" && NumberOf(Member(MaxSize, "default")) == 8192 && BoolOf(Member(MaxSize, "allowCustom"), false), "catalog: maxSize is a number parameter, default 8192, custom allowed");
+	const FJsonNode* Options = Member(MaxSize, "options");
+	Expect(CountOf(Options) == 3 && NumberOf(Member(&Options->Items[0], "value")) == 2048 && NumberOf(Member(&Options->Items[2], "value")) == 8192, "catalog: maxSize options are the numbers 2048, 4096, 8192");
+	Expect(HasBothLanguages(Member(MaxSize, "title")) && HasBothLanguages(Member(&Options->Items[0], "title")), "catalog: maxSize and its options are described in both languages");
+	Expect(TextOf(Member(Member(MaxSize, "custom"), "type")) == "number" && HasBothLanguages(Member(Member(MaxSize, "custom"), "description")), "catalog: maxSize custom value is a number");
+
+	const FJsonNode* Maps = ById(Member(ById(Standards, "Location"), "params"), "mapsFolder");
+	Expect(TextOf(Member(Maps, "kind")) == "text" && TextOf(Member(Maps, "default")) == "Maps" && TextOf(Member(Member(Maps, "custom"), "type")) == "string", "catalog: mapsFolder is a text parameter, default \"Maps\"");
+
+	const FJsonNode* Scheme = ById(Member(ById(Standards, "Naming"), "params"), "scheme");
+	Expect(TextOf(Member(Scheme, "kind")) == "choice" && TextOf(Member(Scheme, "default")) == "EpicAllar" && TextOf(Member(Member(Scheme, "custom"), "type")) == "object", "catalog: Naming scheme is a choice, default EpicAllar, custom = a table object");
+	Expect(CountOf(Member(Scheme, "options")) == 2 && Member(Member(Scheme, "custom"), "itemType") == nullptr, "catalog: Naming scheme has two ready-made options and no item type");
+
+	const FJsonNode* Rates = ById(Member(ById(Standards, "Sound"), "params"), "sampleRates");
+	Expect(TextOf(Member(Rates, "kind")) == "list" && TextOf(Member(Rates, "default")) == "common", "catalog: sampleRates is a list parameter, default common");
+	const FJsonNode* Common = nullptr;
+	for (const FJsonNode& Option : Member(Rates, "options") ? Member(Rates, "options")->Items : std::vector<FJsonNode>())
+	{
+		if (TextOf(Member(&Option, "value")) == "common") { Common = &Option; }
+	}
+	Expect(CountOf(Member(Common, "items")) == 3 && NumberOf(&Member(Common, "items")->Items[0]) == 22050, "catalog: the sample rate list holds numbers");
+	Expect(TextOf(Member(Member(Rates, "custom"), "type")) == "array" && TextOf(Member(Member(Rates, "custom"), "itemType")) == "number", "catalog: a custom sample rate list is an array of numbers");
+	const FJsonNode* Legacy = ById(Member(ById(Standards, "Naming"), "params"), "legacyPrefixes");
+	Expect(TextOf(Member(Member(Legacy, "custom"), "itemType")) == "string", "catalog: a custom prefix list is an array of texts");
+}
+
+/** Everything the catalog says can be written into a profile reads back without a problem, as the same value. */
+static void CatalogRoundTripCases()
+{
+	using namespace AssetDoctor;
+	const FJsonNode Catalog = ParseJson(ToJsonText(BuildCatalog()));
+	const FJsonNode* Standards = Member(&Catalog, "standards");
+	for (const FJsonNode& Standard : Standards->Items)
+	{
+		const std::string StandardId = TextOf(Member(&Standard, "id"));
+		const FJsonNode* Params = Member(&Standard, "params");
+		for (const FJsonNode& Param : Params ? Params->Items : std::vector<FJsonNode>())
+		{
+			const std::string ParamId = TextOf(Member(&Param, "id"));
+			std::vector<std::string> Written; // JSON texts of the values the catalog offers
+			Written.push_back(ToJsonText(*Member(&Param, "default")));
+			for (const FJsonNode& Option : Member(&Param, "options")->Items)
+			{
+				Written.push_back(ToJsonText(*Member(&Option, "value")));
+			}
+			for (const std::string& Value : Written)
+			{
+				const std::string Where = "catalog round trip: " + StandardId + "." + ParamId + " = " + Value;
+				const FProfileRead Read = ReadText("{ \"version\": 1, \"entries\": [ { \"standard\": \"" + StandardId + "\", \"params\": { \"" + ParamId + "\": " + Value + " } } ] }");
+				Expect(Read.Problems.empty() && Read.Profile.Entries.size() == 1, Where + " reads without problems (" + (Read.Problems.empty() ? "" : Read.Problems[0].MessageEn) + ")");
+				if (!Read.Profile.Entries.empty())
+				{
+					std::string Held;
+					for (const auto& Pair : Read.Profile.Entries[0].Params)
+					{
+						if (Pair.first == ParamId) { Held = Pair.second; }
+					}
+					std::string Want = Value;
+					if (!Want.empty() && Want[0] == '"') { Want = Want.substr(1, Want.size() - 2); }
+					Expect(Held == Want, Where + " reads back as \"" + Held + "\"");
+				}
+			}
+		}
+	}
+
+	// The default entries, written out as the catalog shows them, are the built-in default profile.
+	std::vector<FJsonNode> Entries;
+	for (const FJsonNode& Standard : Standards->Items)
+	{
+		Entries.push_back(*Member(&Standard, "defaultEntry"));
+	}
+	const FProfileRead Read = ReadText(ToJsonText(FJsonNode::Object({ { "version", FJsonNode::Number(1) }, { "entries", FJsonNode::Array(Entries) } })));
+	Expect(Read.Problems.empty(), "catalog round trip: the default entries read without problems");
+	const FProfile Default = DefaultProfile();
+	Expect(Read.Profile.Entries.size() == Default.Entries.size(), "catalog round trip: one default entry per standard");
+	for (std::size_t Index = 0; Index < Read.Profile.Entries.size() && Index < Default.Entries.size(); ++Index)
+	{
+		const FEntry& Got = Read.Profile.Entries[Index];
+		const FEntry& Want = Default.Entries[Index];
+		Expect(Got.Standard == Want.Standard && Got.bEnabled == Want.bEnabled && Got.Params == Want.Params && Got.Folders.empty() && Got.AssetClasses.empty(),
+			"catalog round trip: the default entry of " + Want.Standard + " is the built-in one");
+	}
+	// Rules: what counts is the level each rule ends up with.
+	const FResolver FromCatalog(Read.Profile);
+	const FResolver Builtin(DefaultProfile());
+	for (const FRule* Rule : RulesInListOrder())
+	{
+		const std::string Standard = StandardIdOfRule(Rule->Id);
+		Expect(FromCatalog.Resolve(Standard, "/Game/X", {}).Level(Rule->Id) == Builtin.Resolve(Standard, "/Game/X", {}).Level(Rule->Id),
+			std::string("catalog round trip: ") + Rule->Id + " has its default level");
+	}
+}
+
+static void EntryToNodeCases()
+{
+	using namespace AssetDoctor;
+	using L = ERuleLevel;
+	FEntry Naming = Entry("Naming", { "/Game/UI" }, { "/Script/Engine.Texture2D" });
+	Naming.bEnabled = false;
+	SetNameTable(Naming, {
+		{ "/Script/Engine.StaticMesh", "", "SM_", "" },
+		{ "/Script/Engine.Material", "", "M_", "" },
+		{ "/Script/Engine.Material", "", "PPM_", "" },
+		{ "/Script/Engine.SoundCue", "", "A_", "_Cue" },
+		{ "/Script/Engine.Blueprint", "/Script/Engine.ActorComponent", "BPC_", "" },
+		{ "/Script/Engine.Texture2D", "", "", "_T" },
+	});
+	SetList(Naming, "legacyPrefixes", { "X_", "Y_" });
+	SetRule(Naming, "Naming.Affix", L::Error);
+	SetRule(Naming, "Naming.Casing", L::Off);
+
+	FEntry Texture = Entry("Texture");
+	SetParam(Texture, "maxSize", "3000");
+	SetList(Texture, "suffixes", { "_D", "_N" });
+	SetRule(Texture, "Texture.Suffix", L::Info); // a default-off rule switched on
+
+	const std::string One = ToJsonText(EntryToNode(Naming));
+	const std::string Two = ToJsonText(EntryToNode(Texture));
+	const std::string Plain = ToJsonText(EntryToNode(Entry("Texture")));
+	Expect(One.find("\"enabled\": false") != std::string::npos, "entry json: a disabled entry says enabled: false");
+	Expect(Two.find("\"enabled\"") == std::string::npos, "entry json: an enabled entry does not write enabled");
+	Expect(Plain.find("\"folders\"") == std::string::npos && Plain.find("\"types\"") == std::string::npos, "entry json: no selector is not written");
+	Expect(One.find("\"types\": [\"/Script/Engine.Texture2D\"]") != std::string::npos && One.find("\"folders\": [\"/Game/UI\"]") != std::string::npos, "entry json: selectors");
+	Expect(One.find("\"/Script/Engine.Material\": [\"M_\", \"PPM_\"]") != std::string::npos, "entry json: two prefixes of one class are a list");
+	Expect(One.find("\"/Script/Engine.StaticMesh\": \"SM_\"") != std::string::npos, "entry json: a prefix alone is a text");
+	Expect(One.find("\"suffix\": \"_Cue\"") != std::string::npos && One.find("\"parent\": \"/Script/Engine.ActorComponent\"") != std::string::npos, "entry json: suffix and parent make an object");
+	Expect(One.find("\"Naming.Affix\": \"error\"") != std::string::npos && One.find("\"Naming.Casing\": \"off\"") != std::string::npos, "entry json: rule levels");
+	Expect(Two.find("\"maxSize\": 3000") != std::string::npos, "entry json: a custom number is a number");
+	Expect(Two.find("\"suffixes\": [\"_D\", \"_N\"]") != std::string::npos, "entry json: a custom list is an array");
+	Expect(Two.find("\"Texture.Suffix\": \"info\"") != std::string::npos, "entry json: a default-off rule switched on is written with its level");
+	Expect(Plain.find("\"maxSize\": 8192") != std::string::npos, "entry json: an option of a number parameter is a number");
+
+	const FProfileRead Read = ReadText(ToJsonText(FJsonNode::Object({ { "version", FJsonNode::Number(1) }, { "entries", FJsonNode::Array({ EntryToNode(Naming), EntryToNode(Texture) }) } })));
+	Expect(Read.Problems.empty(), "entry json: what it writes reads without problems (" + (Read.Problems.empty() ? std::string() : Read.Problems[0].MessageEn) + ")");
+	Expect(Read.Profile.Entries.size() == 2 && ToJsonText(EntryToNode(Read.Profile.Entries[0])) == One && ToJsonText(EntryToNode(Read.Profile.Entries[1])) == Two,
+		"entry json: written, read and written again is the same text");
+}
+
+static void ProfileCheckCases()
+{
+	using namespace AssetDoctor;
+	const FProfileRead Bad = ReadText(R"({ "version": 1, "colour": "red", "entries": [ { "standard": "Texture", "params": { "maxSize": "huge" } } ] })");
+	const FJsonNode Result = ParseJson(ToJsonText(ProfileCheckToNode("D:/Proj/Config/p.json", false, Bad.Problems, Bad.Profile.Entries.size())));
+	Expect(TextOf(Member(&Result, "tool")) == "AssetDoctorOne" && NumberOf(Member(&Result, "schema")) == 1, "check: tool and schema");
+	Expect(TextOf(Member(&Result, "file")) == "D:/Proj/Config/p.json", "check: names the file");
+	Expect(!BoolOf(Member(&Result, "valid"), true) && !BoolOf(Member(&Result, "unreadable"), true), "check: a file with problems is not valid but readable");
+	Expect(NumberOf(Member(&Result, "entries")) == 1, "check: counts the entries that apply");
+	const FJsonNode* Problems = Member(&Result, "problems");
+	Expect(CountOf(Problems) == 2, "check: both problems are listed");
+	if (CountOf(Problems) == 2)
+	{
+		const FJsonNode* First = &Problems->Items[0];
+		const FJsonNode* Second = &Problems->Items[1];
+		const FJsonNode* Unknown = TextOf(Member(First, "path")) == "colour" ? First : Second;
+		const FJsonNode* Invalid = Unknown == First ? Second : First;
+		Expect(TextOf(Member(Unknown, "kind")) == "unknownField" && TextOf(Member(Unknown, "path")) == "colour" && HasBothLanguages(Member(Unknown, "message")), "check: an unknown field is reported with both languages");
+		Expect(TextOf(Member(Invalid, "kind")) == "invalidValue" && TextOf(Member(Invalid, "path")) == "entries[0].params.maxSize"
+			&& TextOf(Member(Member(Invalid, "message"), "en")).find("huge") != std::string::npos, "check: an invalid value is reported with its place and the value");
+	}
+
+	const FProfileRead Good = ReadText(R"({ "version": 1, "entries": [ { "standard": "Texture", "params": { "maxSize": 4096 } } ] })");
+	const std::string GoodText = ToJsonText(ProfileCheckToNode("p.json", false, Good.Problems, Good.Profile.Entries.size()));
+	const FJsonNode GoodResult = ParseJson(GoodText);
+	Expect(BoolOf(Member(&GoodResult, "valid"), false) && CountOf(Member(&GoodResult, "problems")) == 0 && GoodText.find("\"problems\": []") != std::string::npos, "check: a clean file is valid with an empty problem list");
+
+	const FProfileProblem NotJson{ EProfileProblem::InvalidValue, "", "Expected a value (line 3)", "Expected a value (line 3)" };
+	const FJsonNode Broken = ParseJson(ToJsonText(ProfileCheckToNode("p.json", true, { NotJson }, 0)));
+	Expect(!BoolOf(Member(&Broken, "valid"), true) && BoolOf(Member(&Broken, "unreadable"), false) && CountOf(Member(&Broken, "problems")) == 1, "check: a file that is not JSON is unreadable and not valid");
+}
+
 int main()
 {
 #define ADO_NAME_CASE(Name, Prefix, Suffix, bCompliant, Suggested) NameCase(u##Name, u##Prefix, u##Suffix, bCompliant, u##Suggested);
@@ -1053,6 +1371,11 @@ int main()
 	ProfileCases();
 	LegacySettingsCases();
 	ProfileReadCases();
+	JsonTextCases();
+	CatalogCases();
+	CatalogRoundTripCases();
+	EntryToNodeCases();
+	ProfileCheckCases();
 
 	std::printf(Failures == 0 ? "All core tests passed\n" : "%d failure(s)\n", Failures);
 	return Failures == 0 ? 0 : 1;
