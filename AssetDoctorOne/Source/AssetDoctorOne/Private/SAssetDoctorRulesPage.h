@@ -64,6 +64,9 @@ public:
 	void RebuildNow() { Rebuild(); }
 
 private:
+	/** The screenshot test (Tests/AssetDoctorUiShotTests.cpp) stands in for the folder and class pickers it cannot click. */
+	friend struct FRulesPageShotAccess;
+
 	enum class EPane : uint8
 	{
 		Standard,
@@ -144,6 +147,9 @@ private:
 	bool bRebuildQueued = false;
 	/** The prefix typed next to "Add type..." in a custom naming table. */
 	FString NewPrefix;
+	/** The custom naming table is unfolded, and what its filter box holds. Both reset when another pane or tab is shown. */
+	bool bNameTableOpen = false;
+	FString NameFilter;
 
 	/** The "+ Add override" strip is open, with the scope picked so far. */
 	bool bAdding = false;

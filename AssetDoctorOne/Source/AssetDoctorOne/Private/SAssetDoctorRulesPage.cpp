@@ -22,6 +22,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -524,6 +525,11 @@ void SAssetDoctorRulesPage::Rebuild()
 {
 	const FString Key = FString::Printf(TEXT("%d|%s|%d"), int32(Shown), *SelectedStandard, SelectedEntry);
 	const float Offset = PaneScroll.IsValid() && Key == BuiltKey ? PaneScroll->GetScrollOffset() : 0.f;
+	if (Key != BuiltKey)
+	{
+		bNameTableOpen = false;
+		NameFilter.Reset();
+	}
 	BuiltKey = Key;
 	const TSharedRef<SWidget> Content = Shown == EPane::ExcludedFolders ? MakeExcludedPane() : Shown == EPane::More ? MakeMorePane() : MakeStandardPane();
 	Host->SetContent(
@@ -1124,10 +1130,79 @@ void SAssetDoctorRulesPage::AddParamRows(int32 Index, const AssetDoctor::FParam&
 TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index)
 {
 	const AssetDoctor::FEntry& Entry = Model.Entries[std::size_t(Index)];
-	// The label column takes the width of the longest label, then the prefix and suffix boxes and the "x".
-	const TSharedRef<SGridPanel> Rows = SNew(SGridPanel);
-	for (int32 Row = 0; Row < int32(Entry.NameTable.size()); ++Row)
+	const int32 Total = int32(Entry.NameTable.size());
+	// About ninety rows, one per asset type: folded into one line until asked for, so the parameters and rules below stay in view.
+	// One line that wraps: in a narrow window the filter box goes under the summary instead of past the edge.
+	const TSharedRef<SWrapBox> Summary = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8.f, 4.f));
+	Summary->AddSlot().VAlign(VAlign_Center)
+	[
+		SNew(STextBlock)
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		.Text(FText::Format(Tr(TEXT("Custom prefix table · {0} types"), TEXT("自定义前缀表 · {0} 个类型")), FText::AsNumber(Total)))
+	];
+	Summary->AddSlot().VAlign(VAlign_Center)
+	[
+		SNew(SButton)
+		.Text(bNameTableOpen ? Tr(TEXT("Hide table"), TEXT("收起")) : Tr(TEXT("Edit table"), TEXT("展开编辑")))
+		.OnClicked_Lambda([this]() { bNameTableOpen = !bNameTableOpen; RequestRebuild(); return FReply::Handled(); })
+	];
+	if (!bNameTableOpen)
 	{
+		return Summary;
+	}
+
+	// What the filter looks in, per row: the type, its parent, the prefix and the suffix.
+	const TSharedRef<TArray<FString>> Haystacks = MakeShared<TArray<FString>>();
+	for (const AssetDoctor::FNameRow& Each : Entry.NameTable)
+	{
+		Haystacks->Add(FromUtf8(AssetDoctor::SelectorLabel(Each.AssetClass) + " " + AssetDoctor::SelectorLabel(Each.ParentClass) + " " + Each.Prefix + " " + Each.Suffix));
+	}
+	const TFunction<bool(int32)> Matches = [this, Haystacks](int32 Row)
+	{
+		const FString Query = NameFilter.TrimStartAndEnd();
+		return Query.IsEmpty() || (*Haystacks)[Row].Contains(Query);
+	};
+	const TFunction<int32()> CountShown = [Matches, Total]()
+	{
+		int32 Shown = 0;
+		for (int32 Row = 0; Row < Total; ++Row)
+		{
+			Shown += Matches(Row) ? 1 : 0;
+		}
+		return Shown;
+	};
+	Summary->AddSlot().VAlign(VAlign_Center)
+	[
+		SNew(SBox).WidthOverride(220.f)
+		[
+			SNew(SSearchBox)
+			.InitialText(FText::FromString(NameFilter))
+			.HintText(Tr(TEXT("Filter by type or prefix"), TEXT("按类型或前缀筛选")))
+			// Typing only hides rows, without rebuilding the page, so the box keeps its focus.
+			.OnTextChanged_Lambda([this](const FText& Text) { NameFilter = Text.ToString(); })
+		]
+	];
+	Summary->AddSlot().VAlign(VAlign_Center)
+	[
+		SNew(STextBlock)
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		.Text_Lambda([this, CountShown, Total]()
+		{
+			return NameFilter.TrimStartAndEnd().IsEmpty() ? FText::GetEmpty()
+				: FText::Format(Tr(TEXT("{0} of {1}"), TEXT("显示 {0} / {1}")), FText::AsNumber(CountShown()), FText::AsNumber(Total));
+		})
+	];
+
+	// The label column takes the width of the longest label, then the prefix and suffix boxes and the "x".
+	// A row the filter leaves out is collapsed cell by cell; the grid gives a collapsed cell no room.
+	const TSharedRef<SGridPanel> Rows = SNew(SGridPanel);
+	const auto Cell = [Matches](int32 Row, const TSharedRef<SWidget>& Content) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox).Visibility_Lambda([Matches, Row]() { return Matches(Row) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })[ Content ];
+	};
+	for (int32 Row = 0; Row < Total; ++Row)
+	{
+
 		const AssetDoctor::FNameRow& Each = Entry.NameTable[std::size_t(Row)];
 		const FString Class = FromUtf8(Each.AssetClass);
 		// Several Blueprint rows differ only by their parent class, so the label names it.
@@ -1140,11 +1215,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index)
 		const std::string Prefix = Each.Prefix;
 		Rows->AddSlot(0, Row).VAlign(VAlign_Center).Padding(0.f, 2.f, 12.f, 2.f)
 		[
-			SNew(STextBlock).Text(Label).ToolTipText(FText::FromString(Tip))
+			Cell(Row, SNew(STextBlock).Text(Label).ToolTipText(FText::FromString(Tip)))
 		];
 		Rows->AddSlot(1, Row).VAlign(VAlign_Center).Padding(0.f, 2.f, 8.f, 2.f)
 		[
-			MakeValueBox(FromUtf8(Each.Prefix), Tr(TEXT("prefix"), TEXT("前缀")), 100,
+			Cell(Row, MakeValueBox(FromUtf8(Each.Prefix), Tr(TEXT("prefix"), TEXT("前缀")), 100,
 				[Suffix, Hint](const FString& Text) { return Text.IsEmpty() && Suffix.empty() ? Hint : FText::GetEmpty(); },
 				[this, Index, Row](const FString& Text)
 				{
@@ -1159,11 +1234,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index)
 							}
 						}
 					});
-				})
+				}))
 		];
 		Rows->AddSlot(2, Row).VAlign(VAlign_Center).Padding(0.f, 2.f, 8.f, 2.f)
 		[
-			MakeValueBox(FromUtf8(Each.Suffix), Tr(TEXT("suffix"), TEXT("后缀")), 100,
+			Cell(Row, MakeValueBox(FromUtf8(Each.Suffix), Tr(TEXT("suffix"), TEXT("后缀")), 100,
 				[Prefix, Hint](const FString& Text) { return Text.IsEmpty() && Prefix.empty() ? Hint : FText::GetEmpty(); },
 				[this, Index, Row](const FString& Text)
 				{
@@ -1178,11 +1253,11 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index)
 							}
 						}
 					});
-				})
+				}))
 		];
 		Rows->AddSlot(3, Row).VAlign(VAlign_Center).Padding(0.f, 2.f)
 		[
-			SNew(SButton)
+			Cell(Row, SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "NoBorder")
 			.ContentPadding(FMargin(4.f, 0.f))
 			.ToolTipText(Tr(TEXT("Remove"), TEXT("移除")))
@@ -1193,12 +1268,20 @@ TSharedRef<SWidget> SAssetDoctorRulesPage::MakeNameTable(int32 Index)
 			})
 			[
 				SNew(STextBlock).Text(FText::FromString(TEXT("×"))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-			]
+			])
 		];
 	}
 	// A new row: the prefix first, then the type that gets it.
 	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[ Summary ]
 		+ SVerticalBox::Slot().AutoHeight()[ Rows ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Visibility_Lambda([CountShown]() { return CountShown() == 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Text(Tr(TEXT("No type matches."), TEXT("没有匹配的类型。")))
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
 		[
 			SNew(SHorizontalBox)

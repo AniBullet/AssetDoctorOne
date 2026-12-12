@@ -157,7 +157,9 @@ Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不�
   `SComboButton::ButtonStyle(FAppStyle::Get(), "NoBorder")`（严重级别下拉去框，只留彩色文字和箭头；`HAlign` 默认就是 `HAlign_Fill`，两版头文件里核对过）；
   `FAppStyle::GetBrush("NoBorder")` 当“什么都不画”的刷子（未选中的列表行、页签下划线）；`FCoreStyle::GetDefaultFontStyle("Bold", 12)` 做窗格标题；
   `SCheckBox` 的内容里放文字和小标，整行标题可点、悬停显示规则 id 与原因；`SButton::SimulateClick`（自动化测试里点“+ 单独设置”）；
-  没验证的：窄窗口（右栏窄于约 600 px）下的样子——自定义命名表一行约 520 px（标签列取最长的“Blueprint, parent GameplayCueNotify_Actor”），右栏只有竖向滚动，窄了会被截断；勾选框的对勾在离屏渲染里画不出来（已勾的显示成实心蓝块，和已存在的截图一致），真实编辑器里的对勾没有对过；下拉菜单展开后的样子、悬停与按下状态没有离屏渲染过
+  自定义命名前缀表默认折成一行摘要，“展开编辑”后上方有 `SSearchBox`（`InitialText`、`HintText`、`OnTextChanged`）筛选；筛掉的行每个格子包一层 `SBox` 设 `Collapsed`，靠 `SGridPanel` 不给折叠的格子留位置（凭记忆，`Dev.ps1 shot` 的 `07c_table_filtered` 图里看）；
+  没验证的：窄窗口（右栏窄于约 600 px）下展开的前缀表——一行约 520 px（标签列取最长的“Blueprint, parent GameplayCueNotify_Actor”），右栏只有竖向滚动，窄了会被截断（`Dev.ps1 shot` 的 `07d_table_narrow` 图）；勾选框的对勾在离屏渲染里画不出来（已勾的显示成实心蓝块，和已存在的截图一致），真实编辑器里的对勾没有对过；下拉菜单展开后的样子、悬停与按下状态没有离屏渲染过
+- 截图测试（`AssetDoctorOne.UiShot`，`Dev.ps1 shot`）：`FWidgetRenderer(true, true)` 加 `CreateTargetFor(Size, TF_Bilinear, false)` 颜色才对（5.9 上试过四种组合）；`GUsingNullRHI` 在 `RHI.h` 里声明，5.1–5.9 都在（凭记忆，由编译确认）；`SMenuAnchor::OnGetMenuContent`、`SEditableTextBox::OnEditableTextChanged / OnEditableTextCommitted` 是受保护成员，测试用派生类取成员指针拿到，引擎改名会编译失败
 - 只改大小写的重命名（`sm_Rock` → `SM_Rock`）在 Windows 上能成功
 - 插件类型的类路径（Niagara、Control Rig、媒体等）
 - `UUserDefinedStruct` 在新版本搬到了 CoreUObject（规则里两个路径都列了）

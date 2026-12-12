@@ -141,6 +141,9 @@
   .ntable code { font:12px Consolas,Menlo,monospace; color:var(--dim); }
   .ntable input { width:100px; padding:1px 8px; }
   .ntable button { padding:0; }
+  .ntable .nrow { display:contents; }
+  .tsum { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0 0 4px; }
+  .tsum input { width:200px; }
   .rule { display:flex; align-items:center; gap:8px; height:28px; }
   .rule > label { flex:1; display:flex; align-items:center; gap:8px; min-width:0; }
   .rule.off .rt { color:var(--dim); }
@@ -287,7 +290,7 @@ unreal.AssetDoctorLibrary.fix_naming(["/Game/Env"])
     <tr><td>导出</td><td>一个下拉：HTML 报告、JSON 文件、复制 JSON、复制诊断信息。</td><td>给人、给脚本、给 AI、给反馈问题，各有一条最短的路。</td></tr>
     <tr><td>规则页：左选右改</td><td>面板第二个页签。左边一列规范（名称、开着几条规则 / “关”、深度检查标一下），右边是选中规范的全部内容：标题和“启用”、范围页签、参数、规则。“不检查的文件夹”和“更多”排在列表末尾。没有配置文件时顶上写“使用插件内置默认”，改过后写出文件路径。</td><td>一次只看一个规范，页面上只剩下一种东西可点；新人点一圈就知道项目约定了什么；零文件的状态看得见。</td></tr>
     <tr><td>规则页：范围页签</td><td>每个规范的条目按文件里的顺序排成页签，第一个是“全部资产”；最后的“+ 单独设置”展开一条小条：选文件夹和类型，点“添加”后新页签直接选中。单独设置的页签下面显示范围，可以改，也可以“删除这个单独设置”。</td><td>“UI 文件夹的贴图不查 2 的幂”只要选范围再取消一个勾；范围永远在眼前，不会和总览表里的重复文字混在一起。</td></tr>
-    <tr><td>规则页：参数和规则</td><td>参数是一张两列表：灰色标签对齐，下拉最小 160 宽，选“自定义…”才出现输入框，命名方案自定义才出现前缀表。规则每条 28 高：勾选框、名称（悬停看规则 id 和原因）、“可自动修复”“深度”小标，右边严重级别一律同宽，用颜色区分，关着的规则显示灰色“关”。条目关掉时参数和规则仍显示，但不能改。</td><td>以选择为主，不用记字段名，也不用手打路径；一列同宽的控件看起来整齐。</td></tr>
+    <tr><td>规则页：参数和规则</td><td>参数是一张两列表：灰色标签对齐，下拉最小 160 宽，选“自定义…”才出现输入框；命名方案自定义时，前缀表先折成一行摘要（“自定义前缀表 · N 个类型”），点“展开编辑”才出现，上方有筛选框，按类型或前缀过滤。规则每条 28 高：勾选框、名称（悬停看规则 id 和原因）、“可自动修复”“深度”小标，右边严重级别一律同宽，用颜色区分，关着的规则显示灰色“关”。条目关掉时参数和规则仍显示，但不能改。</td><td>以选择为主，不用记字段名，也不用手打路径；一列同宽的控件看起来整齐。前缀表有九十来行，展开放在中间会把下面的参数和规则推出一屏，所以默认收起。</td></tr>
     <tr><td>规则页：恢复默认</td><td>顶上右侧的按钮，先确认，再删掉配置文件、回到内置默认。没改过时按钮是灰的。</td><td>改乱了能重来；也是删文件即还原的那条约定。</td></tr>
     <tr><td>规则页：更多</td><td>忽略的资产和问题数（结果页的“忽略”写在这里）、优先级怎么算、可展开的 Profile.json 预览。</td><td>人和 AI 看到的是同一份内容，团队改动在版本控制里能看 diff。</td></tr>
   </table>
@@ -579,7 +582,7 @@ const PREFIX_SEED = [['StaticMesh', 'SM_'], ['SkeletalMesh', 'SK_'], ['Texture2D
 const STD = id => STANDARDS.find(s => s.id === id);
 const tablePid = e => STD(e.std).params.find(x => x.options.some(o => o.custom === 'table')).id;
 
-let profile, touched, sel, selEntry, adding, picker, resetAsk, uid = 0;
+let profile, touched, sel, selEntry, adding, picker, resetAsk, uid = 0, tableOpen = false, tableQuery = '';
 function defaultEntry(std, scope) {
   const s = typeof std === 'string' ? STD(std) : std;
   return { id:++uid, std:s.id, folders:[...(scope?.folders || [])], types:[...(scope?.types || [])], enabled:true,
@@ -634,7 +637,7 @@ const chips = list => list.length ? list.map(x => `<span class="chip">${esc(x)}<
 const baseOf = std => profile.entries.find(e => e.std === std && !e.folders.length && !e.types.length);
 const entriesOf = std => profile.entries.filter(e => e.std === std);
 const curEntry = () => STD(sel) && selEntry != null ? entryById(selEntry) : null;
-function selectNav(id) { sel = id; adding = null; selEntry = STD(id) ? (baseOf(id) || {}).id ?? null : null; }
+function selectNav(id) { sel = id; adding = null; tableOpen = false; tableQuery = ''; selEntry = STD(id) ? (baseOf(id) || {}).id ?? null : null; }
 
 function renderNav() {
   const row = (id, title, cnt, cls = '', extra = '') => `<button data-nav="${id}" class="${sel === id ? 'on' : ''} ${cls}"><span class="n">${esc(title)}${extra}</span><span class="dim small cnt">${cnt}</span></button>`;
@@ -656,11 +659,20 @@ function paramsHtml(e) {
     h += `</div>`;
     if (o.custom === 'table') {
       const used = new Set(e.custom[p.id].map(r => r[0]));
-      h += `<span></span><div><div class="ntable" id="prefixTable">` + e.custom[p.id].map(([t, pre, suf]) => `<span data-type="${esc(t)}" class="trow"><code>${esc(t)}</code></span>` +
-        `<input type="text" data-prefix="${esc(t)}" value="${esc(pre)}" placeholder="${T('prefix', '前缀')}"><input type="text" data-suffix="${esc(t)}" value="${esc(suf || '')}" placeholder="${T('suffix', '后缀')}">` +
-        `<button class="btn ghost" data-act="rmPrefix" data-type="${esc(t)}" title="${T('Remove', '移除')}">×</button>`).join('') + `</div>` +
-        `<div class="ctl"><input type="text" id="newPrefixValue" size="8" placeholder="${T('prefix for the new type', '新类型的前缀')}"><select id="newPrefixType">${TYPES.filter(t => !used.has(t.id)).map(t => `<option value="${t.id}">${t.id}${t.project ? ' ★' : ''}</option>`).join('')}</select>` +
-        `<button class="btn" id="addPrefixBtn">${T('Add type', '添加类型')}</button><span class="dim small">${T('★ = a class from your project', '★ = 项目自己的类')}</span></div></div>`;
+      const rows = e.custom[p.id];
+      // The table is long (one row per asset type): it starts folded into one line, so the parameters and rules below stay in view.
+      h += `<span></span><div id="prefixBlock"><div class="tsum"><span class="dim" id="tableSummary">${T(`Custom prefix table · ${rows.length} types`, `自定义前缀表 · ${rows.length} 个类型`)}</span>` +
+        `<button class="btn" id="tableToggle">${tableOpen ? T('Hide table', '收起') : T('Edit table', '展开编辑')}</button>` +
+        (tableOpen ? `<input type="text" id="tableFilter" value="${esc(tableQuery)}" placeholder="${T('Filter by type or prefix', '按类型或前缀筛选')}"><span class="dim small" id="tableCount"></span>` : '') + `</div>`;
+      if (tableOpen) {
+        h += `<div class="ntable" id="prefixTable">` + rows.map(([t, pre, suf]) => `<div class="nrow" data-row="${esc(t)}" data-match="${esc((t + ' ' + pre + ' ' + (suf || '')).toLowerCase())}"><span data-type="${esc(t)}" class="trow"><code>${esc(t)}</code></span>` +
+          `<input type="text" data-prefix="${esc(t)}" value="${esc(pre)}" placeholder="${T('prefix', '前缀')}"><input type="text" data-suffix="${esc(t)}" value="${esc(suf || '')}" placeholder="${T('suffix', '后缀')}">` +
+          `<button class="btn ghost" data-act="rmPrefix" data-type="${esc(t)}" title="${T('Remove', '移除')}">×</button></div>`).join('') + `</div>` +
+          `<p class="dim small" id="tableNone" hidden>${T('No type matches.', '没有匹配的类型。')}</p>` +
+          `<div class="ctl"><input type="text" id="newPrefixValue" size="8" placeholder="${T('prefix for the new type', '新类型的前缀')}"><select id="newPrefixType">${TYPES.filter(t => !used.has(t.id)).map(t => `<option value="${t.id}">${t.id}${t.project ? ' ★' : ''}</option>`).join('')}</select>` +
+          `<button class="btn" id="addPrefixBtn">${T('Add type', '添加类型')}</button><span class="dim small">${T('★ = a class from your project', '★ = 项目自己的类')}</span></div>`;
+      }
+      h += `</div>`;
     }
     return h;
   }).join('') + `</div></section>`;
@@ -727,7 +739,16 @@ function renderRules() {
   const pane = $('pane'), keep = pane.scrollTop;
   pane.innerHTML = sel === '_excluded' ? excludedHtml() : sel === '_more' ? moreHtml() : standardHtml();
   pane.scrollTop = keep;
+  filterTable();
   renderNav(); renderState(); renderPicker();
+}
+function filterTable() { // hides the rows that do not match, without rebuilding, so the filter box keeps its focus
+  if (!$('prefixTable')) return;
+  const q = tableQuery.trim().toLowerCase(), rows = [...document.querySelectorAll('#prefixTable .nrow')];
+  let shown = 0;
+  rows.forEach(r => { const on = !q || r.dataset.match.includes(q); r.style.display = on ? '' : 'none'; shown += on; });
+  $('tableCount').textContent = q ? T(`${shown} of ${rows.length}`, `显示 ${shown} / ${rows.length}`) : '';
+  $('tableNone').hidden = shown > 0;
 }
 function refreshLight() { // typing in a box only updates the file state and the red outline, so the box keeps its focus
   document.querySelectorAll('#pane input[data-custom]').forEach(inp => { const e = curEntry(); if (e) inp.classList.toggle('bad', customBad(e, STD(e.std).params.find(p => p.id === inp.dataset.custom))); });
@@ -759,13 +780,14 @@ $('rulesPage').addEventListener('click', ev => {
   const t = ev.target.closest('button'); if (!t) return;
   const act = t.dataset.act, e = curEntry(), inAdd = !!t.closest('#addPanel');
   if (t.dataset.nav !== undefined) { selectNav(t.dataset.nav); renderRules(); }
-  else if (t.dataset.tab !== undefined) { selEntry = t.dataset.tab === '' ? null : +t.dataset.tab; adding = null; renderRules(); }
+  else if (t.dataset.tab !== undefined) { selEntry = t.dataset.tab === '' ? null : +t.dataset.tab; adding = null; tableOpen = false; tableQuery = ''; renderRules(); }
   else if (act === 'addScope') { adding = adding ? null : { folders:[], types:[] }; renderRules(); }
   else if (t.id === 'addCancel') { adding = null; renderRules(); }
   else if (t.id === 'addConfirm') { const ne = defaultEntry(sel, adding); profile.entries.push(ne); selEntry = ne.id; adding = null; touch(); renderRules(); }
   else if (t.id === 'addBase') { const ne = defaultEntry(sel); profile.entries.unshift(ne); selEntry = ne.id; touch(); renderRules(); }
   else if (t.id === 'addPrefixBtn') { const type = $('newPrefixType').value, v = $('newPrefixValue').value.trim(); if (!v) return toast(T('Type a prefix first', '先填前缀'));
     const pid = tablePid(e); e.custom[pid] = e.custom[pid].filter(r => r[0] !== type).concat([[type, v, '']]); touch(); renderRules(); }
+  else if (t.id === 'tableToggle') { tableOpen = !tableOpen; renderRules(); }
   else if (act === 'rmPrefix') { const pid = tablePid(e); e.custom[pid] = e.custom[pid].filter(r => r[0] !== t.dataset.type); touch(); renderRules(); }
   else if (act === 'pickFolders') { const tgt = inAdd ? adding : e; openPicker('folders', tgt.folders, v => { tgt.folders = v; if (!inAdd) touch(); }); }
   else if (act === 'pickTypes') { const tgt = inAdd ? adding : e; openPicker('types', tgt.types, v => { tgt.types = v; if (!inAdd) touch(); }); }
@@ -792,6 +814,7 @@ $('rulesPage').addEventListener('change', ev => {
 $('rulesPage').addEventListener('input', ev => {
   const t = ev.target, e = curEntry();
   if (!e || !t.closest('#pane')) return;
+  if (t.id === 'tableFilter') { tableQuery = t.value; filterTable(); return; }
   if (t.dataset.custom) e.custom[t.dataset.custom] = t.value;
   else if (t.dataset.prefix) { const row = e.custom[tablePid(e)].find(r => r[0] === t.dataset.prefix); if (row) row[1] = t.value; }
   else if (t.dataset.suffix) { const row = e.custom[tablePid(e)].find(r => r[0] === t.dataset.suffix); if (row) row[2] = t.value; }

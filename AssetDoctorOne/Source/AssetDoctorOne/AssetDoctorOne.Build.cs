@@ -29,11 +29,14 @@ public class AssetDoctorOne : ModuleRules
 			"InputCore",
 			"Json",
 			"Projects",
+			"RenderCore", // the screenshot test (Tests/AssetDoctorUiShotTests.cpp): FlushRenderingCommands
+			"RHI", // the screenshot test skips itself under GUsingNullRHI
 			"Settings",
 			"Slate",
 			"SourceControl",
 			"SlateCore",
 			"ToolMenus",
+			"UMG", // the screenshot test: FWidgetRenderer
 			"UnrealEd",
 			"WorkspaceMenuStructure",
 		});
