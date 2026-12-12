@@ -411,7 +411,7 @@ namespace AssetDoctor
 					Table.push_back(std::move(Row));
 				}
 			}
-			S.bCustomNamingTable = !SameTable(Table, DefaultNameRows());
+			S.bCustomNamingTable = !SameTable(Table, EpicAllarNameRows());
 			if (S.bCustomNamingTable)
 			{
 				S.NamingTable = std::move(Table);

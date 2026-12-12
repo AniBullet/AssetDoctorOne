@@ -136,7 +136,7 @@ bool FAssetDoctorRulesPageTest::RunTest(const FString& Parameters)
 			ChooseCustom(Profile.Entries[Row], *CatalogDetail::FindParam("Texture", "suffixes"), {});
 			SetCustomText(Profile.Entries[Row], *CatalogDetail::FindParam("Texture", "suffixes"), "_A, _B");
 			const std::size_t Naming = IndexOfStandard(Profile, "Naming");
-			ChooseCustom(Profile.Entries[Naming], *CatalogDetail::FindParam("Naming", "scheme"), DefaultNameRows());
+			ChooseCustom(Profile.Entries[Naming], *CatalogDetail::FindParam("Naming", "scheme"), EpicAllarNameRows());
 			const std::size_t Sound = IndexOfStandard(Profile, "Sound");
 			ChooseCustom(Profile.Entries[Sound], *CatalogDetail::FindParam("Sound", "sampleRates"), {});
 			SetCustomText(Profile.Entries[Sound], *CatalogDetail::FindParam("Sound", "sampleRates"), "32000, 48000");

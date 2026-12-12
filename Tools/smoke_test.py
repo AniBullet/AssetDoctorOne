@@ -257,6 +257,18 @@ def automation_checks(expect, library):
         same = json.loads(api.scan_to_json_with_profile([ROOT], False, ""))
         expect(issue_set(same) == normal, "profile file argument: an empty path is the project's own profile")
 
+        # HTML report for people: written where asked, from the same scan
+        html_target = os.path.join(folder, "sub", "report.html")
+        html_path = api.scan_to_html([ROOT], False, html_target, trial)
+        with open(html_path, encoding="utf-8-sig") as handle:
+            html = handle.read()
+        expect(os.path.normcase(os.path.normpath(html_path)) == os.path.normcase(os.path.normpath(html_target)) and html.startswith("<!DOCTYPE html>"),
+               "html: scan_to_html writes the report where asked, folders created (got %s)" % html_path)
+        default_html = api.scan_to_html([ROOT], False, "", "")
+        expect(default_html.endswith(".html") and "AssetDoctorOne" in default_html and os.path.exists(default_html), "html: an empty path writes under Saved/AssetDoctorOne (got %s)" % default_html)
+        expect(api.scan_to_html([ROOT], False, html_target, missing) == "", "html: an unusable profile file writes nothing")
+        os.remove(default_html)
+
         # "Ignore" writes the project's own profile file, never the file a scan was given
         with open(trial, "rb") as handle:
             trial_bytes = handle.read()
@@ -656,7 +668,7 @@ def skill_checks(expect, library):
 
         # step 2: the schemes come from the catalog
         scheme = [param for item in json.loads(api.list_standards())["standards"] if item["id"] == "Naming" for param in item["params"] if param["id"] == "scheme"][0]
-        expect([option["value"] for option in scheme["options"]] == ["EpicAllar", "Epic"], "skill step 2: the catalog lists the naming schemes (got %s)" % scheme["options"])
+        expect([option["value"] for option in scheme["options"]] == ["Epic", "EpicAllar"], "skill step 2: the catalog lists the naming schemes (got %s)" % scheme["options"])
 
         # step 3 and 4: the example of the document, as written (its folder pointed at the sample), is valid
         profile = os.path.join(folder, "Profile.json")

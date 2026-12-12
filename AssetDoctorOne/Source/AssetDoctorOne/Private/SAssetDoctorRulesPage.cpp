@@ -2,6 +2,7 @@
 
 #include "SAssetDoctorRulesPage.h"
 
+#include "AssetDoctorStyle.h"
 #include "AssetDoctorText.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -37,10 +38,13 @@ using AssetDoctor::Tr;
 // A named namespace: a unity build merges this file with the panel, which has its own helpers and colors.
 namespace RulesPageLocal
 {
-	const FLinearColor PageWarning(1.f, 0.6f, 0.3f);
-	const FLinearColor PageError(1.f, 0.37f, 0.37f);
-	const FLinearColor PageInfo(0.44f, 0.7f, 1.f);
-	const FLinearColor PageGood(0.37f, 0.85f, 0.48f);
+	// Flat, ChipBrush, Line, Nothing and the accents are shared with the panel.
+	using namespace AssetDoctorStyle;
+
+	const FLinearColor PageWarning = AssetDoctorStyle::Orange();
+	const FLinearColor PageError = AssetDoctorStyle::Red();
+	const FLinearColor PageInfo = AssetDoctorStyle::Info();
+	const FLinearColor PageGood = AssetDoctorStyle::Green();
 
 	const TCHAR* const ProfileName = TEXT("Config/AssetDoctorOne/Profile.json");
 
@@ -121,35 +125,6 @@ namespace RulesPageLocal
 	// A severity dropdown keeps one width whatever it says, so a column of them lines up.
 	constexpr float LevelWidth = 140.f;
 	constexpr float DropdownMinWidth = 160.f;
-
-	/** A flat colour, as the editor draws the same sRGB value (the colour is given in sRGB and converted once). */
-	const FSlateBrush* Flat(const FColor& Color)
-	{
-		static TMap<uint32, TUniquePtr<FSlateColorBrush>> Brushes;
-		TUniquePtr<FSlateColorBrush>& Brush = Brushes.FindOrAdd(Color.DWColor());
-		if (!Brush)
-		{
-			Brush = MakeUnique<FSlateColorBrush>(FLinearColor::FromSRGBColor(Color));
-		}
-		return Brush.Get();
-	}
-
-	/** A pill behind a chip: darker than the pane, with a thin outline. */
-	const FSlateBrush* ChipBrush()
-	{
-		static const FSlateRoundedBoxBrush Brush(FLinearColor::FromSRGBColor(FColor(0x0f, 0x0f, 0x0f)), 10.f, FLinearColor::FromSRGBColor(FColor(0x3a, 0x3a, 0x3a)), 1.f);
-		return &Brush;
-	}
-
-	const FSlateBrush* Nothing()
-	{
-		return FAppStyle::GetBrush("NoBorder");
-	}
-
-	TSharedRef<SWidget> Line(const FColor& Color)
-	{
-		return SNew(SBox).HeightOverride(1.f)[ SNew(SBorder).BorderImage(Flat(Color)) ];
-	}
 
 	TSharedRef<SWidget> Subdued(const FText& Text)
 	{
@@ -576,6 +551,8 @@ void SAssetDoctorRulesPage::Rebuild()
 				]
 			]
 		]);
+	// Rebuild runs from an active timer, inside Paint and after this frame's prepass: measure the new content now, or it is drawn unlaid out for a frame.
+	Host->SlatePrepass(GetPrepassLayoutScaleMultiplier());
 	if (Offset > 0.f)
 	{
 		PaneScroll->SetScrollOffset(Offset);

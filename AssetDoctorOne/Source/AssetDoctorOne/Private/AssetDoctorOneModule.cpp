@@ -117,14 +117,17 @@ private:
 	static const FName StyleName;
 	static TSharedPtr<FSlateStyleSet> Style;
 
-	/** One-colour glyph for the tab and menus (Resources/Icons/Glyph.svg, made by Tools/make_icon.py); Slate tints it like the engine's own icons. */
+	/**
+	 * One-colour glyphs made by Tools/make_icon.py, tinted by Slate like the engine's own icons: Glyph.svg is drawn on a 16 px
+	 * grid for the tab and menus, Toolbar.svg on the 20 px grid of the engine's toolbar icons, so neither is scaled into a blur.
+	 */
 	static void RegisterStyle()
 	{
 		Style = MakeShared<FSlateStyleSet>(StyleName);
 		Style->SetContentRoot(IPluginManager::Get().FindPlugin(TEXT("AssetDoctorOne"))->GetBaseDir() / TEXT("Resources"));
 		const FString Glyph = Style->RootToContentDir(TEXT("Icons/Glyph"), TEXT(".svg"));
 		Style->Set("AssetDoctor.Glyph", new FSlateVectorImageBrush(Glyph, FVector2D(16.f, 16.f)));
-		Style->Set("AssetDoctor.Toolbar", new FSlateVectorImageBrush(Glyph, FVector2D(20.f, 20.f)));
+		Style->Set("AssetDoctor.Toolbar", new FSlateVectorImageBrush(Style->RootToContentDir(TEXT("Icons/Toolbar"), TEXT(".svg")), FVector2D(20.f, 20.f)));
 		FSlateStyleRegistry::RegisterSlateStyle(*Style);
 	}
 

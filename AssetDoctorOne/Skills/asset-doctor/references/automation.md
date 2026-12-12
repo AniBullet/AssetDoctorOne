@@ -1,6 +1,19 @@
 # 自动化入口
 
-三条路径，输出同一份 JSON。
+三条路径，输出同一份 JSON；要给人看的报告另写一份单文件 HTML（摘要 + 按规则分组的问题、原因、怎么修）。
+
+| 功能 | 命令行 | Python（`unreal.AssetDoctorLibrary`） | MCP |
+|:---|:---|:---|:---|
+| 扫描出 JSON | `-Json[=文件]` | `scan_to_json` / `scan_to_json_with_profile` | `asset_doctor_scan` |
+| 扫描出 HTML 报告 | `-Html[=文件]` | `scan_to_html` | `asset_doctor_scan` 加 `html` / `html_file` |
+| 用另一份配置试跑 | `-Profile=文件` | `scan_to_json_with_profile` / `scan_to_html` 的配置参数 | `asset_doctor_scan` 加 `profile_file` |
+| 只拦新增（基线） | `-Baseline` / `-UpdateBaseline` | — | — |
+| 规范目录 | `-ListStandards` | `list_standards` | `asset_doctor_list_standards` |
+| 校验配置文件 | `-ValidateProfile` | `validate_profile` | `asset_doctor_validate_profile` |
+| 建议名 | — | `suggest_name` | `asset_doctor_suggest_name` |
+| 自动修复 | — | `fix_naming` / `fix_all` | `asset_doctor_fix`（`naming_only`） |
+| 忽略、排除、恢复默认 | — | `ignore_issue` / `ignore_asset` / `exclude_folder` / `restore_default_profile` | — |
+| 迁移旧设置 | — | `migrate_legacy_settings` / `delete_legacy_settings` | — |
 
 | 场景 | 用法 |
 |:---|:---|
@@ -18,7 +31,7 @@ UnrealEditor-Cmd.exe "D:\Proj\Proj.uproject" -run=AssetDoctor /Game/Env /Game/Ch
 |:---|:---|:---|
 | `/Game/...` | 要检查的内容文件夹，可多个，含子文件夹 | `/Game` |
 | `-Json[=路径]` | 写 JSON 报告；不给路径则 `Saved/AssetDoctorOne/Report.json`。相对路径从引擎可执行文件所在目录算，写绝对路径 | 不写 |
-| `-Html` | 写 HTML 报告到 `Saved/AssetDoctorOne/` | 不写 |
+| `-Html[=路径]` | 写 HTML 报告；不给路径则 `Saved/AssetDoctorOne/Report_时间.html`。相对路径从项目目录算。写不出去时退出码 `2` | 不写 |
 | `-Deep` | 加跑深度规则（会加载蓝图、静态网格、音频，慢） | 关 |
 | `-FailOn=error\|warning\|info\|none` | 出现该级别及以上问题时退出码为 1 | `error` |
 | `-Baseline=文件` | 该文件（之前的 JSON 报告）里已有的问题视为已知：不列出、不计入退出码 | 不用 |
@@ -50,12 +63,15 @@ report = json.loads(api.scan_to_json(["/Game/Env"], False))        # 第二个�
 trial = json.loads(api.scan_to_json_with_profile(["/Game/Env"], False, "D:/trial.json"))   # 用另一份配置文件扫描，"" = 项目自己的
 catalog = json.loads(api.list_standards())                          # 规范目录
 check = json.loads(api.validate_profile("D:/trial.json"))           # 校验，"" = 项目自己的
+html = api.scan_to_html(["/Game/Env"], False, "D:/out/env.html", "")  # 写 HTML 报告，返回完整路径；"" 路径 = Saved/AssetDoctorOne 下新文件，最后的 "" = 项目自己的配置；写不出返回 ""
 api.suggest_name("/Game/Env/rock")                                  # -> "SM_Rock"，名字没问题时返回 ""
 api.fix_naming(["/Game/Env"])                                       # 只改名，返回改了几个
 api.fix_all(["/Game/Env"])                                          # 改名 + 改设置类修复（法线贴图压缩、数据贴图 sRGB、最大纹理尺寸）+ 删空文件夹
 ```
 
 `fix_naming` 改名后会顺手清理重定向器（编辑器偏好里 `bFixRedirectorsAfterRename` 可关）。稳妥起见之后再存一次：`unreal.EditorAssetLibrary.save_directory("/Game/Env")`。
+
+MCP 的 `asset_doctor_scan` 加 `"html": true`（或 `"html_file": "路径"`）时，同一次扫描顺带写 HTML，返回的 JSON 多一个 `htmlReport`：文件完整路径，写不出时为 `""`。
 
 ## 报告 JSON
 
@@ -112,7 +128,7 @@ api.restore_default_profile()                        # 删除 Profile.json，回
 
 ## 建议流程
 
-1. 扫描拿报告，先看汇总再看 `issues`。
+1. 扫描拿报告，先看汇总再看 `issues`。人要看结果时顺带写 HTML 报告，把路径告诉人。
 2. 有 `suggestedName` 或 `fix` 的交给 `fix_all`（只想改名用 `fix_naming`），然后保存。
 3. 没有 `suggestedName` 的按 `rule` 分类、连同 `howToFix` 汇报给人，不要自己移动文件夹或资产。
 4. 再扫一次确认。

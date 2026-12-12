@@ -221,11 +221,11 @@
     <div class="list" id="list"></div>
 
     <div class="bulk" id="bulk" hidden>
-      <span>批量改建议名</span>
+      <span>批量改新名字</span>
       <input type="text" id="find" placeholder="查找">
       <input type="text" id="repl" placeholder="替换为">
       <button class="btn" id="applyBulk">应用到已勾选</button>
-      <button class="btn ghost" id="resetNames">还原建议名</button>
+      <button class="btn ghost" id="resetNames">还原新名字</button>
     </div>
     <div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn" id="undoBtn" title="把上一次修复改名的资产改回原名。设置类的修改不会撤销。">撤销改名</button><button class="btn" id="redirBtn">知道了</button></div>
     <div class="foot">
@@ -531,7 +531,7 @@ const STANDARDS = [
             rule('Naming.Separators', 'warning', true, false, 'Separators', '分隔符统一成下划线', true),
             rule('Naming.Casing', 'warning', true, false, 'Word casing', '单词首字母大写', true),
             rule('Naming.Characters', 'error', true, false, 'Non-English characters', '非英文字符') ],
-    params:[ { id:'scheme', title:P('Scheme', '方案'), def:'epicAllar', options:[ { v:'epicAllar', label:P('Epic + Allar', 'Epic + Allar') }, { v:'epic', label:P('Epic official', 'Epic 官方') }, CUSTOM('table') ] },
+    params:[ { id:'scheme', title:P('Scheme', '方案'), def:'epic', options:[ { v:'epic', label:P('Epic official', 'Epic 官方') }, { v:'epicAllar', label:P('Epic + community (Allar)', 'Epic + 社区（Allar）') }, CUSTOM('table') ] },
              { id:'legacyPrefixes', title:P('Legacy prefixes', '旧前缀'), def:'common', options:[ { v:'common', label:P('Common (S_, SKM_ …)', '常用（S_、SKM_ …）'), seed:'S_, SKM_, BPI_, TBP_, NS_, NE_, SW_, TEX_, MAT_' }, { v:'none', label:P('None', '不处理') }, CUSTOM('list') ] } ] },
   { id:'Folder', title:P('Folders', '文件夹'), deep:false,
     rules:[ rule('Folder.Characters', 'error', true, false, 'Illegal characters', '非法字符'),

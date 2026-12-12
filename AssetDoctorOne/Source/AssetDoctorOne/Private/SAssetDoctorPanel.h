@@ -8,7 +8,8 @@
 #include "Input/Reply.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/Views/STreeView.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 class SAssetDoctorRulesPage;
 
@@ -23,32 +24,47 @@ struct FAssetDoctorItem
 	FText Problem;
 	/** True while the name is being typed; otherwise the row shows the name with its changes highlighted. */
 	bool bEditing = false;
-	/** Rich text for NewName with the changed characters marked, and the name it was built for. */
-	FString DiffSource;
-	FText DiffMarkup;
 
 	bool CanFix() const { return Issue.CanAutoFix() && Problem.IsEmpty(); }
 	bool WillFix() const { return bChecked && CanFix(); }
 };
 
-/** Tree node: a group header or one issue under it. */
+/** One line of the list: a group header, the "how to fix" band under it, or one issue. */
 struct FAssetDoctorNode
 {
+	enum class EKind : uint8
+	{
+		Group,
+		HowTo,
+		Item,
+	};
+	EKind Kind = EKind::Group;
 	FString GroupKey;
 	FText Title;
 	FText Why;
 	FText HowToFix;
 	TOptional<bool> AutoFix; // set when the group is a rule
 	TArray<TSharedPtr<FAssetDoctorNode>> Children;
-	TSharedPtr<FAssetDoctorItem> Item; // null for group headers
+	/** For a group with a "how to fix" text: the band shown under its header while it is expanded. */
+	TSharedPtr<FAssetDoctorNode> HowTo;
+	TSharedPtr<FAssetDoctorItem> Item; // set for issue lines only
 
-	bool IsGroup() const { return !Item.IsValid(); }
+	bool IsGroup() const { return Kind == EKind::Group; }
 };
 
 enum class EAssetDoctorPage : uint8
 {
 	Results,
 	Rules,
+};
+
+/** What a banner message is: it sets the banner's tint and text colour. */
+enum class EAssetDoctorBannerKind : uint8
+{
+	Success,
+	Info,
+	Warning,
+	Error,
 };
 
 enum class EAssetDoctorGroupBy : uint8
@@ -92,10 +108,12 @@ private:
 	TSharedRef<SWidget> MakeProfileNotice();
 	TSharedRef<SWidget> MakeFooter();
 	TSharedRef<SWidget> MakeSeverityToggle(EAssetDoctorSeverity Severity, const FText& Label, const FLinearColor& Color);
+	TSharedRef<SWidget> MakePageTab(EAssetDoctorPage TabPage, const FText& Label);
 	TSharedRef<SWidget> MakeScanMenu();
 	TSharedRef<ITableRow> MakeRow(FNodePtr Node, const TSharedRef<STableViewBase>& Owner);
 	TSharedRef<SWidget> MakeGroupRow(FNodePtr Node);
-	TSharedRef<SWidget> MakeItemRow(FNodePtr Node);
+	TSharedRef<SWidget> MakeHowToRow(FNodePtr Node);
+	TSharedRef<SWidget> MakeItemRow(FNodePtr Node, TWeakPtr<STableRow<FNodePtr>> Row);
 	TSharedPtr<SWidget> MakeContextMenu();
 
 	// State
@@ -107,6 +125,11 @@ private:
 	bool IsDeepScan() const { return bDeepScan; }
 	void RevalidateNames();
 	void RebuildTree();
+	/** The list's lines from the groups: each header, then (when expanded) its how-to band and its issues. */
+	void RebuildRows();
+	void ToggleGroup(FNodePtr Node);
+	void SetAllExpanded(bool bExpanded);
+	void ShowBanner(const FText& Text, EAssetDoctorBannerKind Kind);
 	bool PassesFilter(const FAssetDoctorItem& Item) const;
 	const FAssetDoctorRuleInfo* FindRule(FName RuleId) const;
 	int32 CountSeverity(EAssetDoctorSeverity Severity) const;
@@ -145,14 +168,18 @@ private:
 	bool bScanning = false;
 	bool bDeepScan = false;
 	bool bShowBulk = false;
-	/** The folders of the last folder scan in an earlier session, offered on the start screen. */
+	/** The folders of the last folder scan (this or an earlier session), offered on the start screen and in the scan menu. */
 	TArray<FString> LastFolders;
+	FText GetLastFoldersLabel() const;
 
 	// Result
 	FAssetDoctorReport Report;
 	TArray<FAssetDoctorRuleInfo> Rules;
 	TArray<FItemPtr> Items;
+	/** The groups, each with its issues as children. */
 	TArray<FNodePtr> RootNodes;
+	/** What the list shows, in order: built from RootNodes and CollapsedGroups. */
+	TArray<FNodePtr> Rows;
 	// Counted once per scan; the texts that show them are polled every frame.
 	int32 SeverityCounts[3] = { 0, 0, 0 };
 	int32 NumFixableTotal = 0;
@@ -171,6 +198,7 @@ private:
 	FString FindText;
 	FString ReplaceText;
 	FText BannerText;
+	EAssetDoctorBannerKind BannerKind = EAssetDoctorBannerKind::Success;
 	/** What is wrong in the profile file of the last scan. Cleared by the next scan. */
 	FText ProfileNotice;
 	TArray<FString> RedirectorFolders;
@@ -178,5 +206,5 @@ private:
 	TArray<FAssetDoctorRename> UndoRenames;
 	TArray<FString> UndoFolders;
 
-	TSharedPtr<STreeView<FNodePtr>> TreeView;
+	TSharedPtr<SListView<FNodePtr>> ListView;
 };

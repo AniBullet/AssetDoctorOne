@@ -48,26 +48,30 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetDoctorDefaultRulesTest, "AssetDoctorOne.N
 
 bool FAssetDoctorDefaultRulesTest::RunTest(const FString& Parameters)
 {
-	TSet<FString> Seen;
-	for (const AssetDoctor::FNameRow& Row : AssetDoctor::DefaultNameRows())
+	for (const std::vector<AssetDoctor::FNameRow>* Table : { &AssetDoctor::EpicNameRows(), &AssetDoctor::EpicAllarNameRows() })
 	{
-		const FString Class = AssetDoctor::FromUtf8(Row.AssetClass);
-		const FString Parent = AssetDoctor::FromUtf8(Row.ParentClass);
-		TestTrue(TEXT("Rule has an asset class"), !Class.IsEmpty());
-
-		bool bDuplicate = false;
-		Seen.Add(Class + TEXT("|") + Parent + TEXT("|") + AssetDoctor::FromUtf8(Row.Prefix) + TEXT("|") + AssetDoctor::FromUtf8(Row.Suffix), &bDuplicate);
-		TestFalse(*FString::Printf(TEXT("Duplicate rule for %s"), *Class), bDuplicate);
-
-		// Core engine classes must resolve; a typo here would silently disable the rule. Plugin classes may be absent.
-		// UserDefinedStruct is listed under both modules because it moved between engine versions.
-		if ((Class.StartsWith(TEXT("/Script/Engine.")) || Class.StartsWith(TEXT("/Script/CoreUObject."))) && !Class.EndsWith(TEXT(".UserDefinedStruct")))
+		TSet<FString> Seen;
+		for (const AssetDoctor::FNameRow& Row : *Table)
 		{
-			TestNotNull(*FString::Printf(TEXT("Class exists: %s"), *Class), FindObject<UClass>(nullptr, *Class));
-		}
-		if (Parent.StartsWith(TEXT("/Script/Engine.")) || Parent.StartsWith(TEXT("/Script/CoreUObject.")))
-		{
-			TestNotNull(*FString::Printf(TEXT("Parent class exists: %s"), *Parent), FindObject<UClass>(nullptr, *Parent));
+			const FString Class = AssetDoctor::FromUtf8(Row.AssetClass);
+			const FString Parent = AssetDoctor::FromUtf8(Row.ParentClass);
+			TestTrue(TEXT("Rule has an asset class"), !Class.IsEmpty());
+
+			bool bDuplicate = false;
+			Seen.Add(Class + TEXT("|") + Parent + TEXT("|") + AssetDoctor::FromUtf8(Row.Prefix) + TEXT("|") + AssetDoctor::FromUtf8(Row.Suffix), &bDuplicate);
+			TestFalse(*FString::Printf(TEXT("Duplicate rule for %s"), *Class), bDuplicate);
+
+			// Core engine classes must resolve; a typo here would silently disable the rule. Plugin classes may be absent.
+			// UserDefinedStruct and ParticleSystem are listed under both modules because they moved between engine versions.
+			if ((Class.StartsWith(TEXT("/Script/Engine.")) || Class.StartsWith(TEXT("/Script/CoreUObject.")))
+				&& !Class.EndsWith(TEXT(".UserDefinedStruct")) && !Class.EndsWith(TEXT(".ParticleSystem")))
+			{
+				TestNotNull(*FString::Printf(TEXT("Class exists: %s"), *Class), FindObject<UClass>(nullptr, *Class));
+			}
+			if (Parent.StartsWith(TEXT("/Script/Engine.")) || Parent.StartsWith(TEXT("/Script/CoreUObject.")))
+			{
+				TestNotNull(*FString::Printf(TEXT("Parent class exists: %s"), *Parent), FindObject<UClass>(nullptr, *Parent));
+			}
 		}
 	}
 	return true;
