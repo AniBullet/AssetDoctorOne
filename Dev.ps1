@@ -5,6 +5,7 @@
 #   .\Dev.ps1 test  -Project D:\Proj\Proj.uproject              run the plugin's automation tests headless
 #   .\Dev.ps1 scan  -Project D:\Proj\Proj.uproject -Folder /Game/Env [-Deep]   run the command line check, write JSON
 #   .\Dev.ps1 smoke -Project D:\Proj\Proj.uproject              end-to-end check: create wrong assets, scan, fix, verify, clean up
+#   .\Dev.ps1 shot  -Project D:\Proj\Proj.uproject              screenshots of the rules page, Chinese and English, into Saved\UiShot
 #   .\Dev.ps1 open  -Project D:\Proj\Proj.uproject              start the editor with verbose plugin logging
 #   .\Dev.ps1 log   -Project D:\Proj\Proj.uproject              print the plugin's lines from the last editor log
 #   .\Dev.ps1 core                                              host tests of the pure C++ core (needs g++ or WSL)
@@ -12,7 +13,7 @@
 # -Project is remembered in .dev-project after the first use. -Engine 5.7 overrides the version in the .uproject.
 
 param(
-    [Parameter(Position = 0)][ValidateSet("link", "build", "test", "scan", "smoke", "open", "log", "core")][string]$Command = "build",
+    [Parameter(Position = 0)][ValidateSet("link", "build", "test", "scan", "smoke", "shot", "open", "log", "core")][string]$Command = "build",
     [string]$Project,
     [string]$Engine,
     [string]$Folder = "/Game",
@@ -103,6 +104,24 @@ switch ($Command) {
         $Lines | ForEach-Object { Write-Host $_ -ForegroundColor $(if ($_ -match "FAIL") { "Red" } else { "Gray" }) }
         if (-not ($Lines -match "\[smoke\] PASSED")) { Stop-WithMessage "Smoke test did not pass. If there is no [smoke] output at all, run .\Dev.ps1 log." }
         Write-Host "Smoke test passed." -ForegroundColor Green
+    }
+    "shot" {
+        # Drawn offscreen with a real renderer (no window opens); under -nullrhi the test skips itself.
+        $Out = Join-Path $ProjectDir "Saved\UiShot"
+        $Report = Join-Path $ProjectDir "Saved\AssetDoctorOne\ShotReport"
+        if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
+        New-Item -ItemType Directory -Path $Out -Force | Out-Null
+        & (Get-EditorCmd) $Project "-ExecCmds=Automation RunTests $PluginName.UiShot; Quit" "-ReportExportPath=$Report" "-UiShotDir=$Out" -RenderOffscreen -unattended -nopause -nosplash -log | Out-Null
+        $Index = Join-Path $Report "index.json"
+        if (-not (Test-Path $Index)) { Show-PluginLog; Stop-WithMessage "No test report was written. See the log lines above." }
+        $Result = Get-Content $Index -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($Test in $Result.tests) {
+            $Test.entries | Where-Object { $_.event.type -eq "Error" } | ForEach-Object { Write-Host "  $($_.event.message)" -ForegroundColor Yellow }
+            $Test.entries | Where-Object { $_.event.message -match "\[uishot\] (background|skipped)" } | ForEach-Object { Write-Host "  $($_.event.message)" }
+        }
+        $Pngs = @(Get-ChildItem $Out -Filter *.png)
+        Write-Host "$($Pngs.Count) screenshots in $Out (zh_* and en_*, each with a .txt of its texts)" -ForegroundColor $(if ($Result.failed -eq 0 -and $Pngs.Count -gt 0) { "Green" } else { "Red" })
+        if ($Result.failed -ne 0 -or $Pngs.Count -eq 0) { exit 1 }
     }
     "open" {
         $Editor = Join-Path (Get-EngineDir) "Engine\Binaries\Win64\UnrealEditor.exe"

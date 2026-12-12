@@ -2371,8 +2371,7 @@ static void ProfileEditCases()
 		ApplyProfile(Root, Profile);
 		const std::string After = ToProfileText(Root);
 		std::size_t Different = 0;
-		std::size_t Lines = 0;
-		for (std::size_t A = 0, B = 0; A < Before.size() && B < After.size(); ++Lines)
+		for (std::size_t A = 0, B = 0; A < Before.size() && B < After.size();)
 		{
 			const std::size_t EndA = Before.find('\n', A);
 			const std::size_t EndB = After.find('\n', B);
