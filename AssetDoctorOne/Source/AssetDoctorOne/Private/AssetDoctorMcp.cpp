@@ -185,7 +185,15 @@ namespace
 			Params->TryGetStringField(TEXT("profile_file"), ProfileFile);
 		}
 
-		TSharedPtr<FJsonObject> Report = ParseObject(UAssetDoctorLibrary::ScanToJsonWithProfile(Folders, ReadBool(Params, TEXT("deep")), ProfileFile));
+		// An HTML report for people comes from the same scan: html_file names the file, html alone takes a new one under Saved/AssetDoctorOne.
+		FString HtmlFile;
+		if (Params.IsValid())
+		{
+			Params->TryGetStringField(TEXT("html_file"), HtmlFile);
+		}
+		const bool bHtml = ReadBool(Params, TEXT("html")) || !HtmlFile.IsEmpty();
+		FString HtmlWritten;
+		TSharedPtr<FJsonObject> Report = ParseObject(UAssetDoctorLibrary::ScanToJsonAndHtml(Folders, ReadBool(Params, TEXT("deep")), ProfileFile, bHtml, HtmlFile, HtmlWritten));
 		if (!Report.IsValid())
 		{
 			return UE::ModelContextProtocol::MakeErrorResult(TEXT("The scan produced no report; see LogAssetDoctor in the Output Log."));
@@ -203,6 +211,11 @@ namespace
 			TArray<TSharedPtr<FJsonValue>> Shown(Issues->GetData(), Limit);
 			Report->SetNumberField(TEXT("issuesOmitted"), Issues->Num() - Limit);
 			Report->SetArrayField(TEXT("issues"), Shown);
+		}
+		if (bHtml)
+		{
+			// The full path of the written file, or "" when it could not be written.
+			Report->SetStringField(TEXT("htmlReport"), HtmlWritten);
 		}
 		return UE::ModelContextProtocol::MakeTextResult(WriteObject(Report.ToSharedRef()));
 	}
@@ -282,7 +295,7 @@ void AssetDoctorMcp::Register()
 	Tools.Add(MakeShared<FAssetDoctorTool>(TEXT("asset_doctor_scan"),
 		TEXT("Check Unreal assets against the project's naming and content conventions (Asset Doctor One): asset name prefixes and suffixes, ")
 		TEXT("casing, folder names, path length, texture size and settings, meshes without LODs, empty folders, broken references, leftover redirectors. ")
-		TEXT("Read-only; uses the Asset Registry and does not load assets unless deep is true. Returns a JSON report: summary counts, then issues. ")
+		TEXT("Changes no asset (only the HTML report file, when asked for); uses the Asset Registry and does not load assets unless deep is true. Returns a JSON report: summary counts, then issues. ")
 		TEXT("An issue with suggestedName or fix can be fixed by asset_doctor_fix; the others need a person, report them with their howToFix. ")
 		TEXT("Branch on rule and field names, which are stable; title, detail and howToFix are prose in the editor's language."),
 		ObjectSchema({
@@ -290,6 +303,8 @@ void AssetDoctorMcp::Register()
 			{ TEXT("deep"), Property(TEXT("boolean"), TEXT("Also run the rules that load assets: Blueprint compile state, loose nodes, function size, lightmap UVs, sound sample rates. Slow on big folders. Default false.")) },
 			{ TEXT("max_issues"), Property(TEXT("integer"), TEXT("Most issues to list; the summary still counts all of them. Default 200.")) },
 			{ TEXT("profile_file"), Property(TEXT("string"), TEXT("Check against this profile file instead of the project's own, to try a new convention before it goes live. A path; relative paths are taken from the project folder. An error, with the check result, when the file is missing or is not JSON.")) },
+			{ TEXT("html"), Property(TEXT("boolean"), TEXT("Also write a standalone HTML report for people (summary, issues by rule with why and how to fix) under Saved/AssetDoctorOne. The reply's htmlReport is its full path. Default false.")) },
+			{ TEXT("html_file"), Property(TEXT("string"), TEXT("Write the HTML report to this file instead (implies html). Relative paths are taken from the project folder.")) },
 		}, {}),
 		true, &Scan));
 

@@ -57,7 +57,7 @@ namespace AssetDoctor
 
 	struct FParamOption
 	{
-		const char* Value; // what goes into the profile: "4096", "EpicAllar", "common"
+		const char* Value; // what goes into the profile: "4096", "Epic", "common"
 		FLabel Title;
 		/** List parameters: what this option stands for. */
 		std::vector<std::string> Items;
@@ -137,9 +137,9 @@ namespace AssetDoctor
 					{ "Rename the asset using English letters, digits and underscores.", "用英文字母、数字、下划线给资产改名。" } },
 			}, {
 				{ "scheme", { "Scheme", "方案" }, EParamKind::Choice, {
-					{ "EpicAllar", { "Epic + Allar", "Epic + Allar" }, {} },
 					{ "Epic", { "Epic official", "Epic 官方" }, {} },
-				}, "EpicAllar", true },
+					{ "EpicAllar", { "Epic + community (Allar)", "Epic + 社区（Allar）" }, {} },
+				}, "Epic", true },
 				{ "legacyPrefixes", { "Old prefixes", "旧前缀" }, EParamKind::List, {
 					{ "common", { "Common old prefixes", "常见旧前缀" }, { "S_", "SKM_", "BPI_", "TBP_", "NS_", "NE_", "SW_", "TEX_", "MAT_" } },
 					{ "none", { "None", "无" }, {  } },

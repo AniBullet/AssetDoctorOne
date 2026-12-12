@@ -26,7 +26,7 @@
 
 | 规范 | 规则 | 主要参数（选项） |
 |:--|:--|:--|
-| Naming 命名 | Affix、Separators、Casing、Characters | 方案：Epic + Allar（默认）/ Epic 官方 / 自定义（展开前缀表）；旧前缀 |
+| Naming 命名 | Affix、Separators、Casing、Characters | 方案：Epic 官方（默认）/ Epic + 社区（Allar）/ 自定义（展开前缀表）；旧前缀 |
 | Folder 文件夹 | Characters、Casing、Disallowed、Empty | 禁用名：常用（Assets、Asset）/ 自定义 |
 | Location 位置 | PathTooLong、TopLevel、Maps | 路径上限：100 / 140 / 180 / 自定义；关卡文件夹：Maps / 自定义 |
 | Texture 贴图 | PowerOfTwo、TooBig、Suffix、NormalMap、Linear | 最大尺寸：2048 / 4096 / 8192；后缀表：常用 / 自定义（规则默认关，查不查由规则勾选决定） |

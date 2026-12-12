@@ -1,7 +1,7 @@
 // Copyright Bullet.S. MIT License.
 //
-// The built-in naming tables, one per scheme of the Naming standard: "EpicAllar" (the default) takes Epic's recommended
-// conventions first and the Gamemakin (Allar) style guide where Epic is silent; "Epic" is Epic's own list and nothing else.
+// The built-in naming tables, one per scheme of the Naming standard: "Epic" (the default) is Epic's own list and nothing else;
+// "EpicAllar" takes Epic's list first and the Gamemakin (Allar) style guide and community usage where Epic is silent.
 // Sources and reasoning per row: docs/NAMING_RULES.md. Class paths are plain strings, so rows for plugin types
 // (Niagara, Enhanced Input, ...) cost nothing when that plugin is disabled.
 // Pure C++, no Unreal headers: compiled by the host tests and by the editor module.
@@ -16,8 +16,8 @@
 
 namespace AssetDoctor
 {
-	/** The table the Naming scheme "EpicAllar" stands for. Several rows for one class are alternatives. */
-	inline const std::vector<FNameRow>& DefaultNameRows()
+	/** The table the Naming scheme "EpicAllar" stands for (opt-in). Several rows for one class are alternatives. */
+	inline const std::vector<FNameRow>& EpicAllarNameRows()
 	{
 		static const std::vector<FNameRow> Rows = []
 		{
@@ -62,9 +62,12 @@ namespace AssetDoctor
 			Add("/Script/Engine.AnimBlueprint", "ABP_");
 			Add("/Script/ControlRigDeveloper.ControlRigBlueprint", "Rig_");
 			Add("/Script/ControlRigDeveloper.ControlRigBlueprint", "CR_"); // widely used, accepted as an alternative
+			Add("/Script/ControlRig.ControlRigRuntimeAsset", "Rig_"); // the Control Rig asset class from UE 5.8 on
+			Add("/Script/ControlRig.ControlRigRuntimeAsset", "CR_");
 			Add("/Script/IKRig.IKRigDefinition", "IK_");
 			Add("/Script/IKRig.IKRetargeter", "RTG_");
 			Add("/Script/LevelSequence.LevelSequence", "LS_");
+			Add("/Script/LevelSequence.LevelSequence", "EDIT_"); // a sequence that is an edit of shots
 
 			// Blueprints
 			Add(Blueprint, "BP_");
@@ -107,6 +110,7 @@ namespace AssetDoctor
 			Add("/Script/Niagara.NiagaraEmitter", "FXE_");
 			Add("/Script/Niagara.NiagaraScript", "FXF_");
 			Add("/Script/Engine.ParticleSystem", "PS_");
+			Add("/Script/CascadeRuntime.ParticleSystem", "PS_"); // Cascade moved into its own plugin in UE 5.9
 
 			// Audio
 			Add("/Script/Engine.SoundWave", "A_");
@@ -124,6 +128,7 @@ namespace AssetDoctor
 			Add("/Script/MediaAssets.MediaTexture", "MT_");
 			Add("/Script/MediaIOCore.MediaOutput", "MO_");
 			Add("/Script/MediaFrameworkUtilities.MediaProfile", "MPR_");
+			Add("/Script/MediaProfile.MediaProfile", "MPR_"); // moved to its own plugin in UE 5.8
 
 			// Foliage, landscape, 2D
 			Add("/Script/Foliage.FoliageType", "FT_");
@@ -150,9 +155,9 @@ namespace AssetDoctor
 	}
 
 	/**
-	 * The table the Naming scheme "Epic" stands for: Epic's "Recommended Asset Naming Conventions" page (UE 5.9 documentation,
-	 * checked 2026-12) row by row, nothing added. Types the page does not list have no row, so their prefix is not checked.
-	 * "Sequencer Edits" (EDIT_) is left out: the page names no asset class for it.
+	 * The table the Naming scheme "Epic" (the default) stands for: Epic's "Recommended Asset Naming Conventions" page (UE 5.9
+	 * documentation, checked 2026-12-12) row by row, nothing added. Types the page does not list have no row, so their prefix is
+	 * not checked. "Sequencer Edits" (EDIT_) are level sequences that cut shots together, so EDIT_ is a second Level Sequence prefix.
 	 */
 	inline const std::vector<FNameRow>& EpicNameRows()
 	{
@@ -196,6 +201,7 @@ namespace AssetDoctor
 
 			// Skeletal mesh animations
 			Add("/Script/ControlRigDeveloper.ControlRigBlueprint", "Rig_");
+			Add("/Script/ControlRig.ControlRigRuntimeAsset", "Rig_"); // the Control Rig asset class from UE 5.8 on
 			Add("/Script/Engine.Skeleton", "SKEL_");
 			Add("/Script/Engine.AnimMontage", "AM_");
 			Add("/Script/Engine.AnimSequence", "AS_");
@@ -206,12 +212,14 @@ namespace AssetDoctor
 
 			// Animation
 			Add("/Script/LevelSequence.LevelSequence", "LS_");
+			Add("/Script/LevelSequence.LevelSequence", "EDIT_"); // Sequencer Edits
 
 			// Media
 			Add("/Script/MediaAssets.MediaSource", "MS_");
 			Add("/Script/MediaIOCore.MediaOutput", "MO_");
 			Add("/Script/MediaAssets.MediaPlayer", "MP_");
 			Add("/Script/MediaFrameworkUtilities.MediaProfile", "MPR_");
+			Add("/Script/MediaProfile.MediaProfile", "MPR_"); // moved to its own plugin in UE 5.8
 
 			// Other
 			Add("/Script/LevelSnapshots.LevelSnapshot", "SNAP_");
@@ -222,10 +230,10 @@ namespace AssetDoctor
 		return Rows;
 	}
 
-	/** The table of a built-in scheme ("EpicAllar", "Epic"). Anything else is the default scheme's table. */
+	/** The table of a built-in scheme ("Epic", "EpicAllar"). Anything else is the default scheme's table, Epic's. */
 	inline const std::vector<FNameRow>& SchemeNameRows(const std::string& Scheme)
 	{
-		return Scheme == "Epic" ? EpicNameRows() : DefaultNameRows();
+		return Scheme == "EpicAllar" ? EpicAllarNameRows() : EpicNameRows();
 	}
 
 	/** The table a Naming plan stands for: the project's own table for "custom", otherwise the table of the chosen scheme. */

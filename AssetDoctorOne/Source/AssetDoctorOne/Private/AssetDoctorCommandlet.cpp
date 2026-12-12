@@ -286,7 +286,14 @@ int32 UAssetDoctorCommandlet::Main(const FString& Params)
 	}
 	if (HasSwitch(TEXT("Html")))
 	{
-		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: HTML report: %s"), *FAssetDoctorScanner::ExportHtml(NewOnly, Scope));
+		// -Html=file writes there (relative paths from the project folder); a bare -Html, a new file under Saved/AssetDoctorOne.
+		const FString HtmlPath = FAssetDoctorScanner::ExportHtml(NewOnly, Scope, Values.FindRef(TEXT("Html")));
+		if (HtmlPath.IsEmpty())
+		{
+			UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: could not write the HTML report %s"), *Values.FindRef(TEXT("Html")));
+			return 2;
+		}
+		UE_LOG(LogAssetDoctor, Display, TEXT("Asset Doctor: HTML report: %s"), *HtmlPath);
 	}
 
 	const FString FailOn = Values.Contains(TEXT("FailOn")) ? Values[TEXT("FailOn")].ToLower() : FString(TEXT("error"));

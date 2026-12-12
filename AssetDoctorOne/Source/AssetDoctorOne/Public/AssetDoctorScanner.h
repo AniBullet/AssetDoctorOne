@@ -67,8 +67,11 @@ public:
 	/** Fixes up and deletes the redirectors left in the folders (recursive). Returns how many were found. */
 	static int32 FixUpRedirectors(const TArray<FString>& Folders);
 
-	/** Writes the report as a standalone HTML file under Saved/AssetDoctorOne and returns its path, empty on failure. */
-	static FString ExportHtml(const FAssetDoctorReport& Report, const FString& ScopeLabel);
+	/**
+	 * Writes the report as a standalone HTML file and returns its full path, empty on failure.
+	 * OutputFile: where to write it (relative paths from the project folder); empty = a new timestamped file under Saved/AssetDoctorOne.
+	 */
+	static FString ExportHtml(const FAssetDoctorReport& Report, const FString& ScopeLabel, const FString& OutputFile = FString());
 
 	/** The report as JSON text. Rule ids and field names are stable; see docs/AGENT_USAGE.md. */
 	static FString ToJson(const FAssetDoctorReport& Report, const FString& ScopeLabel);

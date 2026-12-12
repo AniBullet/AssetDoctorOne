@@ -295,7 +295,7 @@ static void UnknownIdCases()
 	const FStandardPlan Naming = Resolver.Resolve("Naming", "/Game/A", {});
 	const FStandardPlan Location = Resolver.Resolve("Location", "/Game/A", {});
 	UnknownIdsSeen.clear();
-	Expect(Naming.IsOn("Naming.Affix") && Naming.Text("scheme") == "EpicAllar" && Location.Number("maxPathLength") == 140 && !Location.IsOn("Location.Maps"), "unknown id: known ids work");
+	Expect(Naming.IsOn("Naming.Affix") && Naming.Text("scheme") == "Epic" && Location.Number("maxPathLength") == 140 && !Location.IsOn("Location.Maps"), "unknown id: known ids work");
 	Expect(UnknownIdsSeen.empty(), "unknown id: known ids are not reported");
 	Expect(!Naming.IsOn("Naming.Afix") && !Location.IsOn("Location.Mapz"), "unknown id: an unknown rule is off");
 	Location.Number("maxPathLenght");
@@ -451,7 +451,7 @@ static void StandardsCases()
 		}
 		return "<missing>";
 	};
-	Expect(DefaultOf("Naming", "scheme") == "EpicAllar", "standards: default naming scheme");
+	Expect(DefaultOf("Naming", "scheme") == "Epic", "standards: default naming scheme");
 	Expect(DefaultOf("Location", "maxPathLength") == "140", "standards: default max path length");
 	Expect(DefaultOf("Location", "mapsFolder") == "Maps", "standards: default maps folder");
 	Expect(DefaultOf("Texture", "maxSize") == "8192", "standards: default max texture size");
@@ -646,7 +646,7 @@ static void ProfileCases()
 		const FStandardPlan Custom = Resolver.Resolve("Naming", "/Game/Custom", {});
 		Expect(Custom.IsCustom("scheme") && Custom.NameTable().size() == 2 && Custom.NameTable()[1].Suffix == "_X" && Custom.NameTable()[1].ParentClass == "/Script/Engine.Actor", "profile: custom naming table");
 		const FStandardPlan Plain = Resolver.Resolve("Naming", "/Game/Env", {});
-		Expect(!Plain.IsCustom("scheme") && Plain.Text("scheme") == "EpicAllar" && Plain.NameTable().empty(), "profile: default naming scheme has no table of its own");
+		Expect(!Plain.IsCustom("scheme") && Plain.Text("scheme") == "Epic" && Plain.NameTable().empty(), "profile: default naming scheme has no table of its own");
 		Expect(Plain.List("legacyPrefixes").size() == 9, "profile: default legacy prefixes");
 	}
 
@@ -1277,7 +1277,7 @@ static void CatalogCases()
 	Expect(TextOf(Member(Maps, "kind")) == "text" && TextOf(Member(Maps, "default")) == "Maps" && TextOf(Member(Member(Maps, "custom"), "type")) == "string", "catalog: mapsFolder is a text parameter, default \"Maps\"");
 
 	const FJsonNode* Scheme = ById(Member(ById(Standards, "Naming"), "params"), "scheme");
-	Expect(TextOf(Member(Scheme, "kind")) == "choice" && TextOf(Member(Scheme, "default")) == "EpicAllar" && TextOf(Member(Member(Scheme, "custom"), "type")) == "object", "catalog: Naming scheme is a choice, default EpicAllar, custom = a table object");
+	Expect(TextOf(Member(Scheme, "kind")) == "choice" && TextOf(Member(Scheme, "default")) == "Epic" && TextOf(Member(Member(Scheme, "custom"), "type")) == "object", "catalog: Naming scheme is a choice, default Epic, custom = a table object");
 	Expect(CountOf(Member(Scheme, "options")) == 2 && Member(Member(Scheme, "custom"), "itemType") == nullptr, "catalog: Naming scheme has two ready-made options and no item type");
 
 	const FJsonNode* Rates = ById(Member(ById(Standards, "Sound"), "params"), "sampleRates");
@@ -1486,7 +1486,7 @@ static void SkillCases()
 		const FStandardPlan Mesh = Resolver.Resolve("Naming", "/Game/Env", { "/Script/Engine.StaticMesh", "/Script/CoreUObject.Object" });
 		Expect(Material.IsCustom("scheme") && Material.NameTable().size() == 1 && Material.NameTable()[0].Prefix == "MAT_", "skill: materials follow the project's own prefix");
 		Expect((Material.List("legacyPrefixes") == std::vector<std::string>{ "M_" }) && Mesh.List("legacyPrefixes") != Material.List("legacyPrefixes"), "skill: the old prefix is told to that entry only");
-		Expect(!Mesh.IsCustom("scheme") && Mesh.Text("scheme") == "EpicAllar", "skill: every other type keeps the scheme");
+		Expect(!Mesh.IsCustom("scheme") && Mesh.Text("scheme") == "Epic", "skill: every other type keeps the scheme");
 	}
 
 	// The documents exist, and every profile in them is a valid one.
@@ -1731,12 +1731,12 @@ static void ProfileWriteCases()
 
 // A DefaultAssetDoctorOne.ini the way the editor writes it (taken from a real save): every property, arrays as "+Key=" lines,
 // strings unquoted, structs with quoted strings, a null class as "None". An empty array is not written at all.
-static std::string UeWrittenIni(const std::vector<std::string>& Overrides = {}, bool bDefaultNameRows = true)
+static std::string UeWrittenIni(const std::vector<std::string>& Overrides = {}, bool bEpicAllarNameRows = true)
 {
 	std::string Text = "[/Script/AssetDoctorOne.AssetDoctorOneSettings]\n";
-	if (bDefaultNameRows)
+	if (bEpicAllarNameRows)
 	{
-		for (const AssetDoctor::FNameRow& Row : AssetDoctor::DefaultNameRows())
+		for (const AssetDoctor::FNameRow& Row : AssetDoctor::EpicAllarNameRows())
 		{
 			Text += "+NamingRules=(AssetClass=\"" + Row.AssetClass + "\",ParentClass=" + (Row.ParentClass.empty() ? std::string("None") : "\"" + Row.ParentClass + "\"")
 				+ ",Prefix=\"" + Row.Prefix + "\",Suffix=\"" + Row.Suffix + "\")\n";
@@ -1795,7 +1795,7 @@ static void LegacyIniCases()
 
 	// The built-in naming table, as a table.
 	{
-		const std::vector<FNameRow>& Rows = DefaultNameRows();
+		const std::vector<FNameRow>& Rows = EpicAllarNameRows();
 		Expect(Rows.size() > 80, "name table: the built-in table is there (" + std::to_string(Rows.size()) + " rows)");
 		std::set<std::string> Seen;
 		bool bAllHaveAffix = true;
@@ -1968,9 +1968,12 @@ static void LegacyIniCases()
 		};
 		const FEntry EpicEntry = EntryWithScheme("Epic");
 		const FEntry DefaultNaming = EntryWithScheme(nullptr);
+		const FEntry AllarEntry = EntryWithScheme("EpicAllar");
 		const std::vector<FNameRow> Epic = NameRowsOf(PlanOfEntry(EpicEntry));
 		const std::vector<FNameRow> Default = NameRowsOf(PlanOfEntry(DefaultNaming));
-		Expect(PrefixesOf(Default, "/Script/Engine.MaterialFunction") == "[MF_]" && PrefixesOf(Default, "/Script/Engine.SoundWave") == "[A_]", "scheme: the default table has the Allar rows");
+		const std::vector<FNameRow> Allar = NameRowsOf(PlanOfEntry(AllarEntry));
+		Expect(Default.size() == Epic.size() && PrefixesOf(Default, "/Script/Engine.MaterialFunction").empty(), "scheme: the default is Epic's own table, nothing added");
+		Expect(PrefixesOf(Allar, "/Script/Engine.MaterialFunction") == "[MF_]" && PrefixesOf(Allar, "/Script/Engine.SoundWave") == "[A_]", "scheme: the opt-in table has the Allar rows");
 		Expect(PrefixesOf(Epic, "/Script/Engine.MaterialFunction").empty() && PrefixesOf(Epic, "/Script/Engine.SoundWave").empty()
 			&& PrefixesOf(Epic, "/Script/Engine.Blueprint", "/Script/Engine.BlueprintFunctionLibrary").empty() && PrefixesOf(Epic, "/Script/Engine.ParticleSystem").empty(),
 			"scheme: Epic has no rows Epic does not list (material function, sound, function library, Cascade)");
@@ -1983,11 +1986,11 @@ static void LegacyIniCases()
 			&& PrefixesOf(Epic, "/Script/Engine.UserDefinedEnum") == "[E_]" && PrefixesOf(Epic, "/Script/Engine.UserDefinedStruct") == "[F_]",
 			"scheme: Epic's Blueprint prefixes");
 		Expect(PrefixesOf(Epic, "/Script/Niagara.NiagaraSystem") == "[FXS_]" && PrefixesOf(Epic, "/Script/ControlRigDeveloper.ControlRigBlueprint") == "[Rig_]"
-			&& PrefixesOf(Epic, "/Script/Engine.AnimSequence") == "[AS_]" && PrefixesOf(Epic, "/Script/LevelSequence.LevelSequence") == "[LS_]"
+			&& PrefixesOf(Epic, "/Script/Engine.AnimSequence") == "[AS_]" && PrefixesOf(Epic, "/Script/LevelSequence.LevelSequence") == "[LS_][EDIT_]"
 			&& PrefixesOf(Epic, "/Script/MediaFrameworkUtilities.MediaProfile") == "[MPR_]" && PrefixesOf(Epic, "/Script/RemoteControl.RemoteControlPreset") == "[RCP_]"
 			&& PrefixesOf(Epic, "/Script/DisplayCluster.DisplayClusterBlueprint") == "[NDC_]",
 			"scheme: Epic's effects, animation, media, ICVFX and other prefixes");
-		Expect(SchemeNameRows("Epic").size() == Epic.size() && SchemeNameRows("EpicAllar").size() == Default.size() && SchemeNameRows("something else").size() == Default.size(),
+		Expect(SchemeNameRows("Epic").size() == Epic.size() && SchemeNameRows("EpicAllar").size() == Allar.size() && SchemeNameRows("something else").size() == Epic.size(),
 			"scheme: a scheme name gives its table, an unknown one the default");
 
 		FEntry Custom = DefaultEntry(*FindStandard("Naming"));
@@ -2195,7 +2198,7 @@ static void ProfileEditCases()
 		SetCustomText(Texture, ParamOf("Texture", "suffixes"), "_A, _B");
 		Expect(ParamLabel(Texture, ParamOf("Texture", "suffixes"), false) == "_A, _B", "label: custom list");
 		FEntry Naming = DefaultEntry(*FindStandard("Naming"));
-		Expect(ParamLabel(Naming, ParamOf("Naming", "scheme"), false) == "Epic + Allar", "label: scheme option");
+		Expect(ParamLabel(Naming, ParamOf("Naming", "scheme"), false) == "Epic official", "label: scheme option");
 		ChooseCustom(Naming, ParamOf("Naming", "scheme"), { { "/Script/Engine.StaticMesh", "", "SM_", "" } });
 		Expect(ParamLabel(Naming, ParamOf("Naming", "scheme"), false) == "1 prefix" && ParamLabel(Naming, ParamOf("Naming", "scheme"), true) == "1 \xE6\x9D\xA1\xE5\x89\x8D\xE7\xBC\x80", "label: custom table");
 		AddNameRow(Naming, "/Script/Engine.Material", "M_", "");

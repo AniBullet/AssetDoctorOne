@@ -1,6 +1,12 @@
-# Generates the plugin's icons from one geometry: an isometric cube (an asset) with a first-aid cross on its front face.
-#   AssetDoctorOne/Resources/Icon128.png        colour, for the Plugins browser
-#   AssetDoctorOne/Resources/Icons/Glyph.svg    one colour, for menus and the tab; Slate tints it like the engine's own icons
+# Generates the plugin's icons from one geometry: a cube (an asset) seen from the front, with a first-aid cross on its front face.
+#   AssetDoctorOne/Resources/Icon128.png         colour, for the Plugins browser
+#   AssetDoctorOne/Resources/Icons/Glyph.svg     one colour on a 16 px grid, for menus and the tab
+#   AssetDoctorOne/Resources/Icons/Toolbar.svg   one colour on a 20 px grid, for the level editor toolbar
+#
+# The one-colour glyphs follow the engine's own toolbar icons (Engine/Content/Editor/Slate/Starship/MainToolbar): white shapes
+# that fill the whole grid, edges on whole pixels, the main shape solid and the secondary ones at 50 % opacity, 1 px gaps.
+# Slate tints them like the engine's icons. The front face is square-on, so the cross keeps straight, pixel-sharp edges even
+# at 16 px; an isometric face would slant it into a blur.
 #
 # Colours follow the safety-colour convention (ISO 3864 / ISO 7010): green with a white cross means first aid / safe condition,
 # not danger or warning. Adjacent regions keep a WCAG contrast of at least 1.5:1 (faces) and 3:1 (cross on its face); the
@@ -8,7 +14,6 @@
 #
 #   python Tools/make_icon.py          (needs Pillow)
 
-import math
 import pathlib
 import sys
 
@@ -21,60 +26,33 @@ FRONT = (0x17, 0xA6, 0x53)
 SIDE = (0x0C, 0x6E, 0x36)
 CROSS = (0xFF, 0xFF, 0xFF)
 
-RADIUS = 0.47       # cube corner to centre, as a share of the icon size
-ARM = 0.36          # cross arm, share of RADIUS
-BAR = 0.19          # cross bar thickness, share of RADIUS
-GLYPH_GAP = 0.055   # gap between faces in the one-colour glyph, share of the icon size
+# Per grid size, in whole pixels: the cube's depth (how far the top and side reach past the front face),
+# and the cross's bar thickness and inset from the front face's edge.
+GRIDS = {
+    16: {"depth": 4, "bar": 2, "inset": 2},
+    20: {"depth": 5, "bar": 3, "inset": 2.5},
+}
 
 
-def cube(size):
-    c = size / 2
-    r = size * RADIUS
-    h, w = r * 0.5, r * math.cos(math.radians(30))
-    p = {
-        "T": (c, c - r), "TR": (c + w, c - h), "C": (c, c), "TL": (c - w, c - h),
-        "BL": (c - w, c + h), "B": (c, c + r), "BR": (c + w, c + h),
-    }
-    faces = {
-        "top": [p["T"], p["TR"], p["C"], p["TL"]],
-        "front": [p["TL"], p["C"], p["B"], p["BL"]],
-        "side": [p["C"], p["TR"], p["BR"], p["B"]],
-    }
-    # Cross on the front face: its vertical bar stays vertical, the horizontal one follows the face's slope.
-    fx, fy = (p["TL"][0] + p["B"][0]) / 2, (p["TL"][1] + p["B"][1]) / 2
-    ux, uy = w / r, 0.5
-    arm, bar = r * ARM, r * BAR
-
-    def at(a, b):
-        return (fx + ux * a, fy + uy * a + b)
-
+def geometry(size, gap):
+    """Faces and cross on a size x size grid. gap: space between the faces (the glyph has 1, the colour icon 0)."""
+    g = GRIDS[size]
+    depth = g["depth"]
+    front_size = size - depth
+    front = [(0, depth), (front_size, depth), (front_size, size), (0, size)]
+    slant = depth - gap  # top and side lean at 45 degrees, like the engine's Place Actors cube
+    top = [(gap / 2, slant), (slant + gap / 2, 0), (size, 0), (size - slant, slant)]
+    side = [(front_size + gap, depth), (size, gap), (size, size - slant), (front_size + gap, size)]
+    # The cross: centred on the front face, arms reaching to the inset.
+    cx, cy = front_size / 2, depth + front_size / 2
+    arm = front_size / 2 - g["inset"]
+    bar = g["bar"] / 2
     cross = [
-        at(-bar / 2, -arm), at(bar / 2, -arm), at(bar / 2, -bar / 2), at(arm, -bar / 2),
-        at(arm, bar / 2), at(bar / 2, bar / 2), at(bar / 2, arm), at(-bar / 2, arm),
-        at(-bar / 2, bar / 2), at(-arm, bar / 2), at(-arm, -bar / 2), at(-bar / 2, -bar / 2),
+        (cx - bar, cy - arm), (cx + bar, cy - arm), (cx + bar, cy - bar), (cx + arm, cy - bar),
+        (cx + arm, cy + bar), (cx + bar, cy + bar), (cx + bar, cy + arm), (cx - bar, cy + arm),
+        (cx - bar, cy + bar), (cx - arm, cy + bar), (cx - arm, cy - bar), (cx - bar, cy - bar),
     ]
-    return faces, cross
-
-
-def inset(poly, d):
-    """Moves every edge of a convex polygon inward by d."""
-    n = len(poly)
-    area = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n))
-    sign = 1 if area > 0 else -1
-    lines = []
-    for i in range(n):
-        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % n]
-        ex, ey = x2 - x1, y2 - y1
-        length = math.hypot(ex, ey)
-        nx, ny = -ey / length * sign, ex / length * sign
-        lines.append(((x1 + nx * d, y1 + ny * d), (ex, ey)))
-    out = []
-    for i in range(n):
-        (p1, d1), (p2, d2) = lines[i - 1], lines[i]
-        det = d1[0] * d2[1] - d1[1] * d2[0]
-        t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / det
-        out.append((p1[0] + d1[0] * t, p1[1] + d1[1] * t))
-    return out
+    return {"top": top, "front": front, "side": side}, cross
 
 
 def luminance(c):
@@ -100,31 +78,35 @@ def check_contrast():
         sys.exit("Contrast too low; adjust the colours.")
 
 
-def write_png(path, size=128, supersample=8):
+def write_png(path, size=128, margin=6, supersample=8):
     big = size * supersample
-    faces, cross = cube(big)
+    faces, cross = geometry(20, 0)
+    scale = (size - 2 * margin) * supersample / 20
+    offset = margin * supersample
+
+    def px(points):
+        return [(offset + x * scale, offset + y * scale) for x, y in points]
+
     img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     for name, colour in (("top", TOP), ("front", FRONT), ("side", SIDE)):
-        draw.polygon(faces[name], fill=colour + (255,))
-    draw.polygon(cross, fill=CROSS + (255,))
+        draw.polygon(px(faces[name]), fill=colour + (255,))
+    draw.polygon(px(cross), fill=CROSS + (255,))
     img.resize((size, size), Image.LANCZOS).save(path)
 
 
-def write_svg(path, size=16):
-    faces, cross = cube(size)
-    gap = size * GLYPH_GAP / 2
+def write_svg(path, size):
+    faces, cross = geometry(size, 1)
 
     def d(points):
-        return "M" + " L".join(f"{x:.3f} {y:.3f}" for x, y in points) + " Z"
+        return "M" + " L".join(f"{x:g} {y:g}" for x, y in points) + " Z"
 
-    top, front, side = (inset(faces[n], gap) for n in ("top", "front", "side"))
-    # The cross is a hole in the front face (evenodd), so the glyph stays one colour.
+    # The cross is a hole in the solid front face (evenodd); top and side are the secondary shapes at half opacity.
     svg = (
         f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}" fill="none" xmlns="http://www.w3.org/2000/svg">\n'
-        f'<path d="{d(top)}" fill="white"/>\n'
-        f'<path fill-rule="evenodd" clip-rule="evenodd" d="{d(front)} {d(cross)}" fill="white"/>\n'
-        f'<path d="{d(side)}" fill="white"/>\n'
+        f'<path fill-rule="evenodd" clip-rule="evenodd" d="{d(faces["front"])} {d(cross)}" fill="white"/>\n'
+        f'<path opacity="0.5" d="{d(faces["top"])}" fill="white"/>\n'
+        f'<path opacity="0.5" d="{d(faces["side"])}" fill="white"/>\n'
         "</svg>\n"
     )
     path.write_text(svg, encoding="utf-8")
@@ -135,8 +117,9 @@ def main():
     check_contrast()
     (ROOT / "Icons").mkdir(parents=True, exist_ok=True)
     write_png(ROOT / "Icon128.png")
-    write_svg(ROOT / "Icons" / "Glyph.svg")
-    print(f"Wrote {ROOT / 'Icon128.png'} and {ROOT / 'Icons' / 'Glyph.svg'}")
+    write_svg(ROOT / "Icons" / "Glyph.svg", 16)
+    write_svg(ROOT / "Icons" / "Toolbar.svg", 20)
+    print(f"Wrote {ROOT / 'Icon128.png'}, {ROOT / 'Icons' / 'Glyph.svg'} and {ROOT / 'Icons' / 'Toolbar.svg'}")
 
 
 if __name__ == "__main__":

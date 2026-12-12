@@ -33,6 +33,22 @@ public:
 	static FString ScanToJsonWithProfile(const TArray<FString>& Folders, bool bDeep, const FString& ProfileFile);
 
 	/**
+	 * Checks the folders like ScanToJson and writes the result as a standalone HTML report for people (summary, then the issues by rule
+	 * with why and how to fix). Returns the full path of the file, empty when nothing was written (unusable profile file, or the file
+	 * could not be written; see LogAssetDoctor).
+	 * @param OutputFile    Where to write; a relative path is taken from the project folder. Empty = a new file under Saved/AssetDoctorOne.
+	 * @param ProfileFile   As in ScanToJsonWithProfile. Empty = the project's own profile.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Asset Doctor")
+	static FString ScanToHtml(const TArray<FString>& Folders, bool bDeep, const FString& OutputFile, const FString& ProfileFile);
+
+	/**
+	 * One scan, both reports: the JSON text (as ScanToJsonWithProfile, the error object included) and, when bWriteHtml, the HTML file
+	 * (OutHtmlFile = its path, empty when it could not be written). C++ only; the MCP scan tool uses it so an HTML report costs no second scan.
+	 */
+	static FString ScanToJsonAndHtml(const TArray<FString>& Folders, bool bDeep, const FString& ProfileFile, bool bWriteHtml, const FString& HtmlFile, FString& OutHtmlFile);
+
+	/**
 	 * The standards catalog as JSON text: every standard with its rules (default level, texts in both languages), its parameters
 	 * (options, default, shape of a custom value) and its default entry, and what a profile file is made of.
 	 * Everything a valid profile file can say is in it, so read this instead of guessing.

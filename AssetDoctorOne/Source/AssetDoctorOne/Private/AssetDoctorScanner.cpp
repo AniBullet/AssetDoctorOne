@@ -875,7 +875,7 @@ int32 FAssetDoctorScanner::FixUpRedirectors(const TArray<FString>& Folders)
 	return Redirectors.Num();
 }
 
-FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const FString& ScopeLabel)
+FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const FString& ScopeLabel, const FString& OutputFile)
 {
 	const TArray<FAssetDoctorRuleInfo> Rules = GetRules();
 
@@ -983,9 +983,10 @@ FString FAssetDoctorScanner::ExportHtml(const FAssetDoctorReport& Report, const 
 	}
 	Html += TEXT("</body></html>");
 
-	const FString Directory = FPaths::ProjectSavedDir() / TEXT("AssetDoctorOne");
-	IFileManager::Get().MakeDirectory(*Directory, true);
-	const FString FilePath = FPaths::ConvertRelativePathToFull(Directory / FString::Printf(TEXT("Report_%s.html"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))));
+	const FString FilePath = OutputFile.IsEmpty()
+		? FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("AssetDoctorOne") / FString::Printf(TEXT("Report_%s.html"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"))))
+		: FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), OutputFile);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true);
 	return FFileHelper::SaveStringToFile(Html, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8) ? FilePath : FString();
 }
 

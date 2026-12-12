@@ -21,9 +21,36 @@ FString UAssetDoctorLibrary::ScanToJson(const TArray<FString>& Folders, bool bDe
 
 FString UAssetDoctorLibrary::ScanToJsonWithProfile(const TArray<FString>& Folders, bool bDeep, const FString& ProfileFile)
 {
+	FString Unused;
+	return ScanToJsonAndHtml(Folders, bDeep, ProfileFile, false, FString(), Unused);
+}
+
+FString UAssetDoctorLibrary::ScanToHtml(const TArray<FString>& Folders, bool bDeep, const FString& OutputFile, const FString& ProfileFile)
+{
+	FString HtmlFile;
+	ScanToJsonAndHtml(Folders, bDeep, ProfileFile, true, OutputFile, HtmlFile);
+	if (HtmlFile.IsEmpty())
+	{
+		UE_LOG(LogAssetDoctor, Error, TEXT("Asset Doctor: no HTML report was written (%s)"), *OutputFile);
+	}
+	return HtmlFile;
+}
+
+FString UAssetDoctorLibrary::ScanToJsonAndHtml(const TArray<FString>& Folders, bool bDeep, const FString& ProfileFile, bool bWriteHtml, const FString& HtmlFile, FString& OutHtmlFile)
+{
+	OutHtmlFile.Reset();
+	const FString Scope = FString::Join(Folders, TEXT(", "));
+	auto Reports = [&](const FAssetDoctorReport& Report)
+	{
+		if (bWriteHtml)
+		{
+			OutHtmlFile = FAssetDoctorScanner::ExportHtml(Report, Scope, HtmlFile);
+		}
+		return FAssetDoctorScanner::ToJson(Report, Scope);
+	};
 	if (ProfileFile.IsEmpty())
 	{
-		return ScanToJson(Folders, bDeep);
+		return Reports(FAssetDoctorScanner::ScanFolders(Folders, bDeep));
 	}
 	const FString File = FAssetDoctorProfileStore::ResolveFile(ProfileFile);
 	FAssetDoctorProfileStore::FLoaded Loaded = FAssetDoctorProfileStore::LoadFile(File);
@@ -39,7 +66,7 @@ FString UAssetDoctorLibrary::ScanToJsonWithProfile(const TArray<FString>& Folder
 	}
 	// The file goes to this scan only: nothing else (an "Ignore" while it runs included) sees it instead of the project's.
 	FAssetDoctorPlanner Planner(MoveTemp(Loaded));
-	return FAssetDoctorScanner::ToJson(FAssetDoctorScanner::ScanFolders(Planner, Folders, bDeep), FString::Join(Folders, TEXT(", ")));
+	return Reports(FAssetDoctorScanner::ScanFolders(Planner, Folders, bDeep));
 }
 
 FString UAssetDoctorLibrary::ListStandards()

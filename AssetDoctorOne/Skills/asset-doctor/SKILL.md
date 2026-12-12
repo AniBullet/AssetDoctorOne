@@ -15,6 +15,8 @@ UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor /Game -Json=D:\out\report.js
 
 先看 JSON 顶层的 `errors`、`warnings`、`autoFixable`、`byRule`，再翻 `issues`。`rule` 和字段名稳定，可以按它判断；`title`、`detail`、`howToFix` 是随编辑器语言变的文字，不要解析。加 `-Deep` 才查蓝图、光照 UV、音频（会加载资产，慢）。
 
+要给人看的报告：加 `-Html=D:\out\report.html`（只写 `-Html` 则存到 `Saved/AssetDoctorOne/`），单文件、可直接发给别人；Python 用 `scan_to_html`，MCP 给 `asset_doctor_scan` 传 `html: true`。
+
 ## 2. 修复（会改项目）
 
 ```python
@@ -39,4 +41,4 @@ UnrealEditor-Cmd.exe Proj.uproject -run=AssetDoctor -ValidateProfile=Config/Asse
 | 要做的 | 读 |
 |:---|:---|
 | 写或改配置文件、弄清哪个条目管哪个资产、从项目现有命名推出配置 | [references/profile.md](references/profile.md) |
-| 命令行参数、退出码、基线（老项目只拦新增）、Python / MCP 调用、JSON 报告字段、忽略 | [references/automation.md](references/automation.md) |
+| 命令行参数、退出码、基线（老项目只拦新增）、HTML 报告、Python / MCP 全部调用、JSON 报告字段、忽略、旧设置迁移 | [references/automation.md](references/automation.md) |

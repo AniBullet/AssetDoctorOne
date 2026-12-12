@@ -83,7 +83,7 @@ AssetDoctorOne (Editor 模块)
 │   ├─ Catalog.h           规范目录、校验结果、单个条目的 JSON（由规范描述生成）+ 一个小的 JSON 文本输出
 │   ├─ ProfileWriter.h     检查配置 → JSON 树（条目用 Catalog.h 的 EntryToNode）→ 固定格式的文本（每个列表项一行）；在读到的 JSON 树上加一条忽略、或整份换成当前配置（ApplyProfile，保留不认识的根成员）
 │   ├─ ProfileEdit.h       规则页对配置做的事：勾选 / 严重级别、选参数选项或填自定义值（数字、文本、列表、前缀表）、加删行、换规范、选择器；全由规范描述驱动，主机可测
-│   ├─ NamingTable.h       内置命名表（“Epic + Allar”方案）
+│   ├─ NamingTable.h       内置命名表（“Epic 官方”默认，“Epic + 社区”可选）
 │   ├─ LegacySettings.h    旧项目设置的值 → 等价的检查配置（只给迁移用）
 │   └─ LegacyIni.h         旧的 Config/DefaultAssetDoctorOne.ini 文本 → 旧设置的值 → 检查配置；与默认相同则不必迁移；两项个人偏好单独读出
 ├─ AssetDoctorProfileStore 当前生效的检查配置从哪来：Config/AssetDoctorOne/Profile.json（引擎 JSON 解析后交给 ProfileReader）；没有文件时，有旧 DefaultAssetDoctorOne.ini 且与默认不同就按它在内存里拼（命令行 / 未迁移时），否则内置默认。也管写：“忽略”、规则页的整份保存（SaveProfile，保留文件里不认识的根成员；写不进去就如实报告、不保存）、恢复默认（签出 / 标记添加 / 标记删除，“忽略”写不进去时只在会话内生效），以及一次性迁移（MigrateLegacySettings：旧 ini → Profile.json）和删除旧 ini
@@ -127,7 +127,9 @@ Skills/asset-doctor/     给 agent 的 skill（Markdown，随插件分发；不�
 本地首次验证时要顺带确认的假设：
 
 - 条目解析里“没有任何条目管到这个资产的规范”也用内置默认条目（不只是“配置里没出现的规范”），所以只写一条“命名 · 关闭 · 第三方文件夹”不会让命名在别处也关掉
-- 命名方案“Epic 官方”（`Core/NamingTable.h` 的 `EpicNameRows`）照 Epic 文档页逐行写；nDisplay 配置的类路径 `/Script/DisplayCluster.DisplayClusterBlueprint` 凭记忆填写，写错时该行不生效；“Sequencer Edits”（`EDIT_`）页面没给资产类，没有收
+- 命名方案“Epic 官方”（默认，`Core/NamingTable.h` 的 `EpicNameRows`）照 Epic 文档页逐行写；nDisplay 配置的类路径 `/Script/DisplayCluster.DisplayClusterBlueprint` 已在 UE 5.9 源码核对；“Sequencer Edits”（`EDIT_`）页面没给资产类，按关卡序列（`LevelSequence`）收为 `LS_` 之外的第二个前缀，待确认
+- Control Rig 在 UE 5.8 起有新的资产类 `/Script/ControlRig.ControlRigRuntimeAsset`（`ControlRigBlueprint` 移到 `ControlRigBlueprintLegacy.h`），两个类路径都收；新建的 Control Rig 存成哪一个没在编辑器里看过。Media Profile 5.8 起在 `MediaProfile` 插件，Cascade 5.9 起在 `CascadeRuntime`，引擎有类重定向，资产注册表里报的是新路径（凭推断）
+- 健康度圆环（`SAssetDoctorPanel.cpp` 的 `SHealthRing`）用 `FSlateDrawElement::MakeLines(…, TArray<FVector2f>, …, bAntialias, Thickness)` 画弧，5.1 / 5.3 / 5.9 头文件里核对过这个重载
 - 旧设置文件的“已迁移”标记用和 `Profile.json` 同一条写入路径（`USourceControlHelpers::CheckOutOrAddFile` 先签出再写）；`DefaultAssetDoctorOne.ini` 里多出的未知键（`MigratedToProfile`）引擎读配置时忽略，不会报错（凭记忆，个人偏好类已不读这个文件）
 - 扫描代码里写错的规范 / 规则 / 参数 id 由 `AssetDoctor::UnknownIdHook` 报出，编辑器模块在 `AssetDoctorPlanner.cpp` 里用命名空间级静态对象在模块加载时把它设成 `ensureMsgf(false, …)`（凭记忆：静态初始化时只赋函数指针，不调用引擎）
 - 迁移旧设置（`AssetDoctorProfileStore::MigrateLegacySettings`、`LegacyIni.h`）：旧 ini 的格式照 UE 5.7 实际写出的文件（数组 `+Key=` 一行一项、结构体 `(AssetClass="…",ParentClass=None,Prefix="…",Suffix="")`、空数组不写）；别的版本写出的格式没逐个核对，读不懂的值按没写处理（取默认）。同一个文件里重复的命名行读成一行（编辑器读 `+` 行当集合）

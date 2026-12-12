@@ -35,7 +35,7 @@ Unreal Engine Asset Convention Checker & Batch Fixer
 | 命令行 / 脚本 | `-run=AssetDoctor` 给 CI 用，Python / 蓝图接口，JSON 报告，方便 AI Agent 调用 |
 | 收尾工具 | 一键清理重定向器、导出 HTML 报告、忽略列表 |
 | 快 | 默认只读资产注册表，不加载资产 |
-| 规则可改 | 默认规则以 Epic 官方推荐为主、Allar 风格指南补充，写在项目 `Config/AssetDoctorOne/Profile.json` 里，随项目入库 |
+| 规则可改 | 命名默认照 Epic 官方推荐表（UE 5.9 文档），Allar 风格指南与社区写法作为可选方案，写在项目 `Config/AssetDoctorOne/Profile.json` 里，随项目入库 |
 | 中英双语 | 界面跟随编辑器语言 |
 
 ## 使用
@@ -90,7 +90,7 @@ A health check for your project's assets: right-click a folder, see what breaks 
 - **Command line and scripting**: `-run=AssetDoctor` for CI, a Python / Blueprint API and a JSON report, so AI agents can use it too. The plugin ships a short agent skill (`AssetDoctorOne/Skills/asset-doctor/`); see [docs/AGENT_USAGE.md](docs/AGENT_USAGE.md).
 - **After the fix**: redirectors left by renames are fixed up automatically, HTML report export, ignore list. `F5` rescans, `Ctrl+F` searches.
 - **Fast**: reads the Asset Registry only, nothing gets loaded.
-- **Rules**: defaults follow Epic's recommended conventions, filled in with the Gamemakin (Allar) style guide. They live in `Config/AssetDoctorOne/Profile.json` in the project (no file until something is changed), and settings from older versions are converted into it the first time the project opens. Personal preferences are in `Editor Preferences > Plugins > Asset Doctor One`.
+- **Rules**: naming defaults to Epic's recommended conventions (UE 5.9 docs); the Gamemakin (Allar) style guide and community prefixes are an opt-in scheme. They live in `Config/AssetDoctorOne/Profile.json` in the project (no file until something is changed), and settings from older versions are converted into it the first time the project opens. Personal preferences are in `Editor Preferences > Plugins > Asset Doctor One`.
 - **Language**: the UI follows the editor language (English / Chinese).
 
 **Usage**: Content Browser → right-click folders or assets → `Check with Asset Doctor`, or `Tools > Asset Doctor` → `Scan`. Review the new names (the changed characters are highlighted), then `Fix`. Issues without an automatic fix say how to fix them and open the asset from their row.
